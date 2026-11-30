@@ -6,6 +6,8 @@ import {
 } from '../client/sdk.gen';
 import type {
   BulkContractorInvoiceScheduleCreateParams,
+  BulkContractorInvoiceScheduleCreateResponse,
+  ContractorInvoicePreviewResponse,
   ContractorInvoiceScheduleCreateParams,
   PreviewContractorInvoiceParams,
   UpdateScheduleContractorInvoiceParams,
@@ -16,6 +18,8 @@ import {
   buildInvoicePreviewPayload,
   buildInvoiceSchedulePayload,
 } from '../domains/invoice-schedule/utils';
+import type { ContractorInvoicePreview } from '../domains/invoice-schedule/types';
+import { clearBase64Data } from '../format';
 import type { FieldValues } from '../types';
 
 export const invoiceSchedulesOptions = (
@@ -54,26 +58,28 @@ export const selectExistingInvoiceSchedule = (
     EDITABLE_STATUSES.includes(schedule.status),
   );
 
+export const buildCreateInvoiceSchedulePayload = (
+  employmentId: string,
+  values: FieldValues,
+) =>
+  ({
+    employment_id: employmentId,
+    ...buildInvoiceSchedulePayload(values),
+  }) as ContractorInvoiceScheduleCreateParams;
+
 export const createInvoiceScheduleMutation = (client: Client) => ({
   mutationFn: async ({
-    employmentId,
-    values,
+    payload,
   }: {
-    employmentId: string;
-    values: FieldValues;
+    payload: ContractorInvoiceScheduleCreateParams;
   }) => {
-    const payload: BulkContractorInvoiceScheduleCreateParams = {
-      contractor_invoice_schedules: [
-        {
-          employment_id: employmentId,
-          ...buildInvoiceSchedulePayload(values),
-        } as ContractorInvoiceScheduleCreateParams,
-      ],
+    const body: BulkContractorInvoiceScheduleCreateParams = {
+      contractor_invoice_schedules: [payload],
     };
 
     return postV1ContractorInvoiceSchedules({
       client,
-      body: payload,
+      body,
     });
   },
 });
@@ -96,6 +102,36 @@ export const updateInvoiceScheduleMutation = (client: Client) => ({
     });
   },
 });
+
+/**
+ * Reads the outcome of a create-schedule call from the response body (`response.data` of the
+ * raw response). Only the first success is read because the flow creates one schedule at a time.
+ */
+export const selectCreatedInvoiceSchedule = (
+  body: BulkContractorInvoiceScheduleCreateResponse | undefined,
+) => ({
+  id: body?.data?.successes?.[0]?.id,
+  hasFailures: Boolean(body?.data?.failures?.length),
+});
+
+/**
+ * Reads the draft invoice PDF from the response body (`response.data` of the raw response).
+ * The API sends `content` as a `data:application/pdf;base64,…` string, not the `Blob | File`
+ * the generated type claims.
+ */
+export const selectContractorInvoicePreview = (
+  body: ContractorInvoicePreviewResponse | undefined,
+): ContractorInvoicePreview | undefined => {
+  const preview = body?.data?.contractor_invoice_preview as
+    | ContractorInvoicePreview
+    | undefined;
+
+  if (!preview) {
+    return undefined;
+  }
+
+  return { ...preview, content: clearBase64Data(preview.content) };
+};
 
 export const skipInvoiceScheduleMutation = (client: Client) => ({
   mutationFn: async ({ scheduleId }: { scheduleId: string }) => {

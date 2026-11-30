@@ -6,8 +6,11 @@ import {
   usePreviewContractorInvoice,
 } from '@/src/common/invoice-schedules/api';
 import {
-  buildInvoiceSchedulePayload,
+  buildCreateInvoiceSchedulePayload,
   type ContractorInvoicePreview,
+  isContractorOfRecord,
+  selectContractorInvoicePreview,
+  selectCreatedInvoiceSchedule,
 } from '@remoteoss/remote-flows-core';
 import { useEmploymentQuery } from '@/src/common/api/employment';
 import { useDeepStable } from '@/src/common/hooks';
@@ -17,8 +20,7 @@ import {
   InvoiceSchedulePayload,
   UseInvoiceScheduleOptions,
 } from '@/src/flows/InvoiceSchedule/types';
-import { clearBase64Data, createStructuredError } from '@/src/lib/utils';
-import { $TSFixMe } from '@/src/types/remoteFlows';
+import { createStructuredError } from '@/src/lib/utils';
 import { Fields } from '@remoteoss/remote-json-schema-form-kit';
 
 /**
@@ -41,8 +43,7 @@ export const useInvoiceSchedule = ({
       enabled: Boolean(employmentId),
     });
 
-  const isContractorOfRecord =
-    (employment as $TSFixMe)?.contractor_type === 'cor';
+  const isContractorOfRecordEmployment = isContractorOfRecord(employment);
 
   const {
     data: schemaForm,
@@ -54,7 +55,7 @@ export const useInvoiceSchedule = ({
     enabled: true,
     employmentId,
     jsfModify,
-    isContractorOfRecord,
+    isContractorOfRecord: isContractorOfRecordEmployment,
   });
 
   const fields = useMemo(
@@ -98,10 +99,10 @@ export const useInvoiceSchedule = ({
     async (values: InvoiceScheduleFormValues) => {
       const parsed = await parseValues(values);
 
-      return {
-        employment_id: employmentId,
-        ...buildInvoiceSchedulePayload(parsed),
-      } as InvoiceSchedulePayload;
+      return buildCreateInvoiceSchedulePayload(
+        employmentId,
+        parsed,
+      ) as InvoiceSchedulePayload;
     },
     [employmentId, parseValues],
   );
@@ -134,17 +135,7 @@ export const useInvoiceSchedule = ({
         values: parsed,
       });
 
-      // Cast because `content` arrives as a `data:application/pdf;base64,…` string, not the
-      // `Blob | File` the OpenAPI spec's `format: binary` makes the generated type promise.
-      const preview = response?.data?.contractor_invoice_preview as
-        | ContractorInvoicePreview
-        | undefined;
-
-      if (!preview) {
-        return undefined;
-      }
-
-      return { ...preview, content: clearBase64Data(preview.content) };
+      return selectContractorInvoicePreview(response);
     },
     [
       assertEmploymentId,
@@ -160,11 +151,10 @@ export const useInvoiceSchedule = ({
       const parsed = await parseValues(values);
 
       const response = await mutateAsyncOrThrow({
-        employmentId,
-        values: parsed,
+        payload: buildCreateInvoiceSchedulePayload(employmentId, parsed),
       });
 
-      if (response?.data?.failures?.length) {
+      if (selectCreatedInvoiceSchedule(response).hasFailures) {
         throw createStructuredError('Failed to create invoice schedule');
       }
 
@@ -249,7 +239,7 @@ export const useInvoiceSchedule = ({
      * Whether the contractor is a Contractor of Record, which the platform restricts
      * to one-off invoicing.
      */
-    isContractorOfRecord,
+    isContractorOfRecord: isContractorOfRecordEmployment,
     /**
      * Field metadata, for building error messages.
      */

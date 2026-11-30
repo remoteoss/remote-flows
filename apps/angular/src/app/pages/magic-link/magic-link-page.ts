@@ -8,10 +8,12 @@ import {
   injectIdentity,
   injectMagicLink,
 } from '@remoteoss/remote-flows-angular';
+import { Alert } from '../../ui/alert';
 
 @Component({
   selector: 'app-magic-link-page',
   imports: [
+    Alert,
     FormsModule,
     MatButtonModule,
     MatFormFieldModule,
@@ -33,14 +35,14 @@ import {
       </button>
     </div>
     @if (magicLink.isSuccess()) {
-      <p class="rf-statement" data-severity="success">
+      <app-alert severity="success">
         Magic link generated and opened in a new tab.
-      </p>
+      </app-alert>
     }
     @if (error(); as message) {
-      <p class="rf-statement" data-severity="error" role="alert">
+      <app-alert severity="error">
         {{ message }}
-      </p>
+      </app-alert>
     }
   `,
 })
