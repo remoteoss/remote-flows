@@ -48,7 +48,6 @@ export {
   INVOICE_NUMBER_SEQUENCE_FIELD,
 } from './domains/invoice-schedule/jsonSchema';
 export {
-  buildInvoiceSchedulePayload,
   buildInvoiceScheduleFormValues,
   describeInvoiceNumberSequence,
 } from './domains/invoice-schedule/utils';
@@ -68,7 +67,21 @@ export {
   isContractorOfRecord,
   selectEmployment,
 } from './api/employment';
+export { identityOptions, selectIdentity } from './api/identity';
+export { magicLinkMutation, selectMagicLinkUrl } from './api/magicLink';
 export {
+  createGPEmploymentMutation,
+  gpFormSchemaOptions,
+  gpLegalEntitiesOptions,
+  inviteGPEmployeeMutation,
+  selectGPFormSchema,
+  selectGPLegalEntities,
+  updateGPAdministrativeDetailsMutation,
+  updateGPContractDetailsMutation,
+} from './api/gpAdminOnboarding';
+export type { GPAdminForm } from './api/gpAdminOnboarding';
+export {
+  buildCreateInvoiceSchedulePayload,
   createInvoiceScheduleMutation,
   invoiceSchedulesOptions,
   previewContractorInvoiceMutation,

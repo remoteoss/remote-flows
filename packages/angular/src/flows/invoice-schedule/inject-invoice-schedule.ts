@@ -5,6 +5,7 @@ import {
 } from '@tanstack/angular-query-experimental';
 import {
   buildCreateInvoiceScheduleSchema,
+  buildCreateInvoiceSchedulePayload,
   contractorCurrenciesOptions,
   createInvoiceScheduleMutation,
   type ContractorInvoicePreview,
@@ -18,6 +19,7 @@ import {
 } from '@remoteoss/remote-flows-core';
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
 import { createFormStore } from '../../forms/form-store';
+import { rejectOnError } from '../../core/reject-on-error';
 
 export type CreatedInvoiceSchedules = NonNullable<
   Parameters<typeof selectCreatedInvoiceSchedule>[0]
@@ -47,20 +49,6 @@ type InvoiceScheduleOptions = {
   employmentId: Signal<string>;
   defaultValues?: Record<string, unknown>;
 };
-
-function rejectOnError<T extends { error?: unknown; response?: Response }>(
-  queryFn: () => Promise<T>,
-) {
-  return async () => {
-    const result = await queryFn();
-    if (result.error) {
-      throw new Error(
-        `Request failed with status ${result.response?.status ?? 'unknown'}`,
-      );
-    }
-    return result;
-  };
-}
 
 const CREATE_FAILED_MESSAGE = 'Failed to create invoice schedule';
 const PREVIEW_FAILED_MESSAGE = 'Failed to preview invoice';
@@ -191,11 +179,9 @@ export function injectInvoiceSchedule({
         return { status: 'invalid' };
       }
       const values = await store.parse();
-      await beforeSubmit?.(values);
-      const response = await createSchedule.mutateAsync({
-        employmentId: employmentId(),
-        values,
-      });
+      const payload = buildCreateInvoiceSchedulePayload(employmentId(), values);
+      await beforeSubmit?.(payload);
+      const response = await createSchedule.mutateAsync({ payload });
       if (response.error) {
         return fail(response.error);
       }

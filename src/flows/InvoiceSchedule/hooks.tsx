@@ -6,10 +6,9 @@ import {
   usePreviewContractorInvoice,
 } from '@/src/common/invoice-schedules/api';
 import {
-  buildInvoiceSchedulePayload,
+  buildCreateInvoiceSchedulePayload,
   type ContractorInvoicePreview,
   isContractorOfRecord,
-  selectContractorInvoicePreview,
   selectCreatedInvoiceSchedule,
 } from '@remoteoss/remote-flows-core';
 import { useEmploymentQuery } from '@/src/common/api/employment';
@@ -20,7 +19,7 @@ import {
   InvoiceSchedulePayload,
   UseInvoiceScheduleOptions,
 } from '@/src/flows/InvoiceSchedule/types';
-import { createStructuredError } from '@/src/lib/utils';
+import { clearBase64Data, createStructuredError } from '@/src/lib/utils';
 import { Fields } from '@remoteoss/remote-json-schema-form-kit';
 
 /**
@@ -99,10 +98,10 @@ export const useInvoiceSchedule = ({
     async (values: InvoiceScheduleFormValues) => {
       const parsed = await parseValues(values);
 
-      return {
-        employment_id: employmentId,
-        ...buildInvoiceSchedulePayload(parsed),
-      } as InvoiceSchedulePayload;
+      return buildCreateInvoiceSchedulePayload(
+        employmentId,
+        parsed,
+      ) as InvoiceSchedulePayload;
     },
     [employmentId, parseValues],
   );
@@ -135,7 +134,17 @@ export const useInvoiceSchedule = ({
         values: parsed,
       });
 
-      return selectContractorInvoicePreview(response);
+      // Cast because `content` arrives as a `data:application/pdf;base64,…` string, not the
+      // `Blob | File` the OpenAPI spec's `format: binary` makes the generated type promise.
+      const preview = response?.data?.contractor_invoice_preview as
+        | ContractorInvoicePreview
+        | undefined;
+
+      if (!preview) {
+        return undefined;
+      }
+
+      return { ...preview, content: clearBase64Data(preview.content) };
     },
     [
       assertEmploymentId,
@@ -151,8 +160,7 @@ export const useInvoiceSchedule = ({
       const parsed = await parseValues(values);
 
       const response = await mutateAsyncOrThrow({
-        employmentId,
-        values: parsed,
+        payload: buildCreateInvoiceSchedulePayload(employmentId, parsed),
       });
 
       if (selectCreatedInvoiceSchedule(response).hasFailures) {
