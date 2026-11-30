@@ -443,7 +443,9 @@ describe('ContractorOnboardingFlow', () => {
   };
 
   function mockExistingContractDocument(
-    contractDocuments = contractDocumentsResponse.data.contract_documents,
+    contractDocuments: Array<
+      Record<string, unknown>
+    > = contractDocumentsResponse.data.contract_documents,
   ) {
     server.use(
       http.get('*/v1/employments/*/contract-documents', () => {
