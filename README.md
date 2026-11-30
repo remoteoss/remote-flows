@@ -319,7 +319,12 @@ An early Angular alpha is available as `@remoteoss/remote-flows-angular`. See th
 
 ## Contributing
 
-We welcome contributions! If you're working on this package:
+Development of Remote Flows happens in Remote's internal repository. The GitHub repository, [remoteoss/remote-flows](https://github.com/remoteoss/remote-flows), is an exact mirror of it, and releases are published to npm from GitHub, with provenance.
+
+- **Issues** are welcome on GitHub: they remain our support channel.
+- **Pull requests** are welcome too: a maintainer reviews them and carries the change over, with credit to the author.
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for more. If you're working on this package:
 
 - See [DEVELOPMENT.md](./DEVELOPMENT.md) for development setup, testing, and bundle size management
 - Check out our [example app](./example) to test changes locally
