@@ -63,7 +63,11 @@ export {
   selectContractorCurrencies,
   selectContractorCurrencyCodes,
 } from './api/contractorCurrencies';
-export { employmentOptions, selectEmployment } from './api/employment';
+export {
+  employmentOptions,
+  isContractorOfRecord,
+  selectEmployment,
+} from './api/employment';
 export { identityOptions, selectIdentity } from './api/identity';
 export { magicLinkMutation, selectMagicLinkUrl } from './api/magicLink';
 export {
@@ -81,6 +85,7 @@ export {
   createInvoiceScheduleMutation,
   invoiceSchedulesOptions,
   previewContractorInvoiceMutation,
+  selectCreatedInvoiceSchedule,
   selectExistingInvoiceSchedule,
   skipInvoiceScheduleMutation,
   updateInvoiceScheduleMutation,
