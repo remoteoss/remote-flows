@@ -2,6 +2,7 @@ import { Component } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { PayrollAdminOnboardingFlow } from '@remoteoss/remote-flows-angular';
+import { Alert } from '../../ui/alert';
 
 const STEP_TITLES: Record<string, string> = {
   basic_information: '1. Basic information',
@@ -14,6 +15,7 @@ const STEP_TITLES: Record<string, string> = {
 @Component({
   selector: 'app-gp-admin-onboarding-page',
   imports: [
+    Alert,
     PayrollAdminOnboardingFlow,
     MatButtonModule,
     MatProgressSpinnerModule,
@@ -31,9 +33,9 @@ const STEP_TITLES: Record<string, string> = {
           <p class="rf-mode">Employment: {{ id }}</p>
         }
         @if (flow.bag.loadError(); as error) {
-          <p class="rf-statement" data-severity="error" role="alert">
+          <app-alert severity="error">
             {{ error.message }}
-          </p>
+          </app-alert>
         } @else if (flow.bag.isLoading()) {
           <mat-spinner diameter="32" />
         } @else {
@@ -50,9 +52,7 @@ const STEP_TITLES: Record<string, string> = {
               </div>
             }
             @case ('done') {
-              <p class="rf-statement" data-severity="success">
-                Invitation sent.
-              </p>
+              <app-alert severity="success"> Invitation sent. </app-alert>
             }
             @default {
               <rf-payroll-admin-onboarding-form />
@@ -73,9 +73,9 @@ const STEP_TITLES: Record<string, string> = {
             }
           }
           @if (flow.bag.submitError(); as error) {
-            <p class="rf-statement" data-severity="error" role="alert">
+            <app-alert severity="error">
               {{ error }}
-            </p>
+            </app-alert>
           }
         }
       </rf-payroll-admin-onboarding-flow>

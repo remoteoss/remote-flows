@@ -28,6 +28,7 @@ export type {
   HeadlessFormOptions,
   HeadlessFormStrategy,
 } from './form/headlessForm';
+export { createHeadlessFormController } from './form/headlessFormController';
 export type {
   $TSFixMe,
   Field,
@@ -47,7 +48,6 @@ export {
   INVOICE_NUMBER_SEQUENCE_FIELD,
 } from './domains/invoice-schedule/jsonSchema';
 export {
-  buildInvoiceSchedulePayload,
   buildInvoiceScheduleFormValues,
   describeInvoiceNumberSequence,
 } from './domains/invoice-schedule/utils';
@@ -62,7 +62,11 @@ export {
   selectContractorCurrencies,
   selectContractorCurrencyCodes,
 } from './api/contractorCurrencies';
-export { employmentOptions, selectEmployment } from './api/employment';
+export {
+  employmentOptions,
+  isContractorOfRecord,
+  selectEmployment,
+} from './api/employment';
 export { identityOptions, selectIdentity } from './api/identity';
 export { magicLinkMutation, selectMagicLinkUrl } from './api/magicLink';
 export {
@@ -77,9 +81,11 @@ export {
 } from './api/gpAdminOnboarding';
 export type { GPAdminForm } from './api/gpAdminOnboarding';
 export {
+  buildCreateInvoiceSchedulePayload,
   createInvoiceScheduleMutation,
   invoiceSchedulesOptions,
   previewContractorInvoiceMutation,
+  selectCreatedInvoiceSchedule,
   selectExistingInvoiceSchedule,
   skipInvoiceScheduleMutation,
   updateInvoiceScheduleMutation,

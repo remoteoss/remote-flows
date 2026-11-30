@@ -6,6 +6,7 @@ import {
 } from '../client/sdk.gen';
 import type {
   BulkContractorInvoiceScheduleCreateParams,
+  BulkContractorInvoiceScheduleCreateResponse,
   ContractorInvoiceScheduleCreateParams,
   PreviewContractorInvoiceParams,
   UpdateScheduleContractorInvoiceParams,
@@ -54,26 +55,28 @@ export const selectExistingInvoiceSchedule = (
     EDITABLE_STATUSES.includes(schedule.status),
   );
 
+export const buildCreateInvoiceSchedulePayload = (
+  employmentId: string,
+  values: FieldValues,
+) =>
+  ({
+    employment_id: employmentId,
+    ...buildInvoiceSchedulePayload(values),
+  }) as ContractorInvoiceScheduleCreateParams;
+
 export const createInvoiceScheduleMutation = (client: Client) => ({
   mutationFn: async ({
-    employmentId,
-    values,
+    payload,
   }: {
-    employmentId: string;
-    values: FieldValues;
+    payload: ContractorInvoiceScheduleCreateParams;
   }) => {
-    const payload: BulkContractorInvoiceScheduleCreateParams = {
-      contractor_invoice_schedules: [
-        {
-          employment_id: employmentId,
-          ...buildInvoiceSchedulePayload(values),
-        } as ContractorInvoiceScheduleCreateParams,
-      ],
+    const body: BulkContractorInvoiceScheduleCreateParams = {
+      contractor_invoice_schedules: [payload],
     };
 
     return postV1ContractorInvoiceSchedules({
       client,
-      body: payload,
+      body,
     });
   },
 });
@@ -95,6 +98,17 @@ export const updateInvoiceScheduleMutation = (client: Client) => ({
       body: payload,
     });
   },
+});
+
+/**
+ * Reads the outcome of a create-schedule call from the response body (`response.data` of the
+ * raw response). Only the first success is read because the flow creates one schedule at a time.
+ */
+export const selectCreatedInvoiceSchedule = (
+  body: BulkContractorInvoiceScheduleCreateResponse | undefined,
+) => ({
+  id: body?.data?.successes?.[0]?.id,
+  hasFailures: Boolean(body?.data?.failures?.length),
 });
 
 export const skipInvoiceScheduleMutation = (client: Client) => ({

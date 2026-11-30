@@ -5,20 +5,55 @@ import {
 } from '@tanstack/angular-query-experimental';
 import {
   buildCreateInvoiceScheduleSchema,
+  buildCreateInvoiceSchedulePayload,
   contractorCurrenciesOptions,
   createInvoiceScheduleMutation,
   employmentOptions,
+  isContractorOfRecord as isContractorOfRecordEmployment,
   selectContractorCurrencyCodes,
+  selectCreatedInvoiceSchedule,
   selectEmployment,
 } from '@remoteoss/remote-flows-core';
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
 import { createFormStore } from '../../forms/form-store';
 import { rejectOnError } from '../../core/reject-on-error';
 
+export type CreatedInvoiceSchedules = NonNullable<
+  Parameters<typeof selectCreatedInvoiceSchedule>[0]
+>;
+
+export type InvoiceSchedulePayload = Record<string, unknown>;
+
+export type InvoiceScheduleSubmitOptions = {
+  beforeSubmit?: (payload: InvoiceSchedulePayload) => Promise<void> | void;
+};
+
+export type InvoiceScheduleSubmitResult =
+  | { status: 'skipped' }
+  | { status: 'invalid' }
+  | { status: 'created'; response: CreatedInvoiceSchedules }
+  | { status: 'failed'; error: Error };
+
 type InvoiceScheduleOptions = {
   employmentId: Signal<string>;
   defaultValues?: Record<string, unknown>;
 };
+
+const CREATE_FAILED_MESSAGE = 'Failed to create invoice schedule';
+
+function toSubmitError(thrown: unknown) {
+  if (thrown instanceof Error) {
+    return thrown;
+  }
+  const body = thrown as {
+    message?: unknown;
+    error?: { message?: unknown };
+  } | null;
+  const message = body?.error?.message ?? body?.message;
+  return new Error(
+    typeof message === 'string' ? message : CREATE_FAILED_MESSAGE,
+  );
+}
 
 export function injectInvoiceSchedule({
   employmentId,
@@ -51,10 +86,8 @@ export function injectInvoiceSchedule({
     createInvoiceScheduleMutation(client),
   );
 
-  const isContractorOfRecord = computed(
-    () =>
-      (employment.data() as { contractor_type?: string } | undefined)
-        ?.contractor_type === 'cor',
+  const isContractorOfRecord = computed(() =>
+    isContractorOfRecordEmployment(employment.data()),
   );
 
   const schema = computed(() => {
@@ -74,8 +107,20 @@ export function injectInvoiceSchedule({
     defaultValues,
   });
 
-  const createdScheduleId = signal<string | null>(null);
+  const result = signal<InvoiceScheduleSubmitResult | null>(null);
   const isValidating = signal(false);
+
+  const createdScheduleId = computed(() => {
+    const current = result();
+    return current?.status === 'created'
+      ? (selectCreatedInvoiceSchedule(current.response).id ?? null)
+      : null;
+  });
+
+  const submitError = computed(() => {
+    const current = result();
+    return current?.status === 'failed' ? current.error : null;
+  });
 
   const error = computed(
     () => employment.error() ?? currencies.error() ?? null,
@@ -88,26 +133,47 @@ export function injectInvoiceSchedule({
       (currencies.isPending() && !schema()),
   );
 
-  async function onSubmit() {
-    if (error() || !schema() || isValidating() || createSchedule.isPending()) {
-      return;
-    }
-    createdScheduleId.set(null);
-    isValidating.set(true);
+  function fail(thrown: unknown): InvoiceScheduleSubmitResult {
+    return { status: 'failed', error: toSubmitError(thrown) };
+  }
+
+  async function submit({
+    beforeSubmit,
+  }: InvoiceScheduleSubmitOptions): Promise<InvoiceScheduleSubmitResult> {
     try {
       const { hasErrors } = await store.submit();
       if (hasErrors) {
-        return;
+        return { status: 'invalid' };
       }
       const values = await store.parse();
-      const response = await createSchedule.mutateAsync({
-        employmentId: employmentId(),
-        values,
-      });
-      const id = response.data?.data?.successes?.[0]?.id;
-      if (id) {
-        createdScheduleId.set(id);
+      const payload = buildCreateInvoiceSchedulePayload(employmentId(), values);
+      await beforeSubmit?.(payload);
+      const response = await createSchedule.mutateAsync({ payload });
+      if (response.error) {
+        return fail(response.error);
       }
+      const { hasFailures } = selectCreatedInvoiceSchedule(response.data);
+      if (hasFailures || !response.data) {
+        return fail(new Error(CREATE_FAILED_MESSAGE));
+      }
+      return { status: 'created', response: response.data };
+    } catch (thrown) {
+      return fail(thrown);
+    }
+  }
+
+  async function onSubmit(
+    options: InvoiceScheduleSubmitOptions = {},
+  ): Promise<InvoiceScheduleSubmitResult> {
+    if (error() || !schema() || isValidating() || createSchedule.isPending()) {
+      return { status: 'skipped' };
+    }
+    result.set(null);
+    isValidating.set(true);
+    try {
+      const outcome = await submit(options);
+      result.set(outcome);
+      return outcome;
     } finally {
       isValidating.set(false);
     }
@@ -119,7 +185,9 @@ export function injectInvoiceSchedule({
     isLoading,
     error,
     isSubmitting: computed(() => isValidating() || createSchedule.isPending()),
+    result: result.asReadonly(),
     createdScheduleId,
+    submitError,
     onSubmit,
   };
 }
