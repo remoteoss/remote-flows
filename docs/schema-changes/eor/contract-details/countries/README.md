@@ -39,13 +39,13 @@ Click a country name to open its migration guide. Countries without a link are o
 | [Argentina](./ARG.md)              | ARG  | v6  | v6              | Yes        | November 2026 |
 | [Armenia](./ARM.md)                | ARM  | v4  | v4              | Yes        | November 2026 |
 | [Australia](./AUS.md)              | AUS  | v7  | v7              | Yes        | November 2026 |
-| [Austria](./AUT.md)                | AUT  | v8  | v9              | No         | October 2026  |
+| [Austria](./AUT.md)                | AUT  | v8  | v11             | No         | October 2026  |
 | [Bangladesh](./BGD.md)             | BGD  | v9  | v9              | Yes        | November 2026 |
 | [Belgium](./BEL.md)                | BEL  | v8  | v8              | Yes        | October 2026  |
 | [Bolivia](./BOL.md)                | BOL  | v5  | v5              | Yes        | November 2026 |
 | [Bosnia and Herzegovina](./BIH.md) | BIH  | v7  | v7              | Yes        | November 2026 |
 | [Brazil](./BRA.md)                 | BRA  | v5  | v5              | Yes        | October 2026  |
-| [Bulgaria](./BGR.md)               | BGR  | v8  | v8              | Yes        | October 2026  |
+| [Bulgaria](./BGR.md)               | BGR  | v8  | v9              | No         | October 2026  |
 | [Canada](./CAN.md)                 | CAN  | v8  | v8              | Yes        | October 2026  |
 | [Chile](./CHL.md)                  | CHL  | v7  | v7              | Yes        | October 2026  |
 | [China](./CHN.md)                  | CHN  | v9  | v9              | Yes        | November 2026 |
