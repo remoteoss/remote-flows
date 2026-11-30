@@ -553,10 +553,13 @@ export const useContractorOnboarding = ({
     },
   );
 
-  const { data: contractDocuments, isLoading: isLoadingContractDocuments } =
-    useGetContractDocuments(internalEmploymentId as string, {
-      enabled: Boolean(internalEmploymentId),
-    });
+  const {
+    data: contractDocuments,
+    isLoading: isLoadingContractDocuments,
+    refetch: refetchContractDocuments,
+  } = useGetContractDocuments(internalEmploymentId as string, {
+    enabled: Boolean(internalEmploymentId),
+  });
 
   useEffect(() => {
     if (
@@ -1591,6 +1594,13 @@ export const useContractorOnboarding = ({
         });
         // Refetch basic information to get the updated contract_origin from server
         await refetchBasicInformation();
+        const { data: refreshedContractDocuments } =
+          await refetchContractDocuments();
+        setInternalContractDocumentId(
+          refreshedContractDocuments
+            ? pickContractDocument(refreshedContractDocuments)?.id
+            : undefined,
+        );
 
         return {
           data: { contractOrigin: values.contract_origin },

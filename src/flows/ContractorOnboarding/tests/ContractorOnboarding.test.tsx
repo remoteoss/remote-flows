@@ -864,6 +864,88 @@ describe('ContractorOnboardingFlow', () => {
     });
   });
 
+  it('should update the agreement created by the contract origin step instead of the one it replaced', async () => {
+    const employmentId = generateUniqueEmploymentId();
+    const postContractDocumentSpy = vi.fn();
+    const patchContractDocumentSpy = vi.fn();
+    const [agreement] = contractDocumentsResponse.data.contract_documents;
+    const replacedAgreement = { ...agreement, id: 'replaced-agreement' };
+    const newAgreement = { ...agreement, id: 'new-agreement' };
+    let contractDocuments: Array<Record<string, unknown>> = [replacedAgreement];
+
+    server.use(
+      http.get('*/v1/employments/*/contract-documents', () => {
+        return HttpResponse.json({
+          data: {
+            ...contractDocumentsResponse.data,
+            contract_documents: contractDocuments,
+          },
+        });
+      }),
+      http.post('*/v1/employments/*/contract-origin', async ({ request }) => {
+        const body = (await request.json()) as { contract_origin: string };
+        contractDocuments = [
+          newAgreement,
+          { ...replacedAgreement, status: 'archived' },
+        ];
+        return HttpResponse.json({
+          data: { contract_origin: body.contract_origin },
+        });
+      }),
+      http.post('*/v1/contractors/employments/*/contract-documents', () => {
+        postContractDocumentSpy();
+        return HttpResponse.json(mockContractDocumentCreatedResponse);
+      }),
+      http.patch(
+        '*/v1/contractors/employments/*/contract-documents/:contractDocumentId',
+        ({ params }) => {
+          patchContractDocumentSpy(params.contractDocumentId);
+          return HttpResponse.json({
+            data: { contract_document: { id: params.contractDocumentId } },
+          });
+        },
+      ),
+    );
+
+    mockRender.mockImplementation(
+      createMockRenderImplementation(MultiStepFormWithoutCountry),
+    );
+
+    render(
+      <ContractorOnboardingFlow
+        employmentId={employmentId}
+        countryCode='PRT'
+        skipSteps={['select_country']}
+        {...defaultProps}
+      />,
+      { wrapper: TestProviders },
+    );
+
+    await screen.findByText(/Step: Basic Information/i);
+    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    await fillBasicInformation();
+    screen.getByText(/Next Step/i).click();
+
+    await screen.findByText(/Step: Pricing Plan/i);
+    await fillContractorSubscription('Contractor Management');
+    screen.getByText(/Next Step/i).click();
+
+    await screen.findByText(/Step: Contract Origin/i);
+    await fillContractOrigin();
+    screen.getByText(/Next Step/i).click();
+
+    await screen.findByText(/Step: Contract Details/i);
+    await fillContractDetails();
+    screen.getByText(/Next Step/i).click();
+
+    await waitFor(() => {
+      expect(patchContractDocumentSpy).toHaveBeenCalledTimes(1);
+    });
+
+    expect(patchContractDocumentSpy).toHaveBeenCalledWith('new-agreement');
+    expect(postContractDocumentSpy).not.toHaveBeenCalled();
+  });
+
   it('should exclude AI warning fields from payload even after navigation', async () => {
     const postContractDocumentSpy = vi.fn();
     const patchContractDocumentSpy = vi.fn();
