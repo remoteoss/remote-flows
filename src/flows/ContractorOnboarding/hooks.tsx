@@ -2028,6 +2028,7 @@ export const useContractorOnboarding = ({
       createEmploymentMutation.isPending ||
       updateEmploymentMutation.isPending ||
       createContractorContractDocumentMutation.isPending ||
+      patchContractorContractDocumentMutation.isPending ||
       signContractDocumentMutation.isPending ||
       manageContractorSubscriptionMutation.isPending ||
       uploadFileMutation.isPending ||

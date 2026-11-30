@@ -1,4 +1,9 @@
-import { queryOptions, useMutation, useQuery } from '@tanstack/react-query';
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { FieldValues } from 'react-hook-form';
 import {
   CreateContractDocument,
@@ -164,6 +169,7 @@ export const useCreateContractorContractDocument = () => {
 /** Updates an existing contract document instead of creating a new one. */
 export const usePatchContractorContractDocument = () => {
   const { client } = useClient();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({
       employmentId,
@@ -181,6 +187,17 @@ export const usePatchContractorContractDocument = () => {
           employment_id: employmentId,
           id: contractDocumentId,
         },
+      });
+    },
+    onSuccess: (response, { employmentId, contractDocumentId }) => {
+      if (response.error) {
+        return;
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ['contract-document', employmentId, contractDocumentId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['contract-documents', employmentId],
       });
     },
   });

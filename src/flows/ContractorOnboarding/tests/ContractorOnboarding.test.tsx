@@ -3737,6 +3737,112 @@ describe('ContractorOnboardingFlow', () => {
         screen.getByText(/date must be after start date/i),
       ).toBeInTheDocument();
     });
+
+    async function goToContractDetailsOfExistingEmployment(
+      employmentId: string,
+    ) {
+      mockRender.mockImplementation(
+        createMockRenderImplementation(MultiStepFormWithoutCountry),
+      );
+
+      render(
+        <ContractorOnboardingFlow
+          employmentId={employmentId}
+          countryCode='PRT'
+          skipSteps={['select_country']}
+          {...defaultProps}
+        />,
+        { wrapper: TestProviders },
+      );
+
+      await screen.findByText(/Step: Basic Information/i);
+      await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+      await fillBasicInformation();
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Pricing Plan/i);
+      await fillContractorSubscription();
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Contract Details/i);
+      await fillContractDetails();
+    }
+
+    it('should refetch the contract document after updating it so the preview is not stale', async () => {
+      const employmentId = generateUniqueEmploymentId();
+      const existingDocumentId =
+        contractDocumentsResponse.data.contract_documents[0].id;
+      const showDocumentSpy = vi.fn();
+
+      mockExistingContractDocument();
+
+      server.use(
+        http.get(
+          '*/v1/contractors/employments/*/contract-documents/:contractDocumentId',
+          ({ params }) => {
+            showDocumentSpy(params.contractDocumentId);
+            return HttpResponse.json(mockContractDocumentPreviewResponse);
+          },
+        ),
+        http.patch(
+          '*/v1/contractors/employments/*/contract-documents/*',
+          () => {
+            return HttpResponse.json({
+              data: { contract_document: { id: existingDocumentId } },
+            });
+          },
+        ),
+      );
+
+      await goToContractDetailsOfExistingEmployment(employmentId);
+
+      await waitFor(() => {
+        expect(showDocumentSpy).toHaveBeenCalledWith(existingDocumentId);
+      });
+      const callsBeforeUpdate = showDocumentSpy.mock.calls.length;
+
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Contract Preview/i);
+      await waitFor(() => {
+        expect(showDocumentSpy.mock.calls.length).toBeGreaterThan(
+          callsBeforeUpdate,
+        );
+      });
+    });
+
+    it('should disable the submit button while the existing contract document is being updated', async () => {
+      const employmentId = generateUniqueEmploymentId();
+      let releaseUpdate: () => void = () => {};
+
+      mockExistingContractDocument();
+
+      server.use(
+        http.patch(
+          '*/v1/contractors/employments/*/contract-documents/*',
+          async () => {
+            await new Promise<void>((resolve) => {
+              releaseUpdate = resolve;
+            });
+            return HttpResponse.json(mockContractDocumentCreatedResponse);
+          },
+        ),
+      );
+
+      await goToContractDetailsOfExistingEmployment(employmentId);
+
+      screen.getByText(/Next Step/i).click();
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole('button', { name: /Next Step/i }),
+        ).toBeDisabled();
+      });
+
+      releaseUpdate();
+
+      await screen.findByText(/Step: Contract Preview/i);
+    });
   });
 
   describe('AI Validation Errors', () => {
