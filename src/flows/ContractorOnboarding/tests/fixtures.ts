@@ -1027,9 +1027,11 @@ export const contractDocumentsResponse = {
       {
         id: '643e3627-320e-44a9-9721-7b9a3cf5b946',
         name: 'test-sds.pdf',
-        type: 'other',
+        type: 'contractor_services_agreement',
+        status: 'draft',
         inserted_at: '2026-01-26T11:08:56Z',
-        sub_type: 'ir_35',
+        updated_at: '2026-01-26T11:08:56Z',
+        signatories: [],
       },
     ],
   },

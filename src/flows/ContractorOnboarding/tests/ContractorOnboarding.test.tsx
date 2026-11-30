@@ -442,6 +442,14 @@ describe('ContractorOnboardingFlow', () => {
     render: mockRender,
   };
 
+  function mockExistingContractDocument() {
+    server.use(
+      http.get('*/v1/employments/*/contract-documents', () => {
+        return HttpResponse.json(contractDocumentsResponse);
+      }),
+    );
+  }
+
   beforeEach(() => {
     vi.clearAllMocks();
     queryClient.clear();
@@ -484,6 +492,9 @@ describe('ContractorOnboardingFlow', () => {
       http.post('*/v1/contractors/employments/*/contract-documents', () => {
         return HttpResponse.json(mockContractDocumentCreatedResponse);
       }),
+      http.patch('*/v1/contractors/employments/*/contract-documents/*', () => {
+        return HttpResponse.json(mockContractDocumentCreatedResponse);
+      }),
       http.post(
         '*/v1/contractors/employments/*/contract-documents/*/sign',
         () => {
@@ -510,10 +521,6 @@ describe('ContractorOnboardingFlow', () => {
       // Mock the individual file fetch endpoint
       http.get(`*/v1/files/*`, () => {
         return HttpResponse.json(fileResponseWithIR35);
-      }),
-
-      http.get('*/v1/employments/*/contract-documents', () => {
-        return HttpResponse.json(contractDocumentsResponse);
       }),
     );
   });
@@ -850,6 +857,7 @@ describe('ContractorOnboardingFlow', () => {
 
   it('should exclude AI warning fields from payload even after navigation', async () => {
     const postContractDocumentSpy = vi.fn();
+    const patchContractDocumentSpy = vi.fn();
 
     server.use(
       http.post(
@@ -876,6 +884,13 @@ describe('ContractorOnboardingFlow', () => {
             );
           }
 
+          return HttpResponse.json(mockContractDocumentCreatedResponse);
+        },
+      ),
+      http.patch(
+        '*/v1/contractors/employments/*/contract-documents/*',
+        async ({ request }) => {
+          patchContractDocumentSpy(await request.json());
           return HttpResponse.json(mockContractDocumentCreatedResponse);
         },
       ),
@@ -934,9 +949,10 @@ describe('ContractorOnboardingFlow', () => {
     nextButton.click();
 
     await waitFor(() => {
-      expect(postContractDocumentSpy).toHaveBeenCalledTimes(3);
+      expect(postContractDocumentSpy).toHaveBeenCalledTimes(2);
+      expect(patchContractDocumentSpy).toHaveBeenCalledTimes(1);
 
-      const thirdPayload = postContractDocumentSpy.mock.calls[2][0];
+      const thirdPayload = patchContractDocumentSpy.mock.calls[0][0];
 
       expect(thirdPayload.contract_document).not.toHaveProperty(
         'services_and_deliverables_ai_warning',
@@ -1030,6 +1046,7 @@ describe('ContractorOnboardingFlow', () => {
     'should automatically navigate to review step when employment status is %s and display employment data',
     async (status) => {
       const employmentId = generateUniqueEmploymentId();
+      mockExistingContractDocument();
       server.use(
         http.get(`*/v1/employments/${employmentId}`, () => {
           return HttpResponse.json({
@@ -1080,6 +1097,7 @@ describe('ContractorOnboardingFlow', () => {
   it('should not show intermediate steps when automatically navigating to review (no flickering)', async () => {
     const renderSequence: Array<{ isLoading: boolean; step?: string }> = [];
     const employmentId = generateUniqueEmploymentId();
+    mockExistingContractDocument();
     server.use(
       http.get(`*/v1/employments/${employmentId}`, () => {
         return HttpResponse.json({
@@ -2126,6 +2144,104 @@ describe('ContractorOnboardingFlow', () => {
       });
 
       await screen.findByText(/Step: Pricing Plan/i);
+    });
+
+    it('should update the contract document created in basic information when submitting contract details instead of creating another one', async () => {
+      const postContractDocumentSpy = vi.fn();
+      const patchContractDocumentSpy = vi.fn();
+
+      server.use(
+        http.post('*/v1/employments', () => {
+          return HttpResponse.json(mockContractorEmploymentResponse);
+        }),
+        http.post(
+          '*/v1/contractors/employments/*/contract-documents',
+          async ({ request }) => {
+            postContractDocumentSpy(await request.json());
+            return HttpResponse.json(mockContractDocumentCreatedResponse);
+          },
+        ),
+        http.patch(
+          '*/v1/contractors/employments/*/contract-documents/:contractDocumentId',
+          async ({ request, params }) => {
+            patchContractDocumentSpy({
+              contractDocumentId: params.contractDocumentId,
+              body: await request.json(),
+            });
+            return HttpResponse.json(mockContractDocumentCreatedResponse);
+          },
+        ),
+        http.post('*/v1/documents', () => {
+          return HttpResponse.json({
+            data: {
+              file: {
+                id: 'ad8a15a5-88a5-4fb6-9225-2c4ec3e9a809',
+                name: 'test-sds.pdf',
+                type: 'other',
+                inserted_at: '2026-01-16T15:33:28Z',
+              },
+            },
+          });
+        }),
+      );
+
+      mockRender.mockImplementation(
+        createMockRenderImplementation(MultiStepFormWithoutCountry),
+      );
+
+      render(
+        <ContractorOnboardingFlow
+          countryCode='GBR'
+          skipSteps={['select_country']}
+          {...defaultProps}
+        />,
+        { wrapper: TestProviders },
+      );
+
+      await screen.findByText(/Step: Basic Information/i);
+      await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+      await fillBasicInformation();
+
+      fireEvent.change(screen.getByLabelText(/IR35 Status/i), {
+        target: { value: 'inside' },
+      });
+      const file = new File(['test content'], 'test-sds.pdf', {
+        type: 'application/pdf',
+      });
+      fireEvent.change(screen.getByLabelText(/Upload SDS/i), {
+        target: { files: [file] },
+      });
+
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Pricing Plan/i);
+      await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+      await fillContractorSubscription();
+
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Contract Details/i);
+      await fillContractDetails();
+
+      screen.getByText(/Next Step/i).click();
+
+      await waitFor(() => {
+        expect(patchContractDocumentSpy).toHaveBeenCalledTimes(1);
+      });
+
+      expect(postContractDocumentSpy).toHaveBeenCalledTimes(1);
+      expect(postContractDocumentSpy).toHaveBeenCalledWith({
+        contract_document: { ir_35: 'inside' },
+      });
+      expect(patchContractDocumentSpy).toHaveBeenCalledWith({
+        contractDocumentId:
+          mockContractDocumentCreatedResponse.data.contract_document.id,
+        body: expect.objectContaining({
+          contract_document: expect.objectContaining({
+            services_and_deliverables: expect.any(String),
+          }),
+        }),
+      });
     });
 
     it('should correctly retrieve ir35 data from employment.contract_details.ir_35', async () => {
@@ -3246,6 +3362,7 @@ describe('ContractorOnboardingFlow', () => {
 
     it('should navigate to review for read-only COR employment without contract_preview step', async () => {
       const employmentId = generateUniqueEmploymentId();
+      mockExistingContractDocument();
 
       server.use(
         http.get(`*/v1/employments/${employmentId}`, () => {
@@ -4123,6 +4240,7 @@ describe('ContractorOnboardingFlow', () => {
     }
 
     function renderWithInvitedEmployment(employmentId: string) {
+      mockExistingContractDocument();
       server.use(
         http.get(`*/v1/employments/${employmentId}`, () => {
           return HttpResponse.json({

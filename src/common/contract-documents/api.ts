@@ -4,9 +4,11 @@ import {
   CreateContractDocument,
   getV1ContractorsEmploymentsEmploymentIdContractDocumentsId,
   getV1EmploymentsEmploymentIdContractDocuments,
+  patchV1ContractorsEmploymentsEmploymentIdContractDocumentsId,
   postV1ContractorsEmploymentsEmploymentIdContractDocuments,
   postV1ContractorsEmploymentsEmploymentIdContractDocumentsContractDocumentIdSign,
   SignContractDocument,
+  UpdateContractDocument,
 } from '@/src/client';
 import { Client } from '@/src/client/client';
 import { signatureSchema } from '@/src/common/contract-documents/json-schemas/signature';
@@ -153,6 +155,31 @@ export const useCreateContractorContractDocument = () => {
         body: payload,
         path: {
           employment_id: employmentId,
+        },
+      });
+    },
+  });
+};
+
+/** Updates an existing contract document instead of creating a new one. */
+export const usePatchContractorContractDocument = () => {
+  const { client } = useClient();
+  return useMutation({
+    mutationFn: async ({
+      employmentId,
+      contractDocumentId,
+      payload,
+    }: {
+      employmentId: string;
+      contractDocumentId: string;
+      payload: UpdateContractDocument;
+    }) => {
+      return patchV1ContractorsEmploymentsEmploymentIdContractDocumentsId({
+        client: client as Client,
+        body: payload,
+        path: {
+          employment_id: employmentId,
+          id: contractDocumentId,
         },
       });
     },

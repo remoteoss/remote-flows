@@ -48,6 +48,7 @@ import { useContractorContractDetailsSchema } from '@/src/common/api/contractor-
 import {
   useCreateContractorContractDocument,
   useGetContractDocuments,
+  usePatchContractorContractDocument,
 } from '@/src/common/contract-documents/api';
 import {
   contractorStandardProductIdentifier,
@@ -58,6 +59,7 @@ import { buildContractDetailsJsfModify } from '@/src/common/contract-documents/j
 import {
   calculateProvisionalStartDateDescription,
   extractAiValidationError,
+  pickContractDocument,
   transformAiErrorResponse,
 } from '@/src/common/contract-documents/utils';
 import {
@@ -308,9 +310,12 @@ export const useContractorOnboarding = ({
   const createContractorContractDocumentMutation =
     useCreateContractorContractDocument();
   const uploadFileMutation = useUploadFile();
+  const patchContractorContractDocumentMutation =
+    usePatchContractorContractDocument();
   const { mutateAsync: updateUKandSaudiFieldsMutation } =
     useUpdateUKandSaudiFields(
       createContractorContractDocumentMutation,
+      patchContractorContractDocumentMutation,
       uploadFileMutation,
       fieldValues,
     );
@@ -337,6 +342,9 @@ export const useContractorOnboarding = ({
 
   const { mutateAsyncOrThrow: createContractorContractDocumentMutationAsync } =
     mutationToPromise(createContractorContractDocumentMutation);
+
+  const { mutateAsyncOrThrow: patchContractorContractDocumentMutationAsync } =
+    mutationToPromise(patchContractorContractDocumentMutation);
 
   const { mutateAsyncOrThrow: signContractDocumentMutationAsync } =
     mutationToPromise(signContractDocumentMutation);
@@ -556,7 +564,9 @@ export const useContractorOnboarding = ({
       contractDocuments.length > 0 &&
       !internalContractDocumentId
     ) {
-      setInternalContractDocumentId(contractDocuments[0].id);
+      setInternalContractDocumentId(
+        pickContractDocument(contractDocuments)?.id,
+      );
     }
   }, [contractDocuments, internalContractDocumentId]);
 
@@ -1354,13 +1364,14 @@ export const useContractorOnboarding = ({
             throw createStructuredError('Employment ID not found');
           }
 
-          await updateUKandSaudiFieldsMutation({
+          const contractDocumentId = await updateUKandSaudiFieldsMutation({
             employmentId: employmentId as string,
           });
 
           // Only update state (triggers queries with fully consistent backend state) if not caused a bug
           // if one of the updateUKandSaudiFieldsMutation fails with a 422 for example
           setInternalEmploymentId(employmentId);
+          setInternalContractDocumentId(contractDocumentId);
 
           return response;
         } else if (internalEmploymentId) {
@@ -1371,9 +1382,11 @@ export const useContractorOnboarding = ({
             'ir35_sds_file',
           );
 
-          await updateUKandSaudiFieldsMutation({
+          const contractDocumentId = await updateUKandSaudiFieldsMutation({
             employmentId: internalEmploymentId,
+            contractDocumentId: internalContractDocumentId,
           });
+          setInternalContractDocumentId(contractDocumentId);
           return updateEmploymentMutationAsync({
             employmentId: internalEmploymentId,
             basic_information: basicInformationParsedValues,
@@ -1401,10 +1414,16 @@ export const useContractorOnboarding = ({
         };
 
         try {
-          const response = await createContractorContractDocumentMutationAsync({
-            employmentId: internalEmploymentId as string,
-            payload,
-          });
+          const response = internalContractDocumentId
+            ? await patchContractorContractDocumentMutationAsync({
+                employmentId: internalEmploymentId as string,
+                contractDocumentId: internalContractDocumentId,
+                payload,
+              })
+            : await createContractorContractDocumentMutationAsync({
+                employmentId: internalEmploymentId as string,
+                payload,
+              });
           const contractDocumentId = response?.data?.contract_document?.id;
           if (!contractDocumentId) {
             throw createStructuredError('Contract document ID not found');

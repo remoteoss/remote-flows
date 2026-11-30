@@ -5,5 +5,6 @@ export {
   useGetContractDocuments,
   useGetShowContractDocument,
   useHasCompanySignedContract,
+  usePatchContractorContractDocument,
   useSignContractDocument,
 } from './api';

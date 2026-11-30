@@ -1841,6 +1841,25 @@ export type CostCalculatorEstimatePdfResponse = {
 };
 
 /**
+ * UpdateContractDocument
+ *
+ * Parameters for updating a contract document
+ */
+export type UpdateContractDocument = {
+  /**
+   *   Contract document parameters to change. Its properties may vary depending on the country.
+   *
+   */
+  contract_document: {
+    [key: string]: unknown;
+  };
+  /**
+   * When true, skips AI-based compliance checks (e.g. services and deliverables classification). Defaults to false.
+   */
+  skip_ai_checks?: boolean;
+};
+
+/**
  * ProjectID
  *
  * Project identifier.
@@ -25883,6 +25902,59 @@ export type GetV1ScimV2GroupsResponses = {
 
 export type GetV1ScimV2GroupsResponse =
   GetV1ScimV2GroupsResponses[keyof GetV1ScimV2GroupsResponses];
+
+export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdData = {
+  /**
+   * UpdateContractDocumentParams
+   */
+  body: UpdateContractDocument;
+  path: {
+    /**
+     * Employment ID
+     */
+    employment_id: string;
+    /**
+     * Document ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: '/v1/contractors/employments/{employment_id}/contract-documents/{id}';
+};
+
+export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdErrors =
+  {
+    /**
+     * Unauthorized
+     */
+    401: UnauthorizedResponse;
+    /**
+     * Forbidden
+     */
+    403: ForbiddenResponse;
+    /**
+     * Not Found
+     */
+    404: NotFoundResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: UnprocessableEntityResponse;
+  };
+
+export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdError =
+  PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdErrors[keyof PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdErrors];
+
+export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponses =
+  {
+    /**
+     * Success
+     */
+    200: CreateContractDocumentResponse;
+  };
+
+export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponse =
+  PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponses[keyof PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponses];
 
 export type PostV1ContractorsEmploymentsEmploymentIdContractDocumentsData = {
   /**
