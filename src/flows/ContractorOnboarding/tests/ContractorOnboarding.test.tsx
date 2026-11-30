@@ -884,10 +884,7 @@ describe('ContractorOnboardingFlow', () => {
       }),
       http.post('*/v1/employments/*/contract-origin', async ({ request }) => {
         const body = (await request.json()) as { contract_origin: string };
-        contractDocuments = [
-          newAgreement,
-          { ...replacedAgreement, status: 'archived' },
-        ];
+        contractDocuments = [newAgreement];
         return HttpResponse.json({
           data: { contract_origin: body.contract_origin },
         });
