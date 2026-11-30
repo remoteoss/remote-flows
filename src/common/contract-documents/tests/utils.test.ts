@@ -5,10 +5,11 @@ const buildDocument = (
   id: string,
   status: ContractDocumentItem['status'],
   companyStatus: 'pending' | 'signed' = 'pending',
+  type = 'contractor_services_agreement',
 ): ContractDocumentItem => ({
   id,
   name: `${id}.pdf`,
-  type: 'contractor_services_agreement',
+  type,
   status,
   inserted_at: '2026-09-16T09:00:00Z',
   updated_at: '2026-09-16T09:00:00Z',
@@ -42,5 +43,20 @@ describe('pickContractDocument', () => {
     const finished = buildDocument('finished', 'finished');
 
     expect(pickContractDocument([expired, finished])?.id).toBe('expired');
+  });
+
+  it('ignores documents that are not the services agreement', () => {
+    const statementOfWork = buildDocument(
+      'sow',
+      'draft',
+      'pending',
+      'contractor_statement_of_work',
+    );
+    const agreement = buildDocument('agreement', 'finished');
+
+    expect(pickContractDocument([statementOfWork, agreement])?.id).toBe(
+      'agreement',
+    );
+    expect(pickContractDocument([statementOfWork])).toBeUndefined();
   });
 });

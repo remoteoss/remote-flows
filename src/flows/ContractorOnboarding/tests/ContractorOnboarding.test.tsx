@@ -442,10 +442,17 @@ describe('ContractorOnboardingFlow', () => {
     render: mockRender,
   };
 
-  function mockExistingContractDocument() {
+  function mockExistingContractDocument(
+    contractDocuments = contractDocumentsResponse.data.contract_documents,
+  ) {
     server.use(
       http.get('*/v1/employments/*/contract-documents', () => {
-        return HttpResponse.json(contractDocumentsResponse);
+        return HttpResponse.json({
+          data: {
+            ...contractDocumentsResponse.data,
+            contract_documents: contractDocuments,
+          },
+        });
       }),
     );
   }
@@ -2032,6 +2039,91 @@ describe('ContractorOnboardingFlow', () => {
         'Yes',
       );
     });
+
+    it('should update the signed agreement with the nationality when basic information is submitted again', async () => {
+      const employmentId = generateUniqueEmploymentId();
+      const postContractDocumentSpy = vi.fn();
+      const patchContractDocumentSpy = vi.fn();
+      const [agreement] = contractDocumentsResponse.data.contract_documents;
+
+      mockExistingContractDocument([
+        {
+          ...agreement,
+          id: 'newer-statement-of-work',
+          type: 'contractor_statement_of_work',
+        },
+        {
+          ...agreement,
+          id: 'signed-agreement',
+          status: 'awaiting_signatures',
+          signatories: [{ type: 'company', status: 'signed' }],
+        },
+      ]);
+
+      server.use(
+        http.get(`*/v1/employments/${employmentId}`, () => {
+          return HttpResponse.json({
+            ...mockContractorEmploymentResponse,
+            data: {
+              ...mockContractorEmploymentResponse.data,
+              employment: {
+                ...mockContractorEmploymentResponse.data.employment,
+                id: employmentId,
+                country: { code: 'SAU', name: 'Saudi Arabia' },
+                contract_details: { nationality: 'national' },
+              },
+            },
+          });
+        }),
+        http.post('*/v1/contractors/employments/*/contract-documents', () => {
+          postContractDocumentSpy();
+          return HttpResponse.json(mockContractDocumentCreatedResponse);
+        }),
+        http.patch(
+          '*/v1/contractors/employments/*/contract-documents/:contractDocumentId',
+          async ({ request, params }) => {
+            patchContractDocumentSpy({
+              contractDocumentId: params.contractDocumentId,
+              body: await request.json(),
+            });
+            return HttpResponse.json(mockContractDocumentCreatedResponse);
+          },
+        ),
+      );
+
+      mockRender.mockImplementation(
+        createMockRenderImplementation(MultiStepFormWithoutCountry),
+      );
+
+      render(
+        <ContractorOnboardingFlow
+          employmentId={employmentId}
+          countryCode='SAU'
+          skipSteps={['select_country']}
+          {...defaultProps}
+        />,
+        { wrapper: TestProviders },
+      );
+
+      await screen.findByText(/Step: Basic Information/i);
+      await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+      await assertRadioValue(
+        'Is your contractor a Saudi Arabia national',
+        'Yes',
+      );
+
+      screen.getByText(/Next Step/i).click();
+
+      await waitFor(() => {
+        expect(patchContractDocumentSpy).toHaveBeenCalledTimes(1);
+      });
+
+      expect(patchContractDocumentSpy).toHaveBeenCalledWith({
+        contractDocumentId: 'signed-agreement',
+        body: { contract_document: { nationality: 'national' } },
+      });
+      expect(postContractDocumentSpy).not.toHaveBeenCalled();
+    });
   });
 
   describe('UK edge case', () => {
@@ -2236,12 +2328,100 @@ describe('ContractorOnboardingFlow', () => {
       expect(patchContractDocumentSpy).toHaveBeenCalledWith({
         contractDocumentId:
           mockContractDocumentCreatedResponse.data.contract_document.id,
-        body: expect.objectContaining({
-          contract_document: expect.objectContaining({
-            services_and_deliverables: expect.any(String),
-          }),
-        }),
+        body: {
+          contract_document: {
+            payment_terms: {
+              compensation_currency_code: 'USD',
+              compensation_gross_amount: 100000,
+              invoicing_frequency: 'bi_weekly',
+              payment_terms_type: 'pay_period',
+              period_unit: 'hourly',
+            },
+            service_duration: {
+              provisional_start_date: expect.any(String),
+            },
+            services_and_deliverables:
+              'Service and Deliverables project manager role',
+            termination: {
+              company_notice_period_amount: 15,
+              contractor_notice_period_amount: 15,
+            },
+          },
+          skip_ai_checks: false,
+        },
       });
+    });
+
+    it('should update the existing contract document with the ir35 status when basic information is submitted again', async () => {
+      const employmentId = generateUniqueEmploymentId();
+      const postContractDocumentSpy = vi.fn();
+      const patchContractDocumentSpy = vi.fn();
+
+      mockExistingContractDocument();
+
+      server.use(
+        http.get(`*/v1/employments/${employmentId}`, () => {
+          return HttpResponse.json({
+            ...mockContractorEmploymentResponse,
+            data: {
+              ...mockContractorEmploymentResponse.data,
+              employment: {
+                ...mockContractorEmploymentResponse.data.employment,
+                id: employmentId,
+                country: { code: 'GBR', name: 'United Kingdom' },
+                contract_details: { ir_35: 'inside' },
+              },
+            },
+          });
+        }),
+        http.post('*/v1/contractors/employments/*/contract-documents', () => {
+          postContractDocumentSpy();
+          return HttpResponse.json(mockContractDocumentCreatedResponse);
+        }),
+        http.patch(
+          '*/v1/contractors/employments/*/contract-documents/:contractDocumentId',
+          async ({ request, params }) => {
+            patchContractDocumentSpy({
+              contractDocumentId: params.contractDocumentId,
+              body: await request.json(),
+            });
+            return HttpResponse.json(mockContractDocumentCreatedResponse);
+          },
+        ),
+      );
+
+      mockRender.mockImplementation(
+        createMockRenderImplementation(MultiStepFormWithoutCountry),
+      );
+
+      render(
+        <ContractorOnboardingFlow
+          employmentId={employmentId}
+          countryCode='GBR'
+          skipSteps={['select_country']}
+          {...defaultProps}
+        />,
+        { wrapper: TestProviders },
+      );
+
+      await screen.findByText(/Step: Basic Information/i);
+      await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+      await waitFor(() => {
+        expect(screen.getByLabelText(/IR35 Status/i)).toHaveValue('inside');
+      });
+
+      screen.getByText(/Next Step/i).click();
+
+      await waitFor(() => {
+        expect(patchContractDocumentSpy).toHaveBeenCalledTimes(1);
+      });
+
+      expect(patchContractDocumentSpy).toHaveBeenCalledWith({
+        contractDocumentId:
+          contractDocumentsResponse.data.contract_documents[0].id,
+        body: { contract_document: { ir_35: 'inside' } },
+      });
+      expect(postContractDocumentSpy).not.toHaveBeenCalled();
     });
 
     it('should correctly retrieve ir35 data from employment.contract_details.ir_35', async () => {
@@ -3488,6 +3668,69 @@ describe('ContractorOnboardingFlow', () => {
       );
       expect(serviceEndDateField).toBeInTheDocument();
       expect(serviceEndDateField).toHaveAttribute('aria-invalid', 'true');
+      expect(
+        screen.getByText(/date must be after start date/i),
+      ).toBeInTheDocument();
+    });
+
+    it('should highlight fields and show the error message when updating the existing contract document fails with 422', async () => {
+      const employmentId = generateUniqueEmploymentId();
+
+      mockExistingContractDocument();
+
+      server.use(
+        http.patch(
+          '*/v1/contractors/employments/*/contract-documents/*',
+          () => {
+            return HttpResponse.json(
+              {
+                errors: {
+                  'service_duration.expiration_date': [
+                    'date must be after start date',
+                  ],
+                },
+              },
+              { status: 422 },
+            );
+          },
+        ),
+      );
+
+      mockRender.mockImplementation(
+        createMockRenderImplementation(MultiStepFormWithoutCountry),
+      );
+
+      render(
+        <ContractorOnboardingFlow
+          employmentId={employmentId}
+          countryCode='PRT'
+          skipSteps={['select_country']}
+          {...defaultProps}
+        />,
+        { wrapper: TestProviders },
+      );
+
+      await screen.findByText(/Step: Basic Information/i);
+      await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+      await fillBasicInformation();
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Pricing Plan/i);
+      await fillContractorSubscription();
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Contract Details/i);
+      await fillContractDetails();
+      screen.getByText(/Next Step/i).click();
+
+      await waitFor(() => {
+        expect(mockOnError).toHaveBeenCalled();
+      });
+
+      await screen.findByText(/Step: Contract Details/i);
+      expect(
+        screen.getByTestId('service_duration.expiration_date'),
+      ).toHaveAttribute('aria-invalid', 'true');
       expect(
         screen.getByText(/date must be after start date/i),
       ).toBeInTheDocument();

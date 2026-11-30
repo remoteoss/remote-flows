@@ -87,12 +87,19 @@ const isCompanySigned = (contractDocument: ContractDocumentItem) =>
       signatory.type === 'company' && signatory.status === 'signed',
   );
 
-/** The document the company already signed, else the newest one that can still be signed. */
+/** The agreement the company already signed, else the newest one that can still be signed. */
 export const pickContractDocument = (
   contractDocuments: ContractDocumentItem[],
-): ContractDocumentItem | undefined =>
-  contractDocuments.find(isCompanySigned) ??
-  contractDocuments.find(
-    ({ status }) => status === 'draft' || status === 'awaiting_signatures',
-  ) ??
-  contractDocuments[0];
+): ContractDocumentItem | undefined => {
+  const agreements = contractDocuments.filter(
+    ({ type }) => type === 'contractor_services_agreement',
+  );
+
+  return (
+    agreements.find(isCompanySigned) ??
+    agreements.find(
+      ({ status }) => status === 'draft' || status === 'awaiting_signatures',
+    ) ??
+    agreements[0]
+  );
+};
