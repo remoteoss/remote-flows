@@ -87,7 +87,8 @@
       "version": "latest",
       "strategy": "buildOnce",
       "check": "latest-submit",
-      "outcome": "pass"
+      "outcome": "fail",
+      "error": "GET /v1/employments/42e08b9e-e88c-4d7c-81a0-d902cde39d16 -> {}"
     },
     {
       "country": "AUS",
@@ -115,7 +116,8 @@
       "version": "latest",
       "strategy": "buildOnce",
       "check": "latest-submit",
-      "outcome": "pass"
+      "outcome": "fail",
+      "error": "POST /v1/employments -> {}"
     },
     {
       "country": "AUT",
@@ -143,7 +145,8 @@
       "version": "latest",
       "strategy": "buildOnce",
       "check": "latest-submit",
-      "outcome": "pass"
+      "outcome": "fail",
+      "error": "POST /v1/employments -> \"Internal Server Error\""
     },
     {
       "country": "BGD",
@@ -276,7 +279,8 @@
       "version": 5,
       "strategy": "buildOnce",
       "check": "submit",
-      "outcome": "pass"
+      "outcome": "fail",
+      "error": "PATCH /v1/employments/{id} -> \"Internal Server Error\""
     },
     {
       "country": "BRA",
@@ -402,21 +406,24 @@
       "version": 7,
       "strategy": "buildOnce",
       "check": "pinned",
-      "outcome": "pass"
+      "outcome": "seed-error",
+      "error": "employment seeding failed: POST /v1/employments/843fb965-2566-4929-be5c-9621737eb362/contract-eligibility -> {}"
     },
     {
       "country": "COL",
       "version": "latest",
       "strategy": "buildOnce",
       "check": "latest",
-      "outcome": "pass"
+      "outcome": "seed-error",
+      "error": "employment seeding failed: POST /v1/employments/843fb965-2566-4929-be5c-9621737eb362/contract-eligibility -> {}"
     },
     {
       "country": "COL",
       "version": 7,
       "strategy": "buildOnce",
       "check": "submit",
-      "outcome": "pass"
+      "outcome": "seed-error",
+      "error": "employment seeding failed: POST /v1/employments/843fb965-2566-4929-be5c-9621737eb362/contract-eligibility -> {}"
     },
     {
       "country": "COL",
@@ -1522,21 +1529,24 @@
       "version": 8,
       "strategy": "buildOnce",
       "check": "pinned",
-      "outcome": "pass"
+      "outcome": "seed-error",
+      "error": "employment seeding failed: POST /v1/employments/9e811874-3932-4f87-99ee-6af2d648307e/contract-eligibility -> {}"
     },
     {
       "country": "NLD",
       "version": "latest",
       "strategy": "buildOnce",
       "check": "latest",
-      "outcome": "pass"
+      "outcome": "seed-error",
+      "error": "employment seeding failed: POST /v1/employments/9e811874-3932-4f87-99ee-6af2d648307e/contract-eligibility -> {}"
     },
     {
       "country": "NLD",
       "version": 8,
       "strategy": "buildOnce",
       "check": "submit",
-      "outcome": "pass"
+      "outcome": "seed-error",
+      "error": "employment seeding failed: POST /v1/employments/9e811874-3932-4f87-99ee-6af2d648307e/contract-eligibility -> {}"
     },
     {
       "country": "NLD",
@@ -1627,7 +1637,8 @@
       "version": "latest",
       "strategy": "buildOnce",
       "check": "latest-submit",
-      "outcome": "pass"
+      "outcome": "fail",
+      "error": "POST /v1/employments -> \"Internal Server Error\""
     },
     {
       "country": "MKD",
@@ -1718,7 +1729,8 @@
       "version": 7,
       "strategy": "buildOnce",
       "check": "pinned",
-      "outcome": "pass"
+      "outcome": "fail",
+      "error": "GET /v1/countries/PAN/contract_details?employment_id=324b2534-a20b-4e60-8ca2-bae08e2302b8&json_schema_version=7 failed"
     },
     {
       "country": "PAN",
@@ -1732,7 +1744,8 @@
       "version": 7,
       "strategy": "buildOnce",
       "check": "submit",
-      "outcome": "pass"
+      "outcome": "skip",
+      "error": "the pinned schema failed to build, so it was not submitted"
     },
     {
       "country": "PAN",
@@ -1767,7 +1780,8 @@
       "version": "latest",
       "strategy": "buildOnce",
       "check": "latest-submit",
-      "outcome": "pass"
+      "outcome": "fail",
+      "error": "POST /v1/employments -> {}"
     },
     {
       "country": "PER",
@@ -1788,14 +1802,16 @@
       "version": 4,
       "strategy": "buildOnce",
       "check": "submit",
-      "outcome": "pass"
+      "outcome": "fail",
+      "error": "PATCH /v1/employments/{id} -> {}"
     },
     {
       "country": "PER",
       "version": "latest",
       "strategy": "buildOnce",
       "check": "latest-submit",
-      "outcome": "pass"
+      "outcome": "fail",
+      "error": "PATCH /v1/employments/{id} -> {}"
     },
     {
       "country": "PHL",
