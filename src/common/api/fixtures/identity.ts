@@ -4,7 +4,7 @@ export const identityMock = {
       id: 'ffabca18-20fc-489d-995b-bf76eebc6882',
       name: 'Magic Link Test Owner USA',
       status: 'active',
-      email: 'gabriel.garcia+usa@remote.com',
+      email: 'company.owner+usa@example.com',
     },
     company: {
       id: '754a654a-a442-469a-a5ec-267c9db3b268',
@@ -14,7 +14,7 @@ export const identityMock = {
     integration: {
       name: 'remote_partner_test_integration',
       display_name: 'Remote partner test integration',
-      contact_email: 'arda@remote.com',
+      contact_email: 'contact@example.com',
     },
   },
 };

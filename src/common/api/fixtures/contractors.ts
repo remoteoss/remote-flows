@@ -129,8 +129,7 @@ export const mockContractorBasicInformationSchema = {
             oneOf: [
               {
                 const: 'f2568e99-b32f-4b5c-b008-2d09e427f2a5',
-                title:
-                  'gabriel.garcia+yhl3qae5cwgtm286-company-owner-email-FRA@remote.com',
+                title: 'company.owner+fra@example.com',
                 'x-jsf-presentation': {
                   meta: {
                     assigned_roles: [

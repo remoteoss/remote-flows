@@ -51,7 +51,7 @@ export const documentDetailsMock = {
           type: 'company',
           signature: null,
           user_id: 'fb5943cc-325d-4871-9307-4f30f100ab50',
-          email: 'gabriel.garcia+usacor@remote.com',
+          email: 'company.owner+usacor@example.com',
           signature_method: 'in_platform',
           signed_at: null,
           signature_type: 'standard',
