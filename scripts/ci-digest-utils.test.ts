@@ -1,8 +1,10 @@
 import {
   classifyFailure,
+  cleanGitLabTrace,
   cleanLogLine,
   extractErrorWindows,
   extractPlaywrightFailures,
+  gitlabJobsToChecks,
   jobsToChecks,
   parseCheckLink,
   renderDigest,
@@ -344,5 +346,52 @@ describe('jobsToChecks timeouts', () => {
       ],
       passing: 1,
     });
+  });
+});
+
+describe('gitlabJobsToChecks', () => {
+  it('keeps the failed jobs that may not fail', () => {
+    const job = (id: number, status: string, allowFailure = false) => ({
+      id,
+      name: `job ${id}`,
+      stage: 'test',
+      status,
+      allow_failure: allowFailure,
+      web_url: `https://gitlab.example.org/acme/remote-flows/-/jobs/${id}`,
+    });
+
+    expect(
+      gitlabJobsToChecks([
+        job(1, 'success'),
+        job(2, 'failed'),
+        job(3, 'failed', true),
+        job(4, 'manual'),
+      ]),
+    ).toEqual({
+      failed: [
+        {
+          name: 'job 2',
+          workflow: 'test',
+          link: 'https://gitlab.example.org/acme/remote-flows/-/jobs/2',
+          jobId: '2',
+        },
+      ],
+      passing: 3,
+    });
+  });
+});
+
+describe('cleanGitLabTrace', () => {
+  it('drops timestamps, stream ids, section markers and carriage returns', () => {
+    const trace = [
+      '2026-11-30T16:05:19.838117Z 00O section_start:1796054719:step_script\r\u001b[0K',
+      '2026-11-30T16:05:19.838120Z 00O+\u001b[0KExecuting step\u001b[0;m',
+      '2026-11-30T16:05:20.000001Z 01E  FAIL src/a.test.ts\r',
+    ].join('\n');
+    expect(cleanGitLabTrace(trace).split('\n').map(cleanLogLine)).toEqual([
+      '',
+      'Executing step',
+      ' FAIL src/a.test.ts',
+    ]);
   });
 });

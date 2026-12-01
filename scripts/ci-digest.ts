@@ -2,13 +2,19 @@ import { execFileSync } from 'node:child_process';
 
 import {
   classifyFailure,
+  cleanGitLabTrace,
   extractErrorWindows,
   extractPlaywrightFailures,
+  gitlabJobsToChecks,
   jobsToChecks,
   parseCheckLink,
   renderDigest,
   type CheckRun,
+  type GitLabJob,
 } from './ci-digest-utils';
+import { glabApiArgs, glabRepoFlag, originRepo } from './forge';
+
+const repo = originRepo();
 
 type RawCheck = {
   name: string;
@@ -16,6 +22,7 @@ type RawCheck = {
   link: string;
   bucket: string;
   jobId?: string | null;
+  runId?: string | null;
 };
 
 function gh(args: string[]): string {
@@ -34,7 +41,31 @@ function tryGh(args: string[]): string {
   }
 }
 
+function glab(args: string[]): string {
+  return execFileSync('glab', args, {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+function glabApi<T>(endpoint: string): T {
+  return JSON.parse(glab(glabApiArgs(repo, endpoint)));
+}
+
 function fetchFailedLog(check: CheckRun): string {
+  if (repo.forge === 'gitlab') {
+    if (!check.jobId) {
+      return '';
+    }
+    try {
+      return cleanGitLabTrace(
+        glab(glabApiArgs(repo, `jobs/${check.jobId}/trace`)),
+      );
+    } catch {
+      return '';
+    }
+  }
   if (!check.runId) {
     return '';
   }
@@ -115,6 +146,59 @@ function prChecks(prNumber: string): Checks {
   };
 }
 
+type GitLabPipeline = { id: number; sha: string };
+
+function pipelineChecks(subject: string, pipeline: GitLabPipeline): Checks {
+  const jobs = glabApi<GitLabJob[]>(
+    `pipelines/${pipeline.id}/jobs?per_page=100`,
+  );
+  const result = gitlabJobsToChecks(jobs);
+  return {
+    subject: `${subject} @ ${pipeline.sha.slice(0, 7)}`,
+    failed: result.failed.map((check) => ({
+      ...check,
+      bucket: 'fail',
+      runId: String(pipeline.id),
+    })),
+    passing: result.passing,
+  };
+}
+
+function gitlabBranchChecks(branch: string): Checks {
+  const [pipeline] = glabApi<GitLabPipeline[]>(
+    `pipelines?ref=${encodeURIComponent(branch)}&per_page=1`,
+  );
+  if (!pipeline) {
+    throw new Error(`No pipelines found on branch ${branch}`);
+  }
+  return pipelineChecks(branch, pipeline);
+}
+
+function gitlabMergeRequestChecks(iid: string): Checks {
+  const [pipeline] = glabApi<GitLabPipeline[]>(
+    `merge_requests/${iid}/pipelines?per_page=1`,
+  );
+  if (!pipeline) {
+    throw new Error(`No pipelines found for merge request !${iid}`);
+  }
+  return pipelineChecks(`MR !${iid}`, pipeline);
+}
+
+function gitlabCurrentChecks(): Checks {
+  const branch = currentBranch();
+  let iid: string;
+  try {
+    iid = String(
+      JSON.parse(
+        glab(['mr', 'view', branch, ...glabRepoFlag(repo), '--output', 'json']),
+      ).iid,
+    );
+  } catch {
+    return gitlabBranchChecks(branch);
+  }
+  return gitlabMergeRequestChecks(iid);
+}
+
 function currentBranch(): string {
   return execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
     encoding: 'utf8',
@@ -144,17 +228,21 @@ function main() {
   }
   const branchFlag = args.find((arg) => arg.startsWith('--branch='));
   const prArg = args.find((arg) => /^\d+$/.test(arg));
+  const onGitLab = repo.forge === 'gitlab';
   const { subject, failed, passing } = branchFlag
-    ? branchChecks(branchFlag.split('=')[1])
+    ? (onGitLab ? gitlabBranchChecks : branchChecks)(branchFlag.split('=')[1])
     : prArg
-      ? prChecks(prArg)
-      : prChecksOrBranch();
+      ? (onGitLab ? gitlabMergeRequestChecks : prChecks)(prArg)
+      : onGitLab
+        ? gitlabCurrentChecks()
+        : prChecksOrBranch();
 
   const failures = failed.map((rawCheck) => {
     const parsed = parseCheckLink(rawCheck.link);
     const check: CheckRun = {
       ...rawCheck,
       ...parsed,
+      runId: rawCheck.runId ?? parsed.runId,
       jobId: rawCheck.jobId ?? parsed.jobId,
     };
     const log = fetchFailedLog(check);
@@ -164,8 +252,8 @@ function main() {
         kind: 'unknown' as const,
         excerpt: [
           check.runId
-            ? 'Could not fetch the job log from GitHub; open the link.'
-            : 'No GitHub Actions log for this check (external service); open the link.',
+            ? `Could not fetch the job log from ${onGitLab ? 'GitLab' : 'GitHub'}; open the link.`
+            : 'No CI job log for this check (external service); open the link.',
         ],
       };
     }

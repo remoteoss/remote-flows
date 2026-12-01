@@ -7,9 +7,9 @@
  * Usage:
  *   pnpm run worktree --branch <name> [--base <ref>]   Create a worktree with a new branch
  *   pnpm run worktree --branch <name> --existing       Create a worktree for an existing branch (e.g. review a PR)
- *   pnpm run worktree --pr <number>                    Create a worktree for a PR's branch
+ *   pnpm run worktree --pr <number>                    Create a worktree for a PR's (GitHub) or merge request's (GitLab) branch
  */
-import { execSync } from 'child_process';
+import { execFileSync, execSync } from 'child_process';
 import {
   existsSync,
   copyFileSync,
@@ -20,6 +20,7 @@ import {
 } from 'fs';
 import path from 'path';
 import { parseArgs } from 'util';
+import { glabRepoFlag, originRepo } from './forge';
 
 const DEFAULT_DEV_PORT = 3001;
 
@@ -56,6 +57,18 @@ function branchExistsLocally(branch: string, cwd: string): boolean {
 }
 
 function resolvePrBranch(pr: string, cwd: string): string {
+  const repo = originRepo(cwd);
+  if (repo.forge === 'gitlab') {
+    log.info(`Resolving branch for merge request !${pr}...`);
+    const mergeRequest = JSON.parse(
+      execFileSync(
+        'glab',
+        ['mr', 'view', pr, ...glabRepoFlag(repo), '--output', 'json'],
+        { cwd, encoding: 'utf-8' },
+      ),
+    );
+    return mergeRequest.source_branch;
+  }
   log.info(`Resolving branch for PR #${pr}...`);
   return sh(`gh pr view ${pr} --json headRefName -q .headRefName`, cwd);
 }

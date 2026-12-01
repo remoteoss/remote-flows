@@ -28,9 +28,9 @@ pnpm run size:check         # fails if .sizelimit.json thresholds are exceeded
 pnpm run openapi-ts         # regenerate packages/core/src/client/* from production gateway OpenAPI
 pnpm run openapi-ts:local   # regenerate from local gateway (openapi-ts.config.local.ts)
 pnpm run ci                 # full local CI: build + check-format + check-exports + lint + type-check + test (not `pnpm ci`, which is pnpm's clean install)
-pnpm run ci:digest <pr>     # summary of a PR's failing CI checks (failure type, error lines, next step, every failing Playwright spec) - run it before reading raw job logs
+pnpm run ci:digest <pr>     # summary of a PR's (or, with a GitLab origin, a merge request's) failing CI checks (failure type, error lines, next step, every failing Playwright spec) - run it before reading raw job logs
 pnpm run ci:digest --branch=main  # same for the latest commit's runs on a branch (e.g. failures on main); also the fallback when the current branch has no PR
-pnpm run flaky:digest [--runs=30] [--min-hits=1]  # tests that retried or failed across recent ci-main/pr runs (from the flaky-tests artifact); run it to find flakes to fix
+pnpm run flaky:digest [--runs=30] [--min-hits=1]  # tests that retried or failed across recent ci-main/pr runs, or GitLab test jobs (from the flaky-tests artifact); run it to find flakes to fix
 pnpm run seed:onboarding --country=XXX  # create an onboarding via API up to (not including) contract_details; needs example dev server + example/.env
 pnpm run seed:onboarding --country=XXX --env=sandbox  # same, but talks to the gateway directly using .env.sandbox at repo root (see scripts/seed-onboarding.ts) - no dev server needed
 pnpm run seed:onboarding --country=XXX --env=review   # same, using .env.review - the deployed demo app's credentials; use this for employments you'll open on the deployed app
@@ -133,7 +133,7 @@ Path-scoped rules live in `.agents/rules/`. Claude Code loads each one when you 
 - **JSDoc is for the caller who actually uses the symbol** — 1–3 lines by default: what it does and anything the caller has to do differently because of it. Leave out internal wiring (which hidden fields, hooks or context are involved) and edge cases that only the prebuilt components handle. A member partners never call directly (the prebuilt form calls it) gets one line. The public API being contract-bound calls for careful API design, not longer docs.
 - **Path alias `@/*` maps to repo root** (`tsconfig.json` paths); prefer `@/src/...` imports over deep relative ones.
 - **HTML from API responses is unsafe** — sanitize with `sanitizeHtml()` from `src/lib/utils.ts` (or DOMPurify) before rendering. The consumer-supplied `transformHtmlToComponents` receives **unsanitized** HTML; that's the consumer's responsibility per the README.
-- **Conventional commits** drive the automated release (`pnpm run release` → `scripts/release.ts`). `feat:` → minor, `fix:` → patch, `BREAKING CHANGE:` footer → major. Hotfix releases go through `pnpm run release:fix` from a version tag, or `npm run release:fix` on a tag from before the move to pnpm (see `DEVELOPMENT.md`).
+- **Conventional commits** drive the automated release (`pnpm run release` → `scripts/release.ts`). `feat:` → minor, `fix:` → patch, `!` before the colon (`feat!:`, `fix(scope)!:`) → major. Merge requests are squashed into their title alone, so a `BREAKING CHANGE:` footer no longer reaches `main`. Hotfix releases go through `pnpm run release:fix` from a version tag, after taking today's release scripts and `release.yml` from `main` (see `DEVELOPMENT.md`).
 - **CHANGELOG.md and `package.json` version** are updated by the release scripts — do not bump them by hand on feature branches.
 - **PR descriptions follow `.github/pull_request_template.md`** (Summary, Why, What changed, Screenshots, Related Resources, Testing). `gh pr create` only picks it up as the default body without `--body`/`--body-file`/`--fill`; when scripting a PR body, read the template and fill it in rather than writing free-form text.
 

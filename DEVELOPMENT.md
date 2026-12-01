@@ -194,10 +194,11 @@ Runs on pull requests to `main`:
 
 #### Release Workflow (`.github/workflows/release.yml`)
 
-Runs when a release PR is merged:
+Runs when a version tag (`v1.2.3`) reaches GitHub, never on a push to `main`:
 
-- Publishes package to npm
-- Creates GitHub release
+- Checks that the tag matches the `package.json` version of the tagged commit
+- Builds, tests and publishes the package to npm with provenance, unless that version is already on npm
+- Creates the GitHub release on the tag, unless it already exists
 
 The release does not bump or publish the internal core package (`@remoteoss/remote-flows-core`). Its version is changed by hand in a PR and published manually; see `packages/core/README.md`.
 
@@ -291,17 +292,19 @@ This is useful when testing badge changes or when you need to update the badge w
 
 ## Release Process
 
-We use an automated release workflow with two different processes depending on the type of release.
+Releases are published to npm from GitHub, with provenance, by the Release workflow. It starts when a version tag `vX.Y.Z` reaches GitHub, and only then. Development happens in Remote's internal repository (see [CONTRIBUTING.md](./CONTRIBUTING.md)): its pipeline on `main` creates the version tags, and the mirror pushes them to GitHub with `main`. Nobody creates or pushes a version tag on GitHub by hand.
+
+The release scripts run from a clone whose `origin` is that repository, with `glab` installed and logged in (`brew install glab`, then `glab auth login`). They stop when `origin` is GitHub, which only receives the mirror.
 
 ### Normal Release (from main)
 
-For regular releases with new features and fixes:
+1. Check out `main` and pull: the script refuses to run on anything else than an up-to-date `main`.
+2. Run `pnpm run release`. It reads the commit titles since the last version tag, proposes the version bump (confirm or change it), updates `package.json` and `CHANGELOG.md`, pushes a `release/X.Y.Z` branch and opens a merge request titled `X.Y.Z`. It stops if the tag `vX.Y.Z` already exists.
+3. Get it reviewed and merge it.
+4. The pipeline on `main` sees the new version and creates the tag `vX.Y.Z` on the commit that changed it. The mirror pushes the tag to GitHub.
+5. The tag starts the Release workflow on GitHub, which publishes to npm and creates the GitHub release.
 
-1. Install gh CLI: `brew install gh`
-2. Authenticate: `gh auth login`
-3. Run release script: `pnpm run release`
-4. Review and merge the PR
-5. GitHub will automatically publish to npm
+The version bump comes from the [conventional commit](https://www.conventionalcommits.org/) titles: `feat` gives a minor, `!` before the colon (`feat!:`, `fix(scope)!:`) gives a major, anything else a patch. Merge requests are squashed into their title alone, so a `BREAKING CHANGE:` footer in a commit body never reaches `main`: mark a breaking change with `!` in the title.
 
 ### Hotfix Release (from a specific version)
 
@@ -321,8 +324,13 @@ Start from the version tag you want to hotfix:
 
 ```bash
 # Example: Create hotfix for v1.2.2
+git fetch origin main --tags
 git checkout -b hotfix-branch v1.2.2
+# The tag carries the scripts and the release workflow of its time: take today's.
+git checkout origin/main -- scripts/release-hotfix.ts scripts/forge.ts .github/workflows/release.yml
 ```
+
+A tag starts the release workflow file of the commit it points to. Every tag made before the workflow moved to tags has a `release.yml` that never starts on a tag, so the hotfix branch must carry the current one.
 
 #### Step 2: Make Your Fix
 
@@ -342,7 +350,7 @@ Run the hotfix release script:
 pnpm run release:fix
 ```
 
-On a tag from before the move to pnpm (no `pnpm-lock.yaml`), run `npm install` and `npm run release:fix` instead. The release workflow picks npm or pnpm from the lockfile of the release branch.
+On a tag from before the move to pnpm (no `pnpm-lock.yaml`), run `npm install` and `npx tsx scripts/release-hotfix.ts` instead. The release workflow picks npm or pnpm from the lockfile of the release branch.
 
 This script will:
 
@@ -350,35 +358,40 @@ This script will:
 - Prompt you to enter the hotfix description (e.g., "- Fix authentication timeout issue")
 - Bump to the next patch version (e.g., 1.2.3)
 - Update CHANGELOG.md with your description
+- Take `.github/workflows/release.yml` from `main` again, in case Step 1 missed it
 - Create a release branch (e.g., `release/1.2.3`)
-- Push the branch and create a PR
+- Push the branch, open a merge request titled `Hotfix 1.2.3`, and print the command that creates the tag
 
-#### Step 4: Review PR (Don't Merge Yet)
+#### Step 4: Review (Don't Merge Yet)
 
-Review the automatically created PR but **do not merge it yet**. The release workflow needs to run from the release branch before merging.
+Get the merge request reviewed but **do not merge it yet**: the release is published from the release branch.
 
-#### Step 5: Trigger Release Workflow
+#### Step 5: Create the Tag
 
-1. Go to [Actions → Release workflow](https://github.com/remoteoss/remote-flows/actions/workflows/release.yml)
-2. Click "Run workflow"
-3. Select branch: `release/1.2.3` (or your release branch name)
-4. Click "Run workflow"
+A maintainer creates the tag `v1.2.3` on the last commit of the release branch, with the command the script printed. The mirror pushes it to GitHub, where the Release workflow:
 
-The workflow will:
+- Builds and tests the tagged commit
+- Publishes to npm with `--tag legacy` when the version is older than npm's `latest`, so a hotfix of an old line doesn't take the `latest` tag
+- Creates the GitHub release, not marked as the latest one when it went out as `legacy`
 
-- Build and test from your release branch
-- Automatically detect that this is an older version and publish to npm with `--tag legacy`
-- Create a git tag (e.g., `v1.2.3`)
-- Create a GitHub release with changelog content
+#### Step 6: Close the Merge Request
 
-**Note**: The workflow automatically detects when publishing an older version and applies the appropriate npm dist-tag, so hotfixes won't conflict with the `latest` tag.
+After the release workflow completes successfully, close the merge request without merging it: its version and changelog belong to the old line, and would take `main`'s version backwards. If `main` needs the fix too, cherry-pick the fix commit into a merge request of its own.
 
-#### Step 6: Merge to Main (if needed)
+### Running the Release Workflow Again
 
-After the release workflow completes successfully:
+If the workflow failed after the tag reached GitHub (npm down, a flaky test), run it again: **Actions → Release → Run workflow**, and pick the tag, not a branch. It skips npm when the version is already published and the GitHub release when it already exists. Never create a new tag for the same version.
 
-- **If the fix should also be in main**: Merge the PR to include the fix in future releases
-- **If the fix is only needed for this specific version**: Close the PR without merging
+If a tag points to a commit that still has the old `release.yml` (a hotfix branch made without Step 1's last command), no workflow starts when it arrives. Run that old workflow by hand: **Run workflow**, pick the tag, and give the tag as its `ref` input.
+
+### Known Limits of the Scripts
+
+- `pnpm run ci:digest` reads the latest pipeline of the merge request or branch when `origin` is on GitLab, and the GitHub checks otherwise.
+- `pnpm run release` and `pnpm run release:fix` stop when `origin` is GitHub.
+- `pnpm run flaky:digest` on GitLab reads `out/flaky-tests.json` from the latest runs of the unit test job, on `main` and on merge requests together; `--runs` counts both. Failures count on `main` only, as on GitHub.
+- `pnpm run worktree --pr <number>` takes a merge request number when `origin` is on GitLab.
+- The changelog links an entry to its pull request when the title ends with `(#123)`, and to its commit on GitHub otherwise.
+- The scripts only know `github.com` and GitLab hosts as `origin`. The digests and `worktree --pr` still work with `gh` when `origin` is GitHub.
 
 ### Version Numbering
 

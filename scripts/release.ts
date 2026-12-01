@@ -9,9 +9,11 @@ import {
   formatReleaseNotes,
   formatReleasePrBody,
   generateChangesetContent,
+  GIT_LOG_FORMAT,
+  parseGitLog,
   VersionBump,
 } from './release-changelog';
-import { $TSFixMe } from './types';
+import { GITHUB_ORIGIN_MESSAGE, originRepo, openReviewRequest } from './forge';
 
 async function getLatestPublishedVersion(): Promise<string> {
   console.log('📦 Reading version from package.json...');
@@ -21,102 +23,64 @@ async function getLatestPublishedVersion(): Promise<string> {
   return version;
 }
 
-function getCommitsSinceLastRelease(): Commit[] {
-  console.log('Getting commits since last release');
-  try {
-    const lastTag = execSync('git describe --tags --abbrev=0', {
-      encoding: 'utf8',
-    }).trim();
-
-    // Get all commits since last tag (not just merges)
-    const commits = execSync(
-      `git log ${lastTag}..HEAD --pretty=format:"%h|%s|%b" --no-merges`,
-      { encoding: 'utf8' },
-    )
-      .trim()
-      .split('\n')
-      .filter((line) => line.trim())
-      .map((line) => {
-        const [hash, subject, body] = line.split('|');
-        return {
-          hash: hash || '',
-          subject: subject || '',
-          body: body || '',
-        };
-      });
-
-    return commits;
-  } catch {
-    // Fallback to all commits if no tags exist
-    const commits = execSync('git log --pretty=format:"%h|%s|%b" --no-merges', {
-      encoding: 'utf8',
-    })
-      .trim()
-      .split('\n')
-      .filter((line) => line.trim())
-      .map((line) => {
-        const [hash, subject, body] = line.split('|');
-        return {
-          hash: hash || '',
-          subject: subject || '',
-          body: body || '',
-        };
-      });
-
-    return commits;
-  }
+function git(args: string[]): string {
+  return execFileSync('git', args, { encoding: 'utf8' }).trim();
 }
 
-async function getCommitsFromGitHubAPI(): Promise<Commit[]> {
-  try {
-    const lastTag = execSync('git describe --tags --abbrev=0', {
-      encoding: 'utf8',
-    }).trim();
+function getCommitsSinceLastRelease(): Commit[] {
+  console.log('Fetching main and the version tags from origin...');
+  git(['fetch', 'origin', 'main', '--tags']);
 
-    // Get commits using GitHub API
-    const response = await fetch(
-      `https://api.github.com/repos/remoteoss/remote-flows/compare/${lastTag}...main`,
+  if (git(['rev-parse', 'HEAD']) !== git(['rev-parse', 'origin/main'])) {
+    throw new Error(
+      'Run the release from an up-to-date main: git checkout main && git pull',
     );
+  }
 
-    if (!response.ok) {
-      throw new Error('Failed to fetch commits from GitHub API');
-    }
+  const lastTag = git([
+    'describe',
+    '--tags',
+    '--abbrev=0',
+    '--match',
+    'v[0-9]*.[0-9]*.[0-9]*',
+    '--exclude',
+    '*-*',
+  ]);
+  console.log(`Getting commits since ${lastTag}`);
 
-    const data = await response.json();
+  return parseGitLog(
+    git([
+      'log',
+      `${lastTag}..HEAD`,
+      '--no-merges',
+      `--format=${GIT_LOG_FORMAT}`,
+    ]),
+  );
+}
 
-    // Get all commits, not just merge commits
-    const commits = data.commits
-      .filter(
-        (commit: $TSFixMe) =>
-          !commit.commit.message.includes('Merge pull request'),
-      )
-      .map((commit: $TSFixMe) => ({
-        hash: commit.sha.substring(0, 7),
-        subject: commit.commit.message.split('\n')[0],
-        body: commit.commit.message.split('\n').slice(1).join('\n').trim(),
-      }));
-
-    // If no commits found via API, fall back to git log
-    if (commits.length === 0) {
-      console.log('No commits found via GitHub API, falling back to git log');
-      return getCommitsSinceLastRelease();
-    }
-
-    return commits;
+function tagExists(tag: string): boolean {
+  try {
+    git(['rev-parse', '--quiet', '--verify', `refs/tags/${tag}`]);
+    return true;
   } catch {
-    console.log('GitHub API failed, falling back to git log');
-    return getCommitsSinceLastRelease();
+    return false;
   }
 }
 
 async function main(): Promise<void> {
   console.log('🚀 Preparing release...');
 
+  const repo = originRepo();
+  if (repo.forge === 'github') {
+    console.error(GITHUB_ORIGIN_MESSAGE);
+    process.exitCode = 1;
+    return;
+  }
+
   // Get the latest published version from npm
   const latestPublishedVersion = await getLatestPublishedVersion();
 
-  // Try GitHub API first, fallback to git log
-  const commits = await getCommitsFromGitHubAPI();
+  const commits = getCommitsSinceLastRelease();
   console.log(`📊 Found ${commits.length} commits since last release`);
 
   if (commits.length === 0) {
@@ -186,6 +150,14 @@ async function main(): Promise<void> {
   console.log('📦 Updating version and changelog...');
 
   const newVersion = bumpVersion(latestPublishedVersion, changeset.versionBump);
+  if (tagExists(`v${newVersion}`)) {
+    console.error(
+      `❌ The tag v${newVersion} already exists (a hotfix?): pick another version bump.`,
+    );
+    process.exitCode = 1;
+    rl.close();
+    return;
+  }
 
   console.log(`📈 Version bump: ${latestPublishedVersion} → ${newVersion}`);
 
@@ -246,56 +218,42 @@ async function main(): Promise<void> {
   const branchName = `release/${newVersion}`;
   console.log(`🌿 Creating release branch: ${branchName}`);
 
-  execSync(`git checkout -b ${branchName}`, { stdio: 'inherit' });
-  execSync('git add .', { stdio: 'inherit' });
-  execSync(`git commit -m "chore: prepare release v${newVersion}"`, {
-    stdio: 'inherit',
-  });
-  execSync(`git push origin ${branchName}`, { stdio: 'inherit' });
+  execFileSync('git', ['checkout', '-b', branchName], { stdio: 'inherit' });
+  execFileSync('git', ['add', '.'], { stdio: 'inherit' });
+  execFileSync(
+    'git',
+    ['commit', '-m', `chore: prepare release v${newVersion}`],
+    {
+      stdio: 'inherit',
+    },
+  );
+  execFileSync('git', ['push', 'origin', branchName], { stdio: 'inherit' });
 
   console.log(`✅ Created release branch: ${branchName}`);
 
-  // Auto-create PR with changelog content as body
-  console.log(`🔗 Creating PR...`);
-  try {
-    const prBody = formatReleasePrBody(newVersion, changeset);
-
-    execFileSync(
-      'gh',
-      [
-        'pr',
-        'create',
-        '--title',
-        newVersion,
-        '--body',
-        prBody,
-        '--base',
-        'main',
-        '--head',
-        branchName,
-      ],
-      { stdio: 'inherit' },
-    );
-    console.log(`✅ Created PR: Release v${newVersion}`);
-
-    // Open the PR in the browser
-    console.log(`🌐 Opening PR in browser...`);
-    try {
-      execSync(`gh pr view ${branchName} --web`, { stdio: 'inherit' });
-      console.log(`✅ Opened PR in browser`);
-    } catch {
-      console.log(`⚠️  Could not open PR in browser automatically`);
-    }
-  } catch {
+  console.log(`🔗 Creating the merge request...`);
+  const opened = openReviewRequest(repo, {
+    title: newVersion,
+    body: formatReleasePrBody(newVersion, changeset),
+    branch: branchName,
+    base: 'main',
+  });
+  if (opened) {
+    console.log(`✅ Created the merge request: ${newVersion}`);
+  } else {
     console.log(
-      `⚠️  Could not create PR automatically. Please create it manually.`,
+      `⚠️  Could not create the merge request automatically. Please create it manually, titled ${newVersion}.`,
     );
   }
 
   console.log(`📋 Next steps:`);
-  console.log(`1. Review the changes in the PR`);
-  console.log(`2. Merge the PR to main`);
-  console.log(`3. CI will automatically publish to npm`);
+  console.log(`1. Get the merge request reviewed and merge it to main`);
+  console.log(
+    `2. The pipeline on main tags v${newVersion} on the merged commit`,
+  );
+  console.log(
+    `3. The tag reaches GitHub, where the Release workflow publishes to npm and creates the GitHub release`,
+  );
 
   rl.close();
 }
