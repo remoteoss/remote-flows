@@ -47,6 +47,7 @@ export function RadioGroupField({
               ...field,
               onChange: (value: string) => {
                 field.onChange(value);
+                field.onBlur();
                 onChange?.(value);
               },
             }}
