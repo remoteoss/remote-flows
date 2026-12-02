@@ -1,0 +1,95 @@
+{
+  "include": [
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.css",
+    "**/*.md",
+    ".opencodereview/**"
+  ],
+  "exclude": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/coverage/**",
+    "**/out/**",
+    "packages/core/src/client/**/*.gen.ts",
+    "pnpm-lock.yaml",
+    "snapshots/**",
+    "docs/screenshots/**",
+    "CHANGELOG.md",
+    "**/*.svg",
+    "**/*.png",
+    "**/*.jpg",
+    "**/*.jpeg",
+    "**/*.gif",
+    "**/*.webp",
+    "**/*.woff",
+    "**/*.woff2",
+    "example/pnpm-lock.yaml"
+  ],
+  "rules": [
+    {
+      "path": "src/index.tsx",
+      "rule": "## Public API surface\nThis file is the contract with external partners. Review changed code only. Report any removed or renamed export, and any change to a prop, hook return value or flow bag type that is not purely additive, as a breaking change; it must be marked with `!` in the commit title. New exports need the matching docs in docs/COMPONENT_CUSTOMIZATION.md and src/types/remoteFlows.ts. Both surfaces of a flow, the prebuilt `<FlowNameFlow render>` component and the headless `useFlowName()` hook, must stay in sync."
+    },
+    {
+      "path": "packages/core/**",
+      "rule": "## Core package\nThis workspace package holds framework-neutral logic only. Report any import of React, the DOM, Node-only APIs or the build environment; those belong in src/ and are passed into core as parameters. Core has no stability promise, but the React package re-exports much of it, so check what src/ re-exports before calling a change safe. Never hand-edit generated client files."
+    },
+    {
+      "path": "src/flows/**/tests/**",
+      "rule": "## Flow tests\nReview changed tests for meaningful assertions and isolation. Vitest globals are enabled, so importing describe, it, expect or vi from vitest is a finding. APIs are mocked with MSW; `vi.mock` of the generated client is a finding. `toHaveBeenCalledWith` must assert the exact shape. Report fixed sleeps, timeouts, skipped or focused tests, and deleted assertions. A test for a fix must fail without the fix."
+    },
+    {
+      "path": "src/flows/**",
+      "rule": "## Flows\nReview changed or added code only; mention pre-existing issues only when the diff worsens them. A flow must not import from a sibling flow. Every flow is exposed both as a render-prop component and as a headless hook; check that both stay in sync. Schema-backed forms are built with useHeadlessForm, never createHeadlessForm, with strategy buildOnce and saved initial values in API units. API data (options, defaults, disabled) goes into a memoized schema before the build, never onto form.fields afterwards. If form behaviour (visibility, defaults, a derived value) needs useEffect, watch or setValue in a form component, ask whether the JSON schema can express it first. All mutations go through mutationToPromise and mutateAsyncOrThrow, and a caught error is narrowed with isMutationError before reading normalizedErrors, fieldErrors, rawError or response, then re-thrown. Hooks must aggregate loading and submitting state from every query and mutation they use. Warnings driven by API data are partner UI: they belong on the flow bag and are rendered in example/src, never inside a *Form.tsx. Parse and validation functions on the flow bag are async. Treat type, prop and hook signature changes as breaking."
+    },
+    {
+      "path": "src/common/**",
+      "rule": "## Shared code\nReview changed or added code only. Pick the React Query pattern deliberately: a queryOptions factory when consumers vary the select, enabled or staleTime, a custom hook when the transformation is fixed. Never import a function you have not confirmed exists. Mutations follow mutateAsyncOrThrow and isMutationError. Do not add new createHeadlessForm imports. HTML from API responses must go through sanitizeHtml."
+    },
+    {
+      "path": "src/components/**",
+      "rule": "## Components\nReview changed or added code only. Follow the component pattern used by sibling components and keep field renderers overridable through the FormFieldsContext map. Schema-provided strings (extra, description, statement) must render through BaseFormDescription or sanitizeHtml, never as a bare child. Styling must use theme tokens, not hard-coded colors. Report accessibility regressions: missing labels, lost focus handling, keyboard traps."
+    },
+    {
+      "path": "src/lib/**",
+      "rule": "## Library utilities\nReview changed or added code only. mutations.ts, applyTheme.ts and utils.ts are used everywhere, so check every caller of a changed function. sanitizeHtml must not be weakened. Report console.log and console.info; only console.warn and console.error are allowed."
+    },
+    {
+      "path": "src/**",
+      "rule": "## SDK source\nReview changed or added code only. The package is consumed by external partners, so prefer additive changes. No `any`: use $TSFixMe only for a genuine workaround. Only console.warn and console.error are allowed. Import order: react, other external packages, @remoteoss packages, absolute @/ imports, then relative imports. API client options (auth, proxy, environment, credentials) are read once at construction. Report inline comments that only restate what the code does."
+    },
+    {
+      "path": "**/*.test.ts",
+      "rule": "## Tests\nReview changed tests for meaningful assertions and isolation. Vitest globals are enabled; never import describe, it, expect or vi from vitest. Mock APIs with MSW, never `vi.mock('@/src/client')`. Assert exact shapes in toHaveBeenCalledWith. Report fixed sleeps, timeouts, skipped or focused tests and deleted assertions."
+    },
+    {
+      "path": "**/*.test.tsx",
+      "rule": "## Tests\nReview changed tests for meaningful assertions and isolation. Vitest globals are enabled; never import describe, it, expect or vi from vitest. Mock APIs with MSW, never `vi.mock('@/src/client')`. Assert exact shapes in toHaveBeenCalledWith. Report fixed sleeps, timeouts, skipped or focused tests and deleted assertions."
+    },
+    {
+      "path": "example/e2e/**",
+      "rule": "## End-to-end tests\nReview changed Playwright specs for stability: no fixed sleeps or timeouts, prefer role and label locators, and no dependence on test order or on data left by another spec."
+    },
+    {
+      "path": "example/**",
+      "rule": "## Example app\nThis app is what partners copy. Review changed code for secrets committed to the repo, for tokens exposed to the browser, and for use of internal APIs instead of the public package entry points. Schema-provided strings must be sanitized or rendered through BaseFormDescription. Notices driven by API data are rendered here with the shipped UI primitive that matches the design."
+    },
+    {
+      "path": "scripts/**",
+      "rule": "## Scripts\nReview changed scripts for secrets, destructive operations without a dry run, and unvalidated input passed to a shell. Curly braces are required on every if and loop. Release scripts must stay compatible with conventional commits: `feat` is minor, `fix` is patch, `!` is major."
+    },
+    {
+      "path": "docs/**",
+      "rule": "## Documentation\nReview changed docs for statements that contradict the code, broken links and commands that do not exist in package.json. Public docs must not mention internal repositories, internal tooling or internal URLs."
+    },
+    {
+      "path": "**/*.md",
+      "rule": "## Markdown\nReview changed documentation for statements that contradict the code, broken links and commands that do not exist in package.json. Public text must not mention internal repositories, internal tooling or internal URLs."
+    },
+    {
+      "path": ".opencodereview/**",
+      "rule": "## Review configuration\nThese files decide what is reviewed and what needs a person. Report any change that loosens human_review_paths, removes an ai_check, enables auto_approve, or excludes a source directory from review."
+    }
+  ]
+}
