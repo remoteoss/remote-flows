@@ -85,51 +85,43 @@ export type ReviewRequest = {
 
 /**
  * The commands that open a pull request (GitHub) or a merge request (GitLab)
- * for a pushed branch, then open it in the browser. On GitLab the description
- * is read from standard input, so `input` must be passed to the first command.
+ * for a pushed branch, then open it in the browser. Uses only glab flags that
+ * glab 1.114 knows (it has no `--description-file`), in `--flag=value` form so
+ * a value is never read as a flag.
  */
 export function reviewRequestCommands(
   repo: OriginRepo,
   request: ReviewRequest,
-): { create: { args: string[]; input?: string }; open: string[] } {
+): { create: string[]; open: string[] } {
   if (repo.forge === 'github') {
     return {
-      create: {
-        args: [
-          'pr',
-          'create',
-          '--title',
-          request.title,
-          '--body',
-          request.body,
-          '--base',
-          request.base,
-          '--head',
-          request.branch,
-        ],
-      },
+      create: [
+        'pr',
+        'create',
+        '--title',
+        request.title,
+        '--body',
+        request.body,
+        '--base',
+        request.base,
+        '--head',
+        request.branch,
+      ],
       open: ['pr', 'view', request.branch, '--web'],
     };
   }
   return {
-    create: {
-      args: [
-        'mr',
-        'create',
-        ...glabRepoFlag(repo),
-        '--title',
-        request.title,
-        '--description-file',
-        '-',
-        '--target-branch',
-        request.base,
-        '--source-branch',
-        request.branch,
-        '--remove-source-branch',
-        '--yes',
-      ],
-      input: request.body,
-    },
+    create: [
+      'mr',
+      'create',
+      ...glabRepoFlag(repo),
+      `--title=${request.title}`,
+      `--description=${request.body}`,
+      `--target-branch=${request.base}`,
+      `--source-branch=${request.branch}`,
+      '--remove-source-branch',
+      '--yes',
+    ],
     open: ['mr', 'view', ...glabRepoFlag(repo), request.branch, '--web'],
   };
 }
@@ -142,14 +134,7 @@ export function openReviewRequest(
   const cli = cliFor(repo.forge);
   const { create, open } = reviewRequestCommands(repo, request);
   try {
-    execFileSync(cli, create.args, {
-      input: create.input,
-      stdio: [
-        create.input === undefined ? 'inherit' : 'pipe',
-        'inherit',
-        'inherit',
-      ],
-    });
+    execFileSync(cli, create, { stdio: 'inherit' });
   } catch {
     return false;
   }

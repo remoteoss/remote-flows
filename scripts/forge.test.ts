@@ -87,50 +87,41 @@ describe('reviewRequestCommands', () => {
         request,
       ),
     ).toEqual({
-      create: {
-        args: [
-          'pr',
-          'create',
-          '--title',
-          '1.73.0',
-          '--body',
-          request.body,
-          '--base',
-          'main',
-          '--head',
-          'release/1.73.0',
-        ],
-      },
+      create: [
+        'pr',
+        'create',
+        '--title',
+        '1.73.0',
+        '--body',
+        request.body,
+        '--base',
+        'main',
+        '--head',
+        'release/1.73.0',
+      ],
       open: ['pr', 'view', 'release/1.73.0', '--web'],
     });
   });
 
-  it('opens a merge request with glab on GitLab, the description on stdin', () => {
+  it('opens a merge request with glab on GitLab, with flags older glab versions know', () => {
     expect(
       reviewRequestCommands(
         { forge: 'gitlab', host: 'gitlab.com', path: 'acme/remote-flows' },
         request,
       ),
     ).toEqual({
-      create: {
-        args: [
-          'mr',
-          'create',
-          '--repo',
-          'https://gitlab.com/acme/remote-flows',
-          '--title',
-          '1.73.0',
-          '--description-file',
-          '-',
-          '--target-branch',
-          'main',
-          '--source-branch',
-          'release/1.73.0',
-          '--remove-source-branch',
-          '--yes',
-        ],
-        input: request.body,
-      },
+      create: [
+        'mr',
+        'create',
+        '--repo',
+        'https://gitlab.com/acme/remote-flows',
+        '--title=1.73.0',
+        `--description=${request.body}`,
+        '--target-branch=main',
+        '--source-branch=release/1.73.0',
+        '--remove-source-branch',
+        '--yes',
+      ],
       open: [
         'mr',
         'view',
