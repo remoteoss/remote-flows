@@ -1263,7 +1263,8 @@
       "version": "latest",
       "strategy": "buildOnce",
       "check": "latest-submit",
-      "outcome": "pass"
+      "outcome": "fail",
+      "error": "PATCH /v1/employments/{id} -> \"Internal Server Error\""
     },
     {
       "country": "LBN",
@@ -1291,7 +1292,8 @@
       "version": "latest",
       "strategy": "buildOnce",
       "check": "latest-submit",
-      "outcome": "pass"
+      "outcome": "fail",
+      "error": "PATCH /v1/employments/{id} -> \"Internal Server Error\""
     },
     {
       "country": "LTU",
