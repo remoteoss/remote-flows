@@ -2,7 +2,6 @@ import { Components } from '@/src/types/remoteFlows';
 import { OnboardingForm } from '@/src/flows/Onboarding/components/OnboardingForm';
 import { useOnboardingContext } from '@/src/flows/Onboarding/context';
 import { SuccessResponse } from '@/src/client';
-import { getInitialValues } from '@/src/components/form/utils';
 import { BenefitsFormPayload } from '@/src/flows/Onboarding/types';
 import { $TSFixMe } from '@/src/types/remoteFlows';
 import {
@@ -53,11 +52,6 @@ export function BenefitsStep({
   onSuccess,
 }: BenefitsStepProps) {
   const { onboardingBag } = useOnboardingContext();
-  const fields = onboardingBag.fields ?? [];
-  const initialValues = getInitialValues(
-    fields,
-    onboardingBag.initialValues.benefits,
-  );
 
   const handleSubmit = async (payload: $TSFixMe) => {
     try {
@@ -90,7 +84,10 @@ export function BenefitsStep({
 
   return (
     <OnboardingForm
-      defaultValues={initialValues}
+      defaultValues={
+        onboardingBag.stepState.values?.benefits ||
+        onboardingBag.initialValues.benefits
+      }
       components={components}
       onSubmit={handleSubmit}
     />
