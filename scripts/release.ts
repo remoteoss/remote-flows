@@ -220,13 +220,8 @@ async function main(): Promise<void> {
 
   execFileSync('git', ['checkout', '-b', branchName], { stdio: 'inherit' });
   execFileSync('git', ['add', '.'], { stdio: 'inherit' });
-  execFileSync(
-    'git',
-    ['commit', '-m', `chore: prepare release v${newVersion}`],
-    {
-      stdio: 'inherit',
-    },
-  );
+  // Titled like the merge request: one opened by hand prefills this title.
+  execFileSync('git', ['commit', '-m', newVersion], { stdio: 'inherit' });
   execFileSync('git', ['push', 'origin', branchName], { stdio: 'inherit' });
 
   console.log(`✅ Created release branch: ${branchName}`);
