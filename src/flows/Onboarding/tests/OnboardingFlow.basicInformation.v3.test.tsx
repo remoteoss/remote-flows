@@ -6,6 +6,7 @@ import {
   waitForElementToBeRemoved,
 } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
+import { getYearMonthDate } from '@/src/common/dates';
 import { OnboardingFlow } from '@/src/flows/Onboarding/OnboardingFlow';
 import {
   basicInformationSchemaV3Portugal,
@@ -205,7 +206,13 @@ describe('OnboardingFlow - Basic Information v3', () => {
         ).toBeInTheDocument();
       });
 
-      await fillDatePickerByTestId('2026-12-31', 'provisional_start_date');
+      const startDate = new Date();
+      startDate.setMonth(startDate.getMonth() + 3);
+      const { year, month, day } = getYearMonthDate(startDate);
+      await fillDatePickerByTestId(
+        `${year}-${month}-${day}`,
+        'provisional_start_date',
+      );
       await fillDatePickerByTestId('2026-02-11', 'seniority_date');
 
       // Submit the form
