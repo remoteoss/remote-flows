@@ -192,6 +192,7 @@ export async function fillComboBox(
     name: value,
   });
   await categoryOption.waitFor({ state: 'visible' });
+  await categoryOption.scrollIntoViewIfNeeded();
   await categoryOption.click();
 }
 
