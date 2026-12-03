@@ -12,8 +12,6 @@
     ".gitlab/**",
     ".github/**",
     "CODEOWNERS*",
-    "package.json",
-    "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     "packages/*/package.json",
     "example/package.json",
@@ -54,6 +52,10 @@
     {
       "check": "The change does not build a schema-backed form by calling createHeadlessForm directly instead of useHeadlessForm.",
       "paths": ["src/flows/**", "src/common/**", "src/components/**"]
+    },
+    {
+      "check": "The change is a patch or minor version bump of a single devDependency. In package.json only that devDependency's version string changes, with no change to scripts, overrides, pnpm settings, or any dependencies or peerDependencies entry, and no new or removed package. In pnpm-lock.yaml only the entries of that package change, with no new package and no changed resolution or registry URL for any other package.",
+      "paths": ["package.json", "pnpm-lock.yaml"]
     }
   ],
   "allowed_findings": [
