@@ -34,7 +34,10 @@
     "MIGRATION.md",
     "example/api/**",
     "example/dev_server.js",
-    "example/vercel.json"
+    "example/vercel.json",
+    "src/flows/**",
+    "src/components/**",
+    "src/common/**"
   ],
   "ai_checks": [
     "The change adds no hard-coded secrets, API keys, tokens, passwords or credentials, including in example apps, fixtures and scripts.",
