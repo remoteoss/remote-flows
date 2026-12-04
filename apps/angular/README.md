@@ -47,7 +47,7 @@ The page prints which one is running.
 
 The Vercel project is named `remote-flows-angular`. To recreate it, import the repo in Vercel as its own project, with `apps/angular` as the root directory and "Include source files outside of the Root Directory" turned on.
 
-Vercel's own Git deployments are off (`github.enabled` in `vercel.json`). CI deploys the app instead: a preview on pull requests that touch it, and on `main` a preview, the Playwright specs, then the promotion to production. To rebuild without changing the app, re-run the workflow or use "Redeploy" in the Vercel dashboard. Environment variable changes only apply to new deployments.
+Vercel's own Git deployments are off (`github.enabled` in `vercel.json`). CI deploys the app instead: a preview and the Playwright specs on pull requests and merge requests that touch it, and a fresh production build of `main` on every push to it (the CI Main workflow on GitHub). To rebuild without changing the app, re-run the latest CI Main run or use "Redeploy" in the Vercel dashboard. Environment variable changes only apply to new deployments.
 
 Set the same variables as the `.env.<name>` file of the environment you target (`VITE_CLIENT_ID`, `REMOTE_CLIENT_SECRET`, `VITE_REMOTE_GATEWAY`, `REMOTE_REFRESH_TOKEN`).
 

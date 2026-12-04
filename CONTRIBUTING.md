@@ -54,6 +54,6 @@ In the internal repository:
 On GitHub:
 
 - The mirror pushes `main` and the `v<version>` tags from the internal repository. They are not changed on GitHub directly.
-- GitHub Actions: on a new `v<version>` tag, the release workflow publishes `@remoteoss/remote-flows` to npm with provenance and creates the GitHub Release; on `main`, it deploys the example apps to production. Until the scheduled reports have moved, it also opens the nightly, schema canary and schema snapshots issues, and a separate app opens the schema canary report pull requests.
+- GitHub Actions: on a new `v<version>` tag, the release workflow publishes `@remoteoss/remote-flows` to npm with provenance and creates the GitHub Release; on every push to `main`, the CI Main workflow deploys the example app, the cost calculator and the Angular app to production, without running the checks again. Until the scheduled reports have moved, it also opens the nightly, schema canary and schema snapshots issues, and a separate app opens the schema canary report pull requests.
 - Renovate opens pull requests that update dependencies. A maintainer carries the ones worth taking to the internal repository.
 - Pull requests get an automated review and the checks of the remaining GitHub workflows, which can comment on them (preview seed links, schema snapshot results).
