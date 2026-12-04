@@ -41,7 +41,7 @@ Click a country name to open its migration guide. Countries without a link are o
 | [Australia](./AUS.md)              | AUS  | v7  | v7              | Yes        | November 2026 |
 | [Austria](./AUT.md)                | AUT  | v8  | v9              | No         | October 2026  |
 | [Bangladesh](./BGD.md)             | BGD  | v9  | v9              | Yes        | November 2026 |
-| [Belgium](./BEL.md)                | BEL  | v8  | v8              | Yes        | October 2026  |
+| [Belgium](./BEL.md)                | BEL  | v9  | v9              | Yes        | December 2026 |
 | [Bolivia](./BOL.md)                | BOL  | v5  | v5              | Yes        | November 2026 |
 | [Bosnia and Herzegovina](./BIH.md) | BIH  | v7  | v7              | Yes        | November 2026 |
 | [Brazil](./BRA.md)                 | BRA  | v5  | v5              | Yes        | October 2026  |
@@ -90,7 +90,7 @@ Click a country name to open its migration guide. Countries without a link are o
 | [Moldova](./MDA.md)                | MDA  | v6  | v6              | Yes        | November 2026 |
 | [Morocco](./MAR.md)                | MAR  | v8  | v8              | Yes        | October 2026  |
 | [Netherlands](./NLD.md)            | NLD  | v8  | v8              | Yes        | November 2026 |
-| [New Zealand](./NZL.md)            | NZL  | v10 | v10             | Yes        | November 2026 |
+| [New Zealand](./NZL.md)            | NZL  | v11 | v11             | Yes        | December 2026 |
 | [Nicaragua](./NIC.md)              | NIC  | v4  | v4              | Yes        | October 2026  |
 | [Nigeria](./NGA.md)                | NGA  | v5  | v5              | Yes        | October 2026  |
 | [North Macedonia](./MKD.md)        | MKD  | v6  | v6              | Yes        | November 2026 |
@@ -99,7 +99,7 @@ Click a country name to open its migration guide. Countries without a link are o
 | [Panama](./PAN.md)                 | PAN  | v7  | v7              | Yes        | October 2026  |
 | [Paraguay](./PRY.md)               | PRY  | v8  | v8              | Yes        | November 2026 |
 | [Peru](./PER.md)                   | PER  | v4  | v4              | Yes        | October 2026  |
-| [Philippines](./PHL.md)            | PHL  | v9  | v9              | Yes        | October 2026  |
+| [Philippines](./PHL.md)            | PHL  | v10 | v10             | Yes        | December 2026 |
 | [Poland](./POL.md)                 | POL  | v5  | v5              | Yes        | October 2026  |
 | [Portugal](./PRT.md)               | PRT  | v9  | v9              | Yes        | October 2026  |
 | [Puerto Rico](./PRI.md)            | PRI  | v6  | v6              | Yes        | October 2026  |

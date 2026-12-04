@@ -4,11 +4,36 @@ Schema versions for employee onboarding in the Philippines.
 
 ## Current Version
 
-**Contract Details:** v9
+**Contract Details:** v10
 
 ## Contract Details
 
-### v9 - Current
+### v10 - Current
+
+**Type of change:** product
+
+**What changed:**
+
+- Adds the work schedule: `schedule_type` (`"flexible"`, `"core_business_hours"` or `"fixed_hours"`) and, for `"core_business_hours"` or `"fixed_hours"`, a required `daily_schedule` with `selected_days` plus `start_time`, `end_time` (HH:MM) and `break_duration_minutes` for each selected day. With `"fixed_hours"`, `work_hours_per_week` must equal the scheduled hours
+- Adds the required `third_party_work` question. Answering `"yes"` requires `third_party_work_activities` (up to 1000 characters)
+- Adds the required clause questions `non_compete_clause_apply`, `non_solicitation_employees`, `non_solicitation_customers` and `non_interference_apply` (each `"yes"` or `"no"`). Answering `"yes"` requires the duration, a whole number of months from 1 to 12: `non_compete_clause_halt_period_months`, `non_solicitation_employees_number_of_months`, `non_solicitation_customer_number_of_months` or `non_interference_halt_period`
+- `work_hours_per_week` is now part of the work schedule and is required for part-time employees as well as full-time ones. The bounds are unchanged: a whole number from 36 to 40 for full-time and 1 to 35 for part-time
+
+**Migration:**
+
+```tsx
+<OnboardingFlow
+  options={{
+    jsonSchemaVersionByCountry: {
+      PHL: { contract_details: 10 },
+    },
+  }}
+/>
+```
+
+---
+
+### v9
 
 **What changed:**
 
