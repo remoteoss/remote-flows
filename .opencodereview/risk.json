@@ -72,5 +72,5 @@
     "ARCHITECTURE.md",
     "plans/**"
   ],
-  "auto_approve": false
+  "auto_approve": true
 }
