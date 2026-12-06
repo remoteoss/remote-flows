@@ -1,0 +1,60 @@
+{
+  "type": "object",
+  "x-rmt-meta": { "jsfVersion": "1" },
+  "properties": {
+    "available_pto_type": {
+      "title": "Paid time off type",
+      "type": "string",
+      "oneOf": [
+        { "const": "fixed", "title": "Fixed" },
+        { "const": "unlimited", "title": "Unlimited" }
+      ],
+      "x-jsf-presentation": { "inputType": "radio" }
+    },
+    "annual_leave_carry_forward": {
+      "title": "Offer carryover?",
+      "type": "string",
+      "oneOf": [
+        { "const": "yes", "title": "Yes" },
+        { "const": "no", "title": "No" }
+      ],
+      "x-jsf-presentation": { "inputType": "radio" }
+    },
+    "carryover_details": {
+      "title": "Carryover details",
+      "type": "object",
+      "x-jsf-presentation": { "inputType": "fieldset" },
+      "properties": {
+        "carry_over_pto_days": {
+          "title": "Carryover days",
+          "type": "number",
+          "x-jsf-presentation": { "inputType": "number" }
+        }
+      },
+      "required": ["carry_over_pto_days"]
+    }
+  },
+  "required": ["available_pto_type"],
+  "allOf": [
+    {
+      "if": {
+        "properties": { "annual_leave_carry_forward": { "const": "yes" } },
+        "required": ["annual_leave_carry_forward"]
+      },
+      "then": { "required": ["carryover_details"] },
+      "else": { "properties": { "carryover_details": false } }
+    },
+    {
+      "if": {
+        "properties": { "available_pto_type": { "const": "unlimited" } },
+        "required": ["available_pto_type"]
+      },
+      "then": {
+        "properties": {
+          "annual_leave_carry_forward": false,
+          "carryover_details": false
+        }
+      }
+    }
+  ]
+}
