@@ -388,6 +388,119 @@ export type PeriodProperties = {
 };
 
 /**
+ * CreateDirectOffboardingParams
+ *
+ * Starts the offboarding of an active Global Payroll employee, as the Offboarding form in Remote does.
+ *
+ * Not supported yet, and answered with 422 when sent: `is_confidential_termination`,
+ * `country_specific_details`, `final_payment_details` and `offboarding_files`. A `termination_date` or
+ * `last_working_day` before today, in UTC, is not supported yet either.
+ *
+ */
+export type CreateDirectOffboardingParams = {
+  /**
+   * Anything else Remote's payroll team should know.
+   */
+  additional_notes?: string;
+  /**
+   * The unique identifier (UUID) of the Global Payroll employment to offboard.
+   */
+  employment_id: string;
+  /**
+   * The employee's last working day. Today or later.
+   */
+  last_working_day: string;
+  /**
+   * The date the employee was told about the offboarding.
+   */
+  notification_date: string;
+  /**
+   * The last day the employee is paid for.
+   */
+  pay_through_date: string;
+  /**
+   * Whether the company regrets losing the employee.
+   */
+  regrettable_termination?: 'regrettable' | 'non_regrettable';
+  /**
+   * The date the employment ends. Today or later.
+   */
+  termination_date: string;
+  /**
+   * The reason for the offboarding. Required for every type except `mutual_agreement`, and it must belong to
+   * the type:
+   *
+   * - `end_of_contract`: `termination_by_customer_reason_end_of_contract`
+   * - `resignation`: `resignation_reason_company_culture_or_values`, `resignation_reason_dissatisfaction_with_remote_service`, `resignation_reason_incapacity_to_perform_inherent_duties`, `resignation_reason_infrastructure_challenges`, `resignation_reason_lack_of_recognition`, `resignation_reason_leadership`, `resignation_reason_mutual_agreement`, `resignation_reason_other_job_opportunity`, `resignation_reason_personal_reasons`, `resignation_reason_position_does_not_meet_expectations`, `resignation_reason_relationship_with_coworkers`, `resignation_reason_relocation_leaving_remote`, `resignation_reason_remuneration_and_benefits`, `resignation_reason_retirement`, `resignation_reason_other`, `resignation_reason_education_return_to_school`, `resignation_reason_health_reasons`, `resignation_reason_job_dissatisfaction`, `resignation_reason_manager_dissatisfaction`, `resignation_reason_compensation_and_recognition_dissatisfaction`, `resignation_reason_company_dissatisfaction`, `termination_by_customer_reason_job_abandonment`
+   * - `retirement`: `retirement`
+   * - `termination`: `termination_by_customer_reason_background_check`, `termination_by_customer_reason_cancellation_before_start_date`, `termination_by_customer_reason_compliance_issue`, `termination_by_customer_reason_dissatisfaction_with_remote_service`, `termination_by_customer_reason_gross_misconduct`, `termination_by_customer_reason_incapacity_to_perform_inherent_duties`, `termination_by_customer_reason_job_abandonment`, `termination_by_customer_reason_mutual_agreement`, `termination_by_customer_reason_performance`, `termination_by_customer_reason_values`, `termination_by_customer_reason_workforce_reduction`, `termination_by_customer_reason_other`, `termination_by_customer_death_or_disability`, `termination_by_customer_expiry_of_leave_of_absence`, `termination_by_customer_disentanglement`, `termination_by_customer_reason_end_of_fixed_term_contract`, `termination_by_customer_reason_end_of_fixed_term_contract_compliance_issue`, `termination_by_customer_reason_end_of_fixed_term_contract_incapacity_to_perform_inherent_duties`, `termination_by_customer_reason_end_of_fixed_term_contract_local_regulations_max_term_reached`, `termination_by_customer_reason_end_of_fixed_term_contract_misconduct`, `termination_by_customer_reason_end_of_fixed_term_contract_operational_reasons`, `termination_by_customer_reason_end_of_fixed_term_contract_other`, `termination_by_customer_reason_end_of_fixed_term_contract_performance`, `termination_by_customer_reason_end_of_fixed_term_contract_redundancy`, `termination_by_customer_reason_end_of_fixed_term_contract_values`, `termination_by_customer_reason_end_of_contract`
+   *
+   */
+  termination_reason?:
+    | 'resignation_reason_company_culture_or_values'
+    | 'resignation_reason_company_dissatisfaction'
+    | 'resignation_reason_compensation_and_recognition_dissatisfaction'
+    | 'resignation_reason_dissatisfaction_with_remote_service'
+    | 'resignation_reason_education_return_to_school'
+    | 'resignation_reason_health_reasons'
+    | 'resignation_reason_incapacity_to_perform_inherent_duties'
+    | 'resignation_reason_infrastructure_challenges'
+    | 'resignation_reason_job_dissatisfaction'
+    | 'resignation_reason_lack_of_recognition'
+    | 'resignation_reason_leadership'
+    | 'resignation_reason_manager_dissatisfaction'
+    | 'resignation_reason_mutual_agreement'
+    | 'resignation_reason_other'
+    | 'resignation_reason_other_job_opportunity'
+    | 'resignation_reason_personal_reasons'
+    | 'resignation_reason_position_does_not_meet_expectations'
+    | 'resignation_reason_relationship_with_coworkers'
+    | 'resignation_reason_relocation_leaving_remote'
+    | 'resignation_reason_remuneration_and_benefits'
+    | 'resignation_reason_retirement'
+    | 'retirement'
+    | 'termination_by_customer_death_or_disability'
+    | 'termination_by_customer_disentanglement'
+    | 'termination_by_customer_expiry_of_leave_of_absence'
+    | 'termination_by_customer_reason_background_check'
+    | 'termination_by_customer_reason_cancellation_before_start_date'
+    | 'termination_by_customer_reason_compliance_issue'
+    | 'termination_by_customer_reason_dissatisfaction_with_remote_service'
+    | 'termination_by_customer_reason_end_of_contract'
+    | 'termination_by_customer_reason_end_of_fixed_term_contract'
+    | 'termination_by_customer_reason_end_of_fixed_term_contract_compliance_issue'
+    | 'termination_by_customer_reason_end_of_fixed_term_contract_incapacity_to_perform_inherent_duties'
+    | 'termination_by_customer_reason_end_of_fixed_term_contract_local_regulations_max_term_reached'
+    | 'termination_by_customer_reason_end_of_fixed_term_contract_misconduct'
+    | 'termination_by_customer_reason_end_of_fixed_term_contract_operational_reasons'
+    | 'termination_by_customer_reason_end_of_fixed_term_contract_other'
+    | 'termination_by_customer_reason_end_of_fixed_term_contract_performance'
+    | 'termination_by_customer_reason_end_of_fixed_term_contract_redundancy'
+    | 'termination_by_customer_reason_end_of_fixed_term_contract_values'
+    | 'termination_by_customer_reason_gross_misconduct'
+    | 'termination_by_customer_reason_incapacity_to_perform_inherent_duties'
+    | 'termination_by_customer_reason_job_abandonment'
+    | 'termination_by_customer_reason_mutual_agreement'
+    | 'termination_by_customer_reason_other'
+    | 'termination_by_customer_reason_performance'
+    | 'termination_by_customer_reason_values'
+    | 'termination_by_customer_reason_workforce_reduction';
+  /**
+   * Explains the reason. Required when `termination_reason` is one of the `..._other` reasons.
+   */
+  termination_reason_description?: string;
+  /**
+   * Why the employment ends.
+   */
+  type:
+    | 'termination'
+    | 'resignation'
+    | 'mutual_agreement'
+    | 'retirement'
+    | 'end_of_contract';
+};
+
+/**
  * EmployeeDetailsResponse
  *
  * Paginated response containing per-employee payroll cost breakdowns for a specific payroll run.
@@ -825,6 +938,8 @@ export type EngagementAgreementDetailsCze = {
   has_signing_bonus?: string | null;
   has_similar_roles?: string;
   has_similar_work_conditions?: string | null;
+  is_role_managerial?: string | null;
+  language_skills?: string | null;
   max_annual_gross_salary?: number | null;
   min_annual_gross_salary?: number | null;
   night_work_premium_percentage?: number | null;
@@ -832,12 +947,15 @@ export type EngagementAgreementDetailsCze = {
   on_call_premium_percentage?: number | null;
   overtime_premium_percentage?: number | null;
   probation_period_months?: number | null;
-  provided_equipment?: Array<string> | null;
-  provided_training?: Array<string> | null;
+  provided_equipment?: Array<string> | null | '';
+  provided_training?: Array<string> | null | '';
   public_holiday_work_premium_percentage?: number | null;
+  required_qualifications?: string | null;
   similar_role_job_title?: string | null;
   similar_work_conditions_details?: string | null;
+  skills_and_qualifications?: string | null;
   weekend_work_premium_percentage?: number | null;
+  work_experience?: string | null;
   work_hours_per_week?: number | null;
   working_days?: Array<string> | null;
 };
@@ -931,6 +1049,25 @@ export type WebhookEvent = {
 };
 
 /**
+ * OnboardingPrefillFieldMetadata
+ *
+ * Provenance and failed checks for saved and rendered fields, by JSON pointer. File names and slugs are null when the file is not a current confirmed document visible to the caller. Omitted when review calculation is unavailable.
+ */
+export type OnboardingPrefillFieldMetadata = {
+  [key: string]: {
+    failed_check: {
+      check_name: string;
+      file_name: string | null;
+      file_slug: string | null;
+      reason: string;
+    } | null;
+    file_name: string | null;
+    file_slug: string | null;
+    source: 'customer' | 'ai' | 'admin';
+  };
+};
+
+/**
  * CompanyComplianceProfile
  */
 export type CompanyComplianceProfile = {
@@ -991,11 +1128,13 @@ export type CorTerminationRequest = {
    */
   initiated_at: string | null;
   /**
-   * Current status of the termination request.
+   * Current status of the termination request. `scheduled` means it starts on `termination_date`. It
+   * stays `scheduled` past that date while invoices waiting for the client's review hold the start back.
+   *
    */
-  status: 'initiated' | 'executed' | 'cancelled';
+  status: 'scheduled' | 'initiated' | 'executed' | 'cancelled';
   /**
-   * The date when the termination was initiated.
+   * The date the termination starts, or started: the day the stop work order is issued.
    */
   termination_date: string | null;
 };
@@ -2017,6 +2156,15 @@ export type DownloadFileResponse = {
       type: string;
     };
   };
+};
+
+/**
+ * CountryFormForbiddenResponse
+ *
+ * Returned when the token lacks a required scope or role, and, for `administrative_details` with an `employment_id`, when none of the roles the token acts with holds both the `people-employment` and the `people-sensitive-details` read permissions. An employment outside the data scope of those roles answers 404.
+ */
+export type CountryFormForbiddenResponse = {
+  message: string;
 };
 
 /**
@@ -3343,6 +3491,15 @@ export type DeleteRecurringIncentiveResponse = {
 };
 
 /**
+ * TimesheetForbiddenResponse
+ *
+ * Returned when the token's scope or the user's RBAC permissions do not allow the action.
+ */
+export type TimesheetForbiddenResponse = {
+  message: string;
+};
+
+/**
  * CorTerminationRequestCreatedID
  *
  * Unique identifier of the termination request.
@@ -3493,7 +3650,7 @@ export type ImportJobRow = {
         };
   };
   /**
-   * Row metadata. For login-email-selection-enabled imports (e.g. EOR bulk invite), each reviewed row carries a `login_email_signals` object with the per-row login-email review signals. For bulk Global Payroll invitations, a sent row carries `invite_outcome`.
+   * Row metadata. For login-email-selection-enabled imports (e.g. EOR bulk invite), each reviewed row carries a `login_email_signals` object with the per-row login-email review signals. For bulk Global Payroll invitations, a sent row carries `invite_outcome`. For job-title-eligibility-checked imports, a row that still passed validation may carry a `job_title_eligibility_notes` object with non-blocking advisory notes, nested by field path exactly like `errors`.
    */
   metadata?: {
     /**
@@ -3505,6 +3662,16 @@ export type ImportJobRow = {
       | 'reminder_sent'
       | 'notification_sent'
       | 'already_onboarded';
+    /**
+     * Non-blocking advisory notes for a row that still passed validation, nested by field path exactly like `errors`
+     */
+    job_title_eligibility_notes?: {
+      [key: string]:
+        | Array<string>
+        | {
+            [key: string]: unknown;
+          };
+    };
     /**
      * LoginEmailSignals
      *
@@ -3527,10 +3694,10 @@ export type ImportJobRow = {
         name: string;
         roles?: Array<{
           user_type:
-            | 'contractor'
-            | 'admin'
             | 'employer'
             | 'employee'
+            | 'admin'
+            | 'contractor'
             | 'freelancer';
         }>;
         slug: string;
@@ -3553,7 +3720,7 @@ export type ImportJobRow = {
   row_level_errors?: Array<ImportJobRowError>;
   row_number: number;
   /**
-   * The id of the schema variant this row's fields follow, a key of `row_schema_variants` on the job-scoped json-schema response. `null` when the row uses the job-level schema. Only present for job types with per-row schema variants.
+   * The id of the schema variant this row's fields follow, a key of `row_schema_variants` on the job-scoped json-schema response. `null`, or an id `row_schema_variants` does not list, when the row uses the job-level schema. Only present for job types with per-row schema variants.
    */
   schema_variant_id?: string | null;
   status?:
@@ -3760,11 +3927,11 @@ export type PayDetailDataResponse = {
 /**
  * ShowLegalEntityAdministrativeDetailsResponse
  *
- * Country specific json schema driven administrative details for legal entities
+ * Country specific administrative form values. Saved answers only, unless the request sends include_onboarding_prefill=true: then, with payroll_concierge_prefill on and the onboarding task open, the onboarding form also receives Remote AI's unconfirmed values and onboarding_prefill metadata. MCP reads the saved answers only.
  */
 export type ShowLegalEntityAdministrativeDetailsResponse = {
   data: {
-    [key: string]: unknown;
+    onboarding_prefill?: AdministrativeOnboardingPrefill;
   };
 };
 
@@ -3832,11 +3999,14 @@ export type CorTerminationRequestCreatedResponse = {
      */
     id: string;
     /**
-     * Current status of the termination request.
+     * Current status of the termination request. `scheduled` means it starts on `termination_date`.
+     * It stays `scheduled` past that date while invoices waiting for the client's review hold the start
+     * back.
+     *
      */
-    status: 'initiated' | 'executed' | 'cancelled';
+    status: 'scheduled' | 'initiated' | 'executed' | 'cancelled';
     /**
-     * The date when the termination was initiated.
+     * The date the termination starts, or started: the day the stop work order is issued.
      */
     termination_date: string | null;
   };
@@ -3870,6 +4040,41 @@ export type NotFoundResponse = {
    * A message indicating which resource was not found.
    */
   message?: string;
+};
+
+/**
+ * PerDiemExpenseClaimTypesResponse
+ *
+ * Optional per diem claim types available for an employment and travel destination on a given trip start date.
+ *
+ * A claim represents an allowance item (such as breakfast, lunch, or accommodation) that an employee can select
+ * for a travel day. Available claim codes vary by employment country and destination (domestic vs international).
+ * Only optional claims are listed; standard claims apply automatically and are omitted.
+ *
+ * Pass the returned `code` values in `daily_claims[].claims` when calling `per-diem-expense-daily-limits`.
+ * When a destination uses city-specific rates, pass a `city` code from `per-diem-expense-cities`.
+ *
+ */
+export type PerDiemExpenseClaimTypesResponse = {
+  data: {
+    /**
+     * Optional per diem claim types for the employment country, destination, and date. May be empty when the destination has no optional claims.
+     */
+    claim_types: Array<{
+      /**
+       * Claim code to pass in `daily_claims[].claims` of `per-diem-expense-daily-limits`. Codes differ by country and destination.
+       */
+      code: string;
+      /**
+       * Whether the claim is pre-selected by default for a travel day.
+       */
+      selected_by_default: boolean;
+      /**
+       * Human-readable label for the claim.
+       */
+      title: string | null;
+    }>;
+  };
 };
 
 /**
@@ -4528,17 +4733,17 @@ export type AccountsAssignedRoles = Array<{
   data_scope?:
     | 'all'
     | 'employment_entities'
-    | 'external'
-    | 'internal'
-    | 'rps'
-    | 'secondary_reports'
+    | 'employment_countries'
+    | 'onboarding_reports'
     | 'direct_reports'
     | 'direct_and_indirect_reports'
-    | 'employment_countries'
+    | 'assigned_billing_legal_entities'
     | 'employment_departments'
     | 'employment_company_structure_nodes'
-    | 'onboarding_reports'
-    | 'assigned_billing_legal_entities';
+    | 'secondary_reports'
+    | 'external'
+    | 'internal'
+    | 'rps';
   name: string;
   slug: string;
   type?: 'default' | 'custom' | 'template' | 'owner';
@@ -4597,6 +4802,8 @@ export type CreateWebhookCallbackParams = {
     | 'employment.contractor_of_record_termination.cancelled'
     | 'employment.contractor_of_record_termination.executed'
     | 'employment.contractor_of_record_termination.initiated'
+    | 'employment.contractor_of_record_termination.scheduled'
+    | 'employment.contractor_rates.updated'
     | 'employment.details.updated'
     | 'employment.employment_agreement.available'
     | 'employment.cor_hiring.invoice_created'
@@ -5087,6 +5294,14 @@ export type ImportJobRows = {
  */
 export type BulkEmploymentImportJob = {
   /**
+   * The Remote Agent chat linked to the job, or null. Returned only to the creator.
+   */
+  agent_conversation_id?: string | null;
+  /**
+   * True while a merge, append or replace file uploaded from review waits for its columns to be matched, outside an upload session. A replace waits there only while the `bulk_uploader_reupload_modes` feature flag is on. `cancel-reupload` then takes the job back to review with its rows, status, column mapping and `last_reupload_summary` as they were (it is refused while the job is `in_progress`).
+   */
+  can_cancel_reupload?: boolean;
+  /**
    * Identifies the columns of the job's current file: its headers, in order. It changes when a file with other columns is uploaded.
    */
   column_data_hash?: string | null;
@@ -5164,6 +5379,14 @@ export type BulkEmploymentImportJob = {
    * The number of rows that failed to be processed
    */
   failed_count: number;
+  /**
+   * The files added to the job, in order. Empty for a job that has no files yet. Only on a single job's response, not in lists.
+   */
+  files?: Array<ImportJobFile>;
+  /**
+   * Whether all files of the job are added. False while a multi-file job still waits for files. Only on a single job's response, not in lists.
+   */
+  files_complete?: boolean;
   finished_at: NullableDateTime;
   id: string;
   /**
@@ -5196,7 +5419,7 @@ export type BulkEmploymentImportJob = {
         signup_source?: string | null;
       };
   /**
-   * What the last merge or append did to the draft. Null after a replace, or while a newly uploaded file still waits for its columns to be matched. The counts stay until the next upload or replace: editing, deleting or fixing rows does not clear them.
+   * What the last merge or append did to the draft. Null after a replace, or while a newly uploaded file still waits for its columns to be matched. The counts stay until the next upload or replace: editing, deleting or fixing rows does not clear them, and a cancelled merge or append file (`cancel-reupload`) brings them back.
    */
   last_reupload_summary?: {
     /**
@@ -5218,14 +5441,28 @@ export type BulkEmploymentImportJob = {
     slug?: UuidSlug;
   } | null;
   /**
+   * The most files this job takes. One for a job that takes a single file. Only on a single job's response, not in lists.
+   */
+  max_files?: number;
+  /**
    * The metadata for the import job
    */
   metadata: {
     [key: string]: unknown;
   };
+  /**
+   * For a job that keeps money fields exact (`metadata.money_decimal_fields`), each currency's number of decimals by ISO 4217 code, such as `{"TND": 3, "EUR": 2, "JPY": 0}`. An opted-in field holds its amount in that currency's smallest unit: `12345` in TND is 12.345. Null for a job that keeps every amount in cents.
+   */
+  money_currency_digits?: {
+    [key: string]: number;
+  } | null;
+  /**
+   * Whether the job takes several files. Only on a single job's response, not in lists.
+   */
+  multi_file?: boolean;
   name: string;
   /**
-   * Set while the file of a merge or append waits for its columns to be matched, with `stage` at `column_mapping`. Null otherwise: it is cleared once the mapping is confirmed, and `last_reupload_summary` then carries the counts.
+   * The mode of a merge or append re-upload that waits for its columns to be matched, with `stage` at `column_mapping`. While it is set, the rows are still the ones from before that file. Null otherwise: it is cleared once the mapping is confirmed, and `last_reupload_summary` then carries the counts. A `cancel-reupload` clears it too and brings back the previous `last_reupload_summary`.
    */
   pending_reupload_mode?: 'merge_or_add' | 'merge_only' | 'append';
   /**
@@ -5240,6 +5477,10 @@ export type BulkEmploymentImportJob = {
    * How a re-uploaded CSV may be applied to this uploader's existing rows. The uploader lists them with `reupload_modes` in its config, and an empty list means none is offered. While the `bulk_uploader_reupload_modes` flag is off only `replace` is listed.
    */
   reupload_modes?: Array<'replace' | 'merge_or_add' | 'merge_only' | 'append'>;
+  /**
+   * Lists the identifiers of the file rows that don't match any existing row, exactly as the file wrote them. `last_reupload_summary.skipped` also counts rows that match an imported row, so it can be larger. Only the response to a `merge_only` re-upload, or to its Map fields confirm, fills this list. Every other single-job response sends an empty list, and job lists leave the field out. Tiger doesn't store the identifiers, because they can hold emails from the user's file and only describe that one upload.
+   */
+  reupload_unmatched_identifiers?: Array<string>;
   /**
    * Metadata only Remote sets for the import job, for example whether it is a self-serve job
    */
@@ -5798,6 +6039,8 @@ export type WebhookTriggerEmploymentParams = {
     | 'employment.contractor_of_record_termination.cancelled'
     | 'employment.contractor_of_record_termination.executed'
     | 'employment.contractor_of_record_termination.initiated'
+    | 'employment.contractor_of_record_termination.scheduled'
+    | 'employment.contractor_rates.updated'
     | 'employment.details.updated'
     | 'employment.employment_agreement.available'
     | 'employment.cor_hiring.invoice_created'
@@ -6539,6 +6782,15 @@ export type ContractorContractDetailsResponse = {
 };
 
 /**
+ * EmploymentDetailsForbiddenResponse
+ *
+ * Returned when the token lacks the scope or the user's role lacks the permission, when the user may not manage this employee, or while Remote has frozen the employee's data.
+ */
+export type EmploymentDetailsForbiddenResponse = {
+  message: string;
+};
+
+/**
  * ListOffboardingResponse
  *
  * Response schema listing many offboardings
@@ -6828,21 +7080,21 @@ export type BillingDocumentsResponse = {
        */
       billing_document_period?: string;
       billing_document_type?:
-        | 'reconciliation_credit_note'
         | 'credit_note'
+        | 'remote_plan_invoice'
         | 'prefunding_credit_note'
-        | 'eor_reserve_credit_note'
+        | 'supplemental_service_invoice'
+        | 'prefunding_invoice'
         | 'supplemental_service_credit_note'
+        | 'reconciliation_credit_note'
         | 'reconciliation_invoice'
+        | 'eor_reserve_invoice'
+        | 'eor_reserve_credit_note'
+        | 'peo_service_invoice'
+        | 'payroll_service_invoice'
         | 'contractor_management_invoice'
         | 'cor_service_invoice'
-        | 'eor_reserve_invoice'
-        | 'prefunding_invoice'
-        | 'supplemental_service_invoice'
-        | 'payroll_service_invoice'
-        | 'remote_plan_invoice'
-        | 'peo_payroll_invoice'
-        | 'peo_service_invoice';
+        | 'peo_payroll_invoice';
       /**
        * The unique identifier (UUID) of the billing document.
        */
@@ -7202,9 +7454,15 @@ export type TimeTrackingParams = {
   on_call_restriction?: 'restricted' | 'unrestricted';
   timezone: Timezone;
   /**
-   * The category of time being tracked (e.g., regular hours, overtime, on-call).
+   * The category of time being tracked (e.g., regular hours, overtime, on-call). `stand_by` is time the employee was available to be called in but did not work: it is accepted only when the employee's attendance policy allows it, never counts as worked time, and hours worked after a call-in are logged as `on_call`.
    */
-  type: 'regular_hours' | 'overtime' | 'on_call' | 'break' | 'unpaid_break';
+  type:
+    | 'regular_hours'
+    | 'overtime'
+    | 'on_call'
+    | 'break'
+    | 'unpaid_break'
+    | 'stand_by';
 };
 
 /**
@@ -8929,7 +9187,12 @@ export type SsoConfiguration = {
 /**
  * ContractAmendmentFormResponse
  *
- * Object with required and optional fields, its descriptions and suggested presentation
+ * Object with required and optional fields, its descriptions and suggested presentation.
+ * The fields depend on the employment's product: Global Payroll employments get the
+ * Global Payroll contract details fields plus `job_title`, `effective_date`,
+ * `reason_for_change` and `reason_for_change_description`, unless the country's form
+ * already defines them.
+ *
  */
 export type ContractAmendmentFormResponse = {
   data?: {
@@ -9008,7 +9271,7 @@ export type ParamsToCreateEmployeeExpense = {
   receipt?: Base64File;
   receipts?: Array<Base64File>;
   /**
-   * The tax portion of the expense amount, in cents. Use 0 if no tax applies.
+   * The tax portion of the expense amount, in cents. Use 0 if no tax applies. Cannot be greater than `amount`.
    */
   tax_amount?: number;
   timezone?: Timezone;
@@ -9794,6 +10057,8 @@ export type EmploymentEngagementAgreementDetailsResponse = {
           has_signing_bonus?: string | null;
           has_similar_roles?: string;
           has_similar_work_conditions?: string | null;
+          is_role_managerial?: string | null;
+          language_skills?: string | null;
           max_annual_gross_salary?: number | null;
           min_annual_gross_salary?: number | null;
           night_work_premium_percentage?: number | null;
@@ -9801,12 +10066,15 @@ export type EmploymentEngagementAgreementDetailsResponse = {
           on_call_premium_percentage?: number | null;
           overtime_premium_percentage?: number | null;
           probation_period_months?: number | null;
-          provided_equipment?: Array<string> | null;
-          provided_training?: Array<string> | null;
+          provided_equipment?: Array<string> | null | '';
+          provided_training?: Array<string> | null | '';
           public_holiday_work_premium_percentage?: number | null;
+          required_qualifications?: string | null;
           similar_role_job_title?: string | null;
           similar_work_conditions_details?: string | null;
+          skills_and_qualifications?: string | null;
           weekend_work_premium_percentage?: number | null;
+          work_experience?: string | null;
           work_hours_per_week?: number | null;
           working_days?: Array<string> | null;
         };
@@ -10101,10 +10369,22 @@ export type CustomNumberLinkable = {
  */
 export type Timesheet = {
   /**
+   * Null when `can_approve` is true; otherwise the first reason approval is blocked, in this order:
+   * `missing_permission`, `contractor`, `not_submitted`, `held_for_payroll_check`,
+   * `employment_not_active`, `superseded_by_correction`.
+   * This is an open list: clients must accept new values added in the future.
+   *
+   */
+  approval_blocked_reason: string | null;
+  /**
    * Whether this timesheet requires explicit approval before it can be processed. When false, the timesheet may be auto-approved based on the company's configuration.
    */
   approval_required: boolean;
   break_hours: HoursAndMinutes;
+  /**
+   * Whether the timesheet's current state and the user's RBAC permissions allow company approval. OAuth scopes are not checked: a read-only token can use a separate write token to approve. Re-read before approving; concurrent changes can still prevent approval.
+   */
+  can_approve: boolean;
   country_code: CountryCode;
   employment_id: UuidSlug;
   end_date: Date;
@@ -10468,6 +10748,13 @@ export type UpdateTravelLetterRequestParams =
   | DeclinedTravelLetter;
 
 /**
+ * PerDiemExpenseCitiesNotFoundResponse
+ */
+export type PerDiemExpenseCitiesNotFoundResponse = {
+  message: string;
+};
+
+/**
  * TravelLetterRequest
  *
  * A travel letter request submitted by an employee who needs a formal letter from their employer to support a visa or travel application. The request goes through a two-stage approval: first by the employer manager, then by Remote.
@@ -10674,6 +10961,17 @@ export type FeatureFlag = {
    * The flag's name. It doesn't change while the flag exists.
    */
   name: string;
+};
+
+/**
+ * DirectOffboardingResponse
+ *
+ * Response containing one offboarding of a global payroll employment.
+ */
+export type DirectOffboardingResponse = {
+  data: {
+    direct_offboarding: DirectOffboarding;
+  };
 };
 
 /**
@@ -10885,6 +11183,11 @@ export type ImportJobRowsResponse = {
         valid: number;
       };
     };
+    /**
+     * ImportJobCountsByStatus
+     *
+     * How many of the job's rows are in each row status. Counts the whole job
+     */
     counts_by_status: {
       deleted: number;
       error: number;
@@ -10976,6 +11279,8 @@ export type EngagementAgreementDetailsParamsCze = {
   has_signing_bonus?: string | null;
   has_similar_roles?: string;
   has_similar_work_conditions?: string | null;
+  is_role_managerial?: string | null;
+  language_skills?: string | null;
   max_annual_gross_salary?: number | null;
   min_annual_gross_salary?: number | null;
   night_work_premium_percentage?: number | null;
@@ -10983,12 +11288,15 @@ export type EngagementAgreementDetailsParamsCze = {
   on_call_premium_percentage?: number | null;
   overtime_premium_percentage?: number | null;
   probation_period_months?: number | null;
-  provided_equipment?: Array<string> | null;
-  provided_training?: Array<string> | null;
+  provided_equipment?: Array<string> | null | '';
+  provided_training?: Array<string> | null | '';
   public_holiday_work_premium_percentage?: number | null;
+  required_qualifications?: string | null;
   similar_role_job_title?: string | null;
   similar_work_conditions_details?: string | null;
+  skills_and_qualifications?: string | null;
   weekend_work_premium_percentage?: number | null;
+  work_experience?: string | null;
   work_hours_per_week?: number | null;
   working_days?: Array<string> | null;
 };
@@ -11352,6 +11660,33 @@ export type UnifiedEmploymentBenefitOffer = {
 };
 
 /**
+ * PerDiemExpenseDailyLimitsResponse
+ */
+export type PerDiemExpenseDailyLimitsResponse = {
+  data: {
+    /**
+     * Calculated tax-free daily limits, one entry per `daily_claims` input in the same order.
+     */
+    daily_limits: Array<{
+      /**
+       * Trip day in ISO 8601 format (`YYYY-MM-DD`).
+       */
+      date: string;
+      /**
+       * Calculated tax-free daily limit in the requested currency, or `null` when no limit could be computed for that day (either all claim rate expressions failed to evaluate / returned no claim amounts, or exchange-rate conversion from the rate's currency to the requested `currency` on the trip start date was unavailable).
+       */
+      limit: {
+        /**
+         * Limit amount as an integer in the currency's minor unit (cents).
+         */
+        amount: number;
+        currency: CurrencyCode;
+      } | null;
+    }>;
+  };
+};
+
+/**
  * PreOnboardingRequirement
  *
  * A pre-onboarding requirement (document or acknowledgement) that must be fulfilled before an employee can be onboarded.
@@ -11413,10 +11748,16 @@ export type TimesheetStatus =
 
 /**
  * AccountsMinimalCompanyAdmin
+ *
+ * May be redacted for an employer user: `name` and `slug` are sentinels, listed in `redacted_fields`, without the employment's added-by attribute permission.
  */
 export type AccountsMinimalCompanyAdmin = {
   job_title?: string | null;
   name?: string;
+  /**
+   * Names of fields redacted because the caller lacks the required attribute permission
+   */
+  redacted_fields?: Array<string>;
   slug?: Slug;
 };
 
@@ -11610,7 +11951,9 @@ export type DirectOffboarding = {
    */
   last_working_day?: string | null;
   /**
-   * The current status of the offboarding.
+   * The current status of the offboarding. Only the answer to a cancel (`DELETE`) shows `deleted`: a cancelled
+   * offboarding is no longer listed or shown.
+   *
    */
   status:
     | 'submitted'
@@ -11618,7 +11961,8 @@ export type DirectOffboarding = {
     | 'rejected'
     | 'pending_payment_details'
     | 'pending_payment'
-    | 'completed';
+    | 'completed'
+    | 'deleted';
   /**
    * Date when the employment terminates.
    */
@@ -11719,14 +12063,14 @@ export type WebhookTriggerBillingParams = {
     | 'prefunding_credit_note'
     | 'reconciliation_credit_note'
     | 'credit_note'
+    | 'remote_plan_invoice'
+    | 'eor_reserve_invoice'
     | 'eor_reserve_credit_note'
+    | 'peo_service_invoice'
+    | 'payroll_service_invoice'
     | 'contractor_management_invoice'
     | 'cor_service_invoice'
-    | 'eor_reserve_invoice'
-    | 'payroll_service_invoice'
-    | 'remote_plan_invoice'
-    | 'peo_payroll_invoice'
-    | 'peo_service_invoice';
+    | 'peo_payroll_invoice';
   event_type: 'billing_document.issued';
 };
 
@@ -12070,6 +12414,8 @@ export type WebhookCallback = {
     | 'employment.contractor_of_record_termination.cancelled'
     | 'employment.contractor_of_record_termination.executed'
     | 'employment.contractor_of_record_termination.initiated'
+    | 'employment.contractor_of_record_termination.scheduled'
+    | 'employment.contractor_rates.updated'
     | 'employment.details.updated'
     | 'employment.employment_agreement.available'
     | 'employment.cor_hiring.invoice_created'
@@ -12535,6 +12881,10 @@ export type ResignationBeforeStartDate = {
    * The original start date from the employee's contract.
    */
   contract_start_date: string;
+  /**
+   * Whether the offboarding service charge (Non-Termination) applies to this resignation today: true when the charge is effective for the company and no waiver covers it. Remote decides the final charge when it processes the offboarding, so a true value is not a guarantee of an invoice line.
+   */
+  is_offboarding_service_charge_due: boolean;
   /**
    * The date the employee submitted their resignation (UTC).
    */
@@ -13156,7 +13506,7 @@ export type ParamsToCreateExpense = {
    */
   reviewer_id?: string;
   /**
-   * The tax portion of the expense amount, in cents. Use 0 if no tax applies.
+   * The tax portion of the expense amount, in cents. Use 0 if no tax applies. Cannot be greater than `amount`.
    */
   tax_amount?: number;
   timezone?: Timezone;
@@ -13369,6 +13719,18 @@ export type ContractorTimesheetOverlapResponse = {
  */
 export type PaySummaryResponse = {
   payGroups?: Array<PayGroup>;
+};
+
+/**
+ * PerDiemExpenseDailyLimitsNotFoundResponse
+ *
+ * Returned when the employment is not found or not accessible, or when no per diem rate or claim set is configured for the employment country, destination country, city, and trip start date.
+ */
+export type PerDiemExpenseDailyLimitsNotFoundResponse = {
+  /**
+   * A message explaining what was not found.
+   */
+  message: string;
 };
 
 /**
@@ -13997,6 +14359,41 @@ export type ListIncentivesResponse = {
 };
 
 /**
+ * ApproveTimesheetErrorResponse
+ *
+ * Returned when the timesheet's state prevents approval, with `field_errors` code `resource_invalid_state`.
+ */
+export type ApproveTimesheetErrorResponse = {
+  /**
+   * Validation errors, keyed by field.
+   */
+  errors?: {
+    [key: string]: unknown;
+  };
+  /**
+   * The structured errors. Branch on `code`, not on the message.
+   */
+  field_errors: Array<{
+    /**
+     * An error code that describes the nature of the error.
+     */
+    code: string;
+    /**
+     * The request field this error relates to, or null when the timesheet's state refuses it.
+     */
+    field: string | null;
+    /**
+     * A developer-friendly message describing this error.
+     */
+    message: string;
+  }>;
+  /**
+   * A human-readable summary of why it can't be approved.
+   */
+  message: string;
+};
+
+/**
  * ProbationCompletionLetterFile
  *
  * Probation completion letter file
@@ -14107,6 +14504,8 @@ export type UpdateWebhookCallbackParams = {
     | 'employment.contractor_of_record_termination.cancelled'
     | 'employment.contractor_of_record_termination.executed'
     | 'employment.contractor_of_record_termination.initiated'
+    | 'employment.contractor_of_record_termination.scheduled'
+    | 'employment.contractor_rates.updated'
     | 'employment.details.updated'
     | 'employment.employment_agreement.available'
     | 'employment.cor_hiring.invoice_created'
@@ -14708,6 +15107,51 @@ export type SalaryDecreaseDetails = {
 } | null;
 
 /**
+ * CreateCorTerminationRequestParams
+ *
+ * When the termination starts. Without a body, or without a date, it starts today.
+ */
+export type CreateCorTerminationRequestParams = {
+  /**
+   * The day the termination starts: the contractor gets a stop work order that day. Today's date (in UTC)
+   * starts it now. A later date schedules it: the request has status `scheduled` and nothing changes for the
+   * contractor until that day. At most 365 days from today. A later date is only accepted for companies
+   * with scheduled terminations turned on.
+   *
+   */
+  termination_date?: string;
+};
+
+/**
+ * AdministrativeOnboardingPrefill
+ *
+ * Document provenance and consent metadata, present only when the onboarding form sends include_onboarding_prefill=true, the flag is on and the task is open.
+ */
+export type AdministrativeOnboardingPrefill = {
+  administrative_draft_saved_at: string | null;
+  ai_fields: Array<{
+    field: string;
+    source: 'ai';
+  }>;
+  ai_values_consent_statement: string;
+  failed_checks: Array<{
+    check_name: string;
+    field: string;
+    reason: string;
+  }>;
+  field_metadata?: OnboardingPrefillFieldMetadata;
+  field_sources: Array<{
+    /**
+     * RFC 6901 JSON pointer.
+     */
+    field: string;
+    source: 'customer' | 'ai' | 'admin';
+  }>;
+  filled_for_you_count?: number;
+  needs_customer_count?: number;
+};
+
+/**
  * EmploymentContractDetailsParams
  *
  * Employment contract details params.
@@ -14981,6 +15425,35 @@ export type IntegrationsScimUserListResponse = {
 };
 
 /**
+ * ImportJobFile
+ */
+export type ImportJobFile = {
+  /**
+   * The key the client gave the file
+   */
+  client_key: string | null;
+  /**
+   * The number of columns in the file
+   */
+  column_count: number;
+  /**
+   * Identifies the columns of the job's current file: its headers, in order. It changes when a file with other columns is uploaded.
+   */
+  column_data_hash: string | null;
+  inserted_at: DateTime;
+  original_filename: string;
+  /**
+   * The order of the file in the job, starting at 0
+   */
+  position: number;
+  /**
+   * The number of rows made from the file
+   */
+  row_count: number | null;
+  status: 'uploaded' | 'mapped' | 'failed';
+};
+
+/**
  * Email
  */
 export type Email = {
@@ -15082,6 +15555,49 @@ export type EmploymentCreateParams = {
 };
 
 /**
+ * PerDiemExpenseDailyLimitsParams
+ */
+export type PerDiemExpenseDailyLimitsParams = {
+  /**
+   * Optional per diem city code in lowercase `<alpha3>-<city>` format (for example `fra-paris`), obtained from `GET /v1/employments/{employment_id}/per-diem-expense-cities`. Omit to use the country-wide rate.
+   */
+  city?: string | null;
+  /**
+   * Currency code in upper-case [ISO 4217](https://en.wikipedia.org/wiki/ISO_4217) format.
+   */
+  currency: string;
+  /**
+   * Optional per diem claims selected for each day (1 to 90 entries). Each `date` must be unique and within `date_range`. Only optional claim codes from `GET /v1/employments/{employment_id}/per-diem-expense-claim-types` may be sent; standard claims are applied automatically and must not be included.
+   */
+  daily_claims: Array<{
+    /**
+     * Optional claim codes selected for this day.
+     */
+    claims?: Array<string>;
+    /**
+     * Trip day in ISO 8601 format (`YYYY-MM-DD`). Must fall within `date_range`.
+     */
+    date: string;
+  }>;
+  /**
+   * Trip start and end dates `[start_date, end_date]` in ISO 8601 format (`YYYY-MM-DD`). Must contain exactly 2 dates with `start_date <= end_date`, spanning at most 90 days (inclusive).
+   */
+  date_range: [string, string];
+  /**
+   * Destination country code in upper-case ISO 3166-1 alpha-3 format (e.g. `FRA`).
+   */
+  destination_country: string;
+  /**
+   * End time in `HH:MM` (24-hour) format.
+   */
+  end_time: string;
+  /**
+   * Start time in `HH:MM` (24-hour) format.
+   */
+  start_time: string;
+};
+
+/**
  * EmploymentEngagementAgreementDetailsParams
  *
  * Engagement agreement details schema compatible params.
@@ -15136,6 +15652,8 @@ export type EmploymentEngagementAgreementDetailsParams = {
         has_signing_bonus?: string | null;
         has_similar_roles?: string;
         has_similar_work_conditions?: string | null;
+        is_role_managerial?: string | null;
+        language_skills?: string | null;
         max_annual_gross_salary?: number | null;
         min_annual_gross_salary?: number | null;
         night_work_premium_percentage?: number | null;
@@ -15143,12 +15661,15 @@ export type EmploymentEngagementAgreementDetailsParams = {
         on_call_premium_percentage?: number | null;
         overtime_premium_percentage?: number | null;
         probation_period_months?: number | null;
-        provided_equipment?: Array<string> | null;
-        provided_training?: Array<string> | null;
+        provided_equipment?: Array<string> | null | '';
+        provided_training?: Array<string> | null | '';
         public_holiday_work_premium_percentage?: number | null;
+        required_qualifications?: string | null;
         similar_role_job_title?: string | null;
         similar_work_conditions_details?: string | null;
+        skills_and_qualifications?: string | null;
         weekend_work_premium_percentage?: number | null;
+        work_experience?: string | null;
         work_hours_per_week?: number | null;
         working_days?: Array<string> | null;
       };
@@ -15196,6 +15717,7 @@ export type TimeTracking = {
     | 'on_call'
     | 'break'
     | 'unpaid_break'
+    | 'stand_by'
     | 'time_off'
     | 'public_holiday'
     | 'top_up';
@@ -15359,6 +15881,10 @@ export type ResignationAfterStartDate = {
    * The number of calendar days of notice required based on the contract terms and local labor laws.
    */
   days_of_notice: number;
+  /**
+   * Whether the offboarding service charge (Non-Termination) applies to this resignation today: true when the charge is effective for the company and no waiver covers it. Remote decides the final charge when it processes the offboarding, so a true value is not a guarantee of an invoice line.
+   */
+  is_offboarding_service_charge_due: boolean;
   /**
    * Human-readable breakdown of the employee's paid time off usage and balance (e.g., "Used until today: 60 days", "Waiting for approval: 0 days").
    */
@@ -15753,6 +16279,30 @@ export type CorTerminationRequestResponse = {
 };
 
 /**
+ * PerDiemExpenseCitiesResponse
+ */
+export type PerDiemExpenseCitiesResponse = {
+  data: {
+    /**
+     * True when the employment country has a rate that applies to every destination. When `country_wide_rate` is false, omitting `city` uses this rate.
+     */
+    all_destinations_rate: boolean;
+    /**
+     * Cities with per diem rates for the destination, sorted by name.
+     */
+    cities: Array<{
+      code: string;
+      name: string;
+    }>;
+    /**
+     * True when this destination has a rate that applies to the whole destination country. Omit `city` to use it.
+     */
+    country_wide_rate: boolean;
+    destination_country: string;
+  };
+};
+
+/**
  * ContractDocument
  *
  * A contract document for a contractor employment, tracking its signing status.
@@ -15763,6 +16313,22 @@ export type ContractDocument = {
    */
   id: string;
   status: ContractorContractDocumentStatus;
+};
+
+/**
+ * ImportJobCountsByStatus
+ *
+ * How many of the job's rows are in each row status. Counts the whole job
+ */
+export type ImportJobCountsByStatus = {
+  deleted: number;
+  error: number;
+  imported: number;
+  pending: number;
+  retryable: number;
+  skipped: number;
+  successful: number;
+  unprocessable: number;
 };
 
 /**
@@ -16577,7 +17143,7 @@ export type PutV2EmploymentsEmploymentIdAddressDetailsErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Not Found
    */
@@ -17200,7 +17766,7 @@ export type PutV1EmployeeBankAccountErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Not Found
    */
@@ -18135,7 +18701,7 @@ export type GetV1ContractorsCorTerminationRequestsData = {
     /**
      * Filter termination requests by status.
      */
-    status?: 'initiated' | 'executed' | 'cancelled';
+    status?: 'scheduled' | 'initiated' | 'executed' | 'cancelled';
     /**
      * Starts fetching records after the given page
      */
@@ -18936,6 +19502,59 @@ export type GetV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponses 
 export type GetV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponse =
   GetV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponses[keyof GetV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponses];
 
+export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdData = {
+  /**
+   * UpdateContractDocumentParams
+   */
+  body: UpdateContractDocument;
+  path: {
+    /**
+     * Employment ID
+     */
+    employment_id: string;
+    /**
+     * Document ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: '/v1/contractors/employments/{employment_id}/contract-documents/{id}';
+};
+
+export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdErrors =
+  {
+    /**
+     * Unauthorized
+     */
+    401: UnauthorizedResponse;
+    /**
+     * Forbidden
+     */
+    403: ForbiddenResponse;
+    /**
+     * Not Found
+     */
+    404: NotFoundResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: UnprocessableEntityResponse;
+  };
+
+export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdError =
+  PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdErrors[keyof PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdErrors];
+
+export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponses =
+  {
+    /**
+     * Success
+     */
+    200: CreateContractDocumentResponse;
+  };
+
+export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponse =
+  PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponses[keyof PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponses];
+
 export type GetV1EmploymentsEmploymentIdContractDocumentsData = {
   body?: never;
   path: {
@@ -19416,42 +20035,6 @@ export type PutV1SandboxContractAmendmentsContractAmendmentRequestIdApproveRespo
 export type PutV1SandboxContractAmendmentsContractAmendmentRequestIdApproveResponse =
   PutV1SandboxContractAmendmentsContractAmendmentRequestIdApproveResponses[keyof PutV1SandboxContractAmendmentsContractAmendmentRequestIdApproveResponses];
 
-export type GetV1AdpUserAssignmentsData = {
-  body?: never;
-  path?: never;
-  query?: {
-    /**
-     * URL ADP provides to fetch the event payload from. Absent for ADP's own connectivity/test calls, which are acked without a fetch. An address Remote already received for an order, change, cancel or notice event is acknowledged with the same success answer, without being fetched or applied again.
-     */
-    eventUrl?: string;
-  };
-  url: '/v1/adp/user-assignments';
-};
-
-export type GetV1AdpUserAssignmentsErrors = {
-  /**
-   * Unauthorized
-   */
-  401: UnauthorizedResponse;
-  /**
-   * Forbidden
-   */
-  403: ForbiddenResponse;
-};
-
-export type GetV1AdpUserAssignmentsError =
-  GetV1AdpUserAssignmentsErrors[keyof GetV1AdpUserAssignmentsErrors];
-
-export type GetV1AdpUserAssignmentsResponses = {
-  /**
-   * ADP acknowledgement, success or error (always HTTP 200)
-   */
-  200: AdpSubscriptionOrderEventResponse;
-};
-
-export type GetV1AdpUserAssignmentsResponse =
-  GetV1AdpUserAssignmentsResponses[keyof GetV1AdpUserAssignmentsResponses];
-
 export type PostV1PayrollRunsPayrollRunIdGlReportsData = {
   /**
    * GL report type
@@ -19708,7 +20291,10 @@ export type PostV1WebhookEventsReplayResponse =
 
 export type PostV1ContractorsEmploymentsEmploymentIdCorTerminationRequestsData =
   {
-    body?: never;
+    /**
+     * When the termination starts
+     */
+    body?: CreateCorTerminationRequestParams;
     path: {
       /**
        * Employment ID
@@ -19733,6 +20319,10 @@ export type PostV1ContractorsEmploymentsEmploymentIdCorTerminationRequestsErrors
      * Not Found
      */
     404: NotFoundResponse;
+    /**
+     * Conflict
+     */
+    409: ConflictResponse;
     /**
      * Unprocessable Entity
      */
@@ -19854,6 +20444,101 @@ export type GetV1BenefitRenewalRequestsBenefitRenewalRequestIdSchemaResponses =
 
 export type GetV1BenefitRenewalRequestsBenefitRenewalRequestIdSchemaResponse =
   GetV1BenefitRenewalRequestsBenefitRenewalRequestIdSchemaResponses[keyof GetV1BenefitRenewalRequestsBenefitRenewalRequestIdSchemaResponses];
+
+export type PostV1EmploymentsEmploymentIdPerDiemExpenseDailyLimitsData = {
+  /**
+   * PerDiemExpenseDailyLimitsParams
+   *
+   * Calculate per diem expense daily limits parameters
+   */
+  body: {
+    /**
+     * Optional per diem city code in lowercase `<alpha3>-<city>` format (for example `fra-paris`), obtained from `GET /v1/employments/{employment_id}/per-diem-expense-cities`. Omit to use the country-wide rate.
+     */
+    city?: string | null;
+    /**
+     * Currency code in upper-case [ISO 4217](https://en.wikipedia.org/wiki/ISO_4217) format.
+     */
+    currency: string;
+    /**
+     * Optional per diem claims selected for each day (1 to 90 entries). Each `date` must be unique and within `date_range`. Only optional claim codes from `GET /v1/employments/{employment_id}/per-diem-expense-claim-types` may be sent; standard claims are applied automatically and must not be included.
+     */
+    daily_claims: Array<{
+      /**
+       * Optional claim codes selected for this day.
+       */
+      claims?: Array<string>;
+      /**
+       * Trip day in ISO 8601 format (`YYYY-MM-DD`). Must fall within `date_range`.
+       */
+      date: string;
+    }>;
+    /**
+     * Trip start and end dates `[start_date, end_date]` in ISO 8601 format (`YYYY-MM-DD`). Must contain exactly 2 dates with `start_date <= end_date`, spanning at most 90 days (inclusive).
+     */
+    date_range: [string, string];
+    /**
+     * Destination country code in upper-case ISO 3166-1 alpha-3 format (e.g. `FRA`).
+     */
+    destination_country: string;
+    /**
+     * End time in `HH:MM` (24-hour) format.
+     */
+    end_time: string;
+    /**
+     * Start time in `HH:MM` (24-hour) format.
+     */
+    start_time: string;
+  };
+  path: {
+    /**
+     * Employment ID
+     */
+    employment_id: string;
+  };
+  query?: never;
+  url: '/v1/employments/{employment_id}/per-diem-expense-daily-limits';
+};
+
+export type PostV1EmploymentsEmploymentIdPerDiemExpenseDailyLimitsErrors = {
+  /**
+   * Bad Request
+   */
+  400: BadRequestResponse;
+  /**
+   * Unauthorized
+   */
+  401: UnauthorizedResponse;
+  /**
+   * Forbidden
+   */
+  403: ForbiddenResponse;
+  /**
+   * Not Found
+   */
+  404: PerDiemExpenseDailyLimitsNotFoundResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: UnprocessableEntityResponse;
+  /**
+   * Too Many Requests
+   */
+  429: TooManyRequestsResponse;
+};
+
+export type PostV1EmploymentsEmploymentIdPerDiemExpenseDailyLimitsError =
+  PostV1EmploymentsEmploymentIdPerDiemExpenseDailyLimitsErrors[keyof PostV1EmploymentsEmploymentIdPerDiemExpenseDailyLimitsErrors];
+
+export type PostV1EmploymentsEmploymentIdPerDiemExpenseDailyLimitsResponses = {
+  /**
+   * Success
+   */
+  200: PerDiemExpenseDailyLimitsResponse;
+};
+
+export type PostV1EmploymentsEmploymentIdPerDiemExpenseDailyLimitsResponse =
+  PostV1EmploymentsEmploymentIdPerDiemExpenseDailyLimitsResponses[keyof PostV1EmploymentsEmploymentIdPerDiemExpenseDailyLimitsResponses];
 
 export type PostV1MagicLinkData = {
   /**
@@ -20883,7 +21568,7 @@ export type PutV2EmploymentsEmploymentIdFederalTaxesErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Not Found
    */
@@ -21390,7 +22075,7 @@ export type PutV1EmployeeAddressErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Not Found
    */
@@ -21610,7 +22295,7 @@ export type PutV1EmploymentsEmploymentIdFederalTaxesErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Not Found
    */
@@ -21641,42 +22326,6 @@ export type PutV1EmploymentsEmploymentIdFederalTaxesResponses = {
 
 export type PutV1EmploymentsEmploymentIdFederalTaxesResponse =
   PutV1EmploymentsEmploymentIdFederalTaxesResponses[keyof PutV1EmploymentsEmploymentIdFederalTaxesResponses];
-
-export type GetV1AdpSubscriptionChangesData = {
-  body?: never;
-  path?: never;
-  query?: {
-    /**
-     * URL ADP provides to fetch the event payload from. Absent for ADP's own connectivity/test calls, which are acked without a fetch. An address Remote already received for an order, change, cancel or notice event is acknowledged with the same success answer, without being fetched or applied again.
-     */
-    eventUrl?: string;
-  };
-  url: '/v1/adp/subscription-changes';
-};
-
-export type GetV1AdpSubscriptionChangesErrors = {
-  /**
-   * Unauthorized
-   */
-  401: UnauthorizedResponse;
-  /**
-   * Forbidden
-   */
-  403: ForbiddenResponse;
-};
-
-export type GetV1AdpSubscriptionChangesError =
-  GetV1AdpSubscriptionChangesErrors[keyof GetV1AdpSubscriptionChangesErrors];
-
-export type GetV1AdpSubscriptionChangesResponses = {
-  /**
-   * ADP acknowledgement, success or error (always HTTP 200)
-   */
-  200: AdpSubscriptionOrderEventResponse;
-};
-
-export type GetV1AdpSubscriptionChangesResponse =
-  GetV1AdpSubscriptionChangesResponses[keyof GetV1AdpSubscriptionChangesResponses];
 
 export type GetV1ContractAmendmentsData = {
   body?: never;
@@ -22367,13 +23016,17 @@ export type GetV1CountriesCountryCodeFormData = {
   };
   query?: {
     /**
-     * Required for `contract_amendment`, `global_payroll_contract_details` and `global_payroll_state_taxes` forms. Optional for `contract_details`, where it tailors the schema to that employment, and for `engagement_agreement_details`, where the schema is returned only if that employment's contract takes engagement agreement details.
+     * Required for `contract_amendment`, `global_payroll_contract_details` and `global_payroll_state_taxes` forms. Optional for `contract_details` and `administrative_details`, where it tailors the schema to that employment, and for `engagement_agreement_details`, where the schema is returned only if that employment's contract takes engagement agreement details.
      */
     employment_id?: string;
     /**
      * Two-letter US state code. Required for `global_payroll_state_taxes` (e.g. `NY`).
      */
     jurisdiction?: string;
+    /**
+     * Required for `global_payroll_offboarding_country_details`. One of `resignation`, `termination` or `mutual_agreement`.
+     */
+    offboarding_type?: string;
     /**
      * FOR TESTING PURPOSES ONLY: Include scheduled benefit groups.
      */
@@ -22399,6 +23052,10 @@ export type GetV1CountriesCountryCodeFormErrors = {
    * Unauthorized
    */
   401: UnauthorizedResponse;
+  /**
+   * Forbidden
+   */
+  403: CountryFormForbiddenResponse;
   /**
    * Not Found
    */
@@ -22697,7 +23354,7 @@ export type GetV1CostCalculatorCountriesData = {
   path?: never;
   query?: {
     /**
-     * If the premium benefits should be included in the response
+     * If the premium benefits should be included in the response. Defaults to false.
      */
     include_premium_benefits?: boolean;
   };
@@ -22866,21 +23523,21 @@ export type GetV1BillingDocumentsData = {
      * Filters the results by the type of the billing document. Matches the response's `billing_document_type` field.
      */
     type?:
-      | 'reconciliation_credit_note'
       | 'credit_note'
+      | 'remote_plan_invoice'
       | 'prefunding_credit_note'
-      | 'eor_reserve_credit_note'
+      | 'supplemental_service_invoice'
+      | 'prefunding_invoice'
       | 'supplemental_service_credit_note'
+      | 'reconciliation_credit_note'
       | 'reconciliation_invoice'
+      | 'eor_reserve_invoice'
+      | 'eor_reserve_credit_note'
+      | 'peo_service_invoice'
+      | 'payroll_service_invoice'
       | 'contractor_management_invoice'
       | 'cor_service_invoice'
-      | 'eor_reserve_invoice'
-      | 'prefunding_invoice'
-      | 'supplemental_service_invoice'
-      | 'payroll_service_invoice'
-      | 'remote_plan_invoice'
-      | 'peo_payroll_invoice'
-      | 'peo_service_invoice';
+      | 'peo_payroll_invoice';
     /**
      * Starts fetching records after the given page
      */
@@ -23078,7 +23735,7 @@ export type PutV1EmployeeFederalTaxesErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Not Found
    */
@@ -23236,7 +23893,7 @@ export type PutV2EmploymentsEmploymentIdEmergencyContactErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Not Found
    */
@@ -23460,13 +24117,17 @@ export type PostV1TimesheetsTimesheetIdApproveErrors = {
    */
   401: UnauthorizedResponse;
   /**
+   * Forbidden
+   */
+  403: TimesheetForbiddenResponse;
+  /**
    * Not Found
    */
   404: NotFoundResponse;
   /**
    * Unprocessable Entity
    */
-  422: UnprocessableEntityResponse;
+  422: ApproveTimesheetErrorResponse;
 };
 
 export type PostV1TimesheetsTimesheetIdApproveError =
@@ -24586,6 +25247,66 @@ export type GetV1PayrollCalendarsCycleResponses = {
 export type GetV1PayrollCalendarsCycleResponse =
   GetV1PayrollCalendarsCycleResponses[keyof GetV1PayrollCalendarsCycleResponses];
 
+export type GetV1ExpenseCategoriesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * The employment ID for which to list categories. Required if neither expense_id nor country_code is provided.
+     */
+    employment_id?: string;
+    /**
+     * The expense ID for which to list categories (includes the expense's category, even if it is not selectable by default). If provided without employment_id, will use the expense's employment context.
+     */
+    expense_id?: string;
+    /**
+     * Include un-selectable intermediate categories in the response
+     */
+    include_parents?: boolean;
+    /**
+     * Filter categories by country (ISO 3166-1 alpha-3 code, e.g. "GBR"). Only used when neither employment_id nor expense_id is provided.
+     */
+    country_code?: string;
+  };
+  url: '/v1/expense-categories';
+};
+
+export type GetV1ExpenseCategoriesErrors = {
+  /**
+   * Bad Request
+   */
+  400: BadRequestResponse;
+  /**
+   * Unauthorized
+   */
+  401: UnauthorizedResponse;
+  /**
+   * Not Found
+   */
+  404: NotFoundResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: UnprocessableEntityResponse;
+  /**
+   * Too many requests
+   */
+  429: TooManyRequestsResponse;
+};
+
+export type GetV1ExpenseCategoriesError =
+  GetV1ExpenseCategoriesErrors[keyof GetV1ExpenseCategoriesErrors];
+
+export type GetV1ExpenseCategoriesResponses = {
+  /**
+   * Success
+   */
+  200: ListExpenseCategoriesResponse;
+};
+
+export type GetV1ExpenseCategoriesResponse =
+  GetV1ExpenseCategoriesResponses[keyof GetV1ExpenseCategoriesResponses];
+
 export type GetV1CompanyCompanyIdCostCenterAllocationsData = {
   body?: never;
   path: {
@@ -24680,11 +25401,11 @@ export type GetV1CompaniesCompanyIdLegalEntitiesLegalEntityIdAdministrativeDetai
     /**
      * ShowLegalEntityAdministrativeDetailsResponse
      *
-     * Country specific json schema driven administrative details for legal entities
+     * Country specific administrative form values. Saved answers only, unless the request sends include_onboarding_prefill=true: then, with payroll_concierge_prefill on and the onboarding task open, the onboarding form also receives Remote AI's unconfirmed values and onboarding_prefill metadata. MCP reads the saved answers only.
      */
     200: {
       data: {
-        [key: string]: unknown;
+        onboarding_prefill?: AdministrativeOnboardingPrefill;
       };
     };
   };
@@ -24744,11 +25465,11 @@ export type PutV1CompaniesCompanyIdLegalEntitiesLegalEntityIdAdministrativeDetai
     /**
      * ShowLegalEntityAdministrativeDetailsResponse
      *
-     * Country specific json schema driven administrative details for legal entities
+     * Country specific administrative form values. Saved answers only, unless the request sends include_onboarding_prefill=true: then, with payroll_concierge_prefill on and the onboarding task open, the onboarding form also receives Remote AI's unconfirmed values and onboarding_prefill metadata. MCP reads the saved answers only.
      */
     200: {
       data: {
-        [key: string]: unknown;
+        onboarding_prefill?: AdministrativeOnboardingPrefill;
       };
     };
   };
@@ -24766,7 +25487,7 @@ export type GetV1CostCalculatorRegionsSlugFieldsData = {
   };
   query?: {
     /**
-     * If the premium benefits should be included in the response
+     * If the premium benefits should be included in the response. Defaults to false.
      */
     include_premium_benefits?: boolean;
   };
@@ -25022,7 +25743,7 @@ export type PutV1EmployeeEmergencyContactErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Not Found
    */
@@ -25566,42 +26287,6 @@ export type PostV1EmploymentsEmploymentIdContractOriginResponses = {
 export type PostV1EmploymentsEmploymentIdContractOriginResponse =
   PostV1EmploymentsEmploymentIdContractOriginResponses[keyof PostV1EmploymentsEmploymentIdContractOriginResponses];
 
-export type GetV1AdpSubscriptionOrdersData = {
-  body?: never;
-  path?: never;
-  query?: {
-    /**
-     * URL ADP provides to fetch the event payload from. Absent for ADP's own connectivity/test calls, which are acked without a fetch. An address Remote already received for an order, change, cancel or notice event is acknowledged with the same success answer, without being fetched or applied again.
-     */
-    eventUrl?: string;
-  };
-  url: '/v1/adp/subscription-orders';
-};
-
-export type GetV1AdpSubscriptionOrdersErrors = {
-  /**
-   * Unauthorized
-   */
-  401: UnauthorizedResponse;
-  /**
-   * Forbidden
-   */
-  403: ForbiddenResponse;
-};
-
-export type GetV1AdpSubscriptionOrdersError =
-  GetV1AdpSubscriptionOrdersErrors[keyof GetV1AdpSubscriptionOrdersErrors];
-
-export type GetV1AdpSubscriptionOrdersResponses = {
-  /**
-   * ADP acknowledgement, success or error (always HTTP 200)
-   */
-  200: AdpSubscriptionOrderEventResponse;
-};
-
-export type GetV1AdpSubscriptionOrdersResponse =
-  GetV1AdpSubscriptionOrdersResponses[keyof GetV1AdpSubscriptionOrdersResponses];
-
 export type GetV1TimeoffTypesData = {
   body?: never;
   headers: {
@@ -25823,7 +26508,7 @@ export type PutV1EmployeePersonalDetailsErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Not Found
    */
@@ -25902,59 +26587,6 @@ export type GetV1ScimV2GroupsResponses = {
 
 export type GetV1ScimV2GroupsResponse =
   GetV1ScimV2GroupsResponses[keyof GetV1ScimV2GroupsResponses];
-
-export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdData = {
-  /**
-   * UpdateContractDocumentParams
-   */
-  body: UpdateContractDocument;
-  path: {
-    /**
-     * Employment ID
-     */
-    employment_id: string;
-    /**
-     * Document ID
-     */
-    id: string;
-  };
-  query?: never;
-  url: '/v1/contractors/employments/{employment_id}/contract-documents/{id}';
-};
-
-export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdErrors =
-  {
-    /**
-     * Unauthorized
-     */
-    401: UnauthorizedResponse;
-    /**
-     * Forbidden
-     */
-    403: ForbiddenResponse;
-    /**
-     * Not Found
-     */
-    404: NotFoundResponse;
-    /**
-     * Unprocessable Entity
-     */
-    422: UnprocessableEntityResponse;
-  };
-
-export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdError =
-  PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdErrors[keyof PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdErrors];
-
-export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponses =
-  {
-    /**
-     * Success
-     */
-    200: CreateContractDocumentResponse;
-  };
-
-export type PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponse =
-  PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponses[keyof PatchV1ContractorsEmploymentsEmploymentIdContractDocumentsIdResponses];
 
 export type PostV1ContractorsEmploymentsEmploymentIdContractDocumentsData = {
   /**
@@ -27384,7 +28016,7 @@ export type PutV2EmploymentsEmploymentIdBankAccountDetailsErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Not Found
    */
@@ -27561,42 +28193,6 @@ export type GetV1EmploymentsEmploymentIdOnboardingStepsResponses = {
 
 export type GetV1EmploymentsEmploymentIdOnboardingStepsResponse =
   GetV1EmploymentsEmploymentIdOnboardingStepsResponses[keyof GetV1EmploymentsEmploymentIdOnboardingStepsResponses];
-
-export type GetV1AdpSubscriptionStatusData = {
-  body?: never;
-  path?: never;
-  query?: {
-    /**
-     * URL ADP provides to fetch the event payload from. Absent for ADP's own connectivity/test calls, which are acked without a fetch. An address Remote already received for an order, change, cancel or notice event is acknowledged with the same success answer, without being fetched or applied again.
-     */
-    eventUrl?: string;
-  };
-  url: '/v1/adp/subscription-status';
-};
-
-export type GetV1AdpSubscriptionStatusErrors = {
-  /**
-   * Unauthorized
-   */
-  401: UnauthorizedResponse;
-  /**
-   * Forbidden
-   */
-  403: ForbiddenResponse;
-};
-
-export type GetV1AdpSubscriptionStatusError =
-  GetV1AdpSubscriptionStatusErrors[keyof GetV1AdpSubscriptionStatusErrors];
-
-export type GetV1AdpSubscriptionStatusResponses = {
-  /**
-   * ADP acknowledgement, success or error (always HTTP 200)
-   */
-  200: AdpSubscriptionOrderEventResponse;
-};
-
-export type GetV1AdpSubscriptionStatusResponse =
-  GetV1AdpSubscriptionStatusResponses[keyof GetV1AdpSubscriptionStatusResponses];
 
 export type GetV1EmployeeCurrentData = {
   body?: never;
@@ -27948,6 +28544,71 @@ export type GetV1CompaniesCompanyIdWebhookCallbacksResponses = {
 
 export type GetV1CompaniesCompanyIdWebhookCallbacksResponse =
   GetV1CompaniesCompanyIdWebhookCallbacksResponses[keyof GetV1CompaniesCompanyIdWebhookCallbacksResponses];
+
+export type GetV1EmploymentsEmploymentIdPerDiemExpenseClaimTypesData = {
+  body?: never;
+  path: {
+    /**
+     * Employment ID
+     */
+    employment_id: string;
+  };
+  query: {
+    /**
+     * Destination country code in upper-case ISO 3166-1 alpha-3 format (e.g. `FRA`).
+     */
+    destination_country: string;
+    /**
+     * Destination city code in `<alpha3>-<city>` lower-case format (from `per-diem-expense-cities`). Required for destinations that only have city-specific rates; omit for country-wide rates.
+     */
+    city?: string;
+    /**
+     * Trip start date (`YYYY-MM-DD`). Defaults to today (UTC) when omitted. Per diem rates and claim sets have validity dates.
+     */
+    date?: string;
+  };
+  url: '/v1/employments/{employment_id}/per-diem-expense-claim-types';
+};
+
+export type GetV1EmploymentsEmploymentIdPerDiemExpenseClaimTypesErrors = {
+  /**
+   * Bad Request
+   */
+  400: BadRequestResponse;
+  /**
+   * Unauthorized
+   */
+  401: UnauthorizedResponse;
+  /**
+   * Forbidden
+   */
+  403: ForbiddenResponse;
+  /**
+   * Not Found
+   */
+  404: NotFoundResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: UnprocessableEntityResponse;
+  /**
+   * Too Many Requests
+   */
+  429: TooManyRequestsResponse;
+};
+
+export type GetV1EmploymentsEmploymentIdPerDiemExpenseClaimTypesError =
+  GetV1EmploymentsEmploymentIdPerDiemExpenseClaimTypesErrors[keyof GetV1EmploymentsEmploymentIdPerDiemExpenseClaimTypesErrors];
+
+export type GetV1EmploymentsEmploymentIdPerDiemExpenseClaimTypesResponses = {
+  /**
+   * Success
+   */
+  200: PerDiemExpenseClaimTypesResponse;
+};
+
+export type GetV1EmploymentsEmploymentIdPerDiemExpenseClaimTypesResponse =
+  GetV1EmploymentsEmploymentIdPerDiemExpenseClaimTypesResponses[keyof GetV1EmploymentsEmploymentIdPerDiemExpenseClaimTypesResponses];
 
 export type GetV1CompaniesCompanyIdLegalEntitiesLegalEntityIdContractorEligibilityData =
   {
@@ -28686,42 +29347,6 @@ export type GetV1WorkAuthorizationRequestsResponses = {
 export type GetV1WorkAuthorizationRequestsResponse =
   GetV1WorkAuthorizationRequestsResponses[keyof GetV1WorkAuthorizationRequestsResponses];
 
-export type GetV1AdpUserUnassignmentsData = {
-  body?: never;
-  path?: never;
-  query?: {
-    /**
-     * URL ADP provides to fetch the event payload from. Absent for ADP's own connectivity/test calls, which are acked without a fetch. An address Remote already received for an order, change, cancel or notice event is acknowledged with the same success answer, without being fetched or applied again.
-     */
-    eventUrl?: string;
-  };
-  url: '/v1/adp/user-unassignments';
-};
-
-export type GetV1AdpUserUnassignmentsErrors = {
-  /**
-   * Unauthorized
-   */
-  401: UnauthorizedResponse;
-  /**
-   * Forbidden
-   */
-  403: ForbiddenResponse;
-};
-
-export type GetV1AdpUserUnassignmentsError =
-  GetV1AdpUserUnassignmentsErrors[keyof GetV1AdpUserUnassignmentsErrors];
-
-export type GetV1AdpUserUnassignmentsResponses = {
-  /**
-   * ADP acknowledgement, success or error (always HTTP 200)
-   */
-  200: AdpSubscriptionOrderEventResponse;
-};
-
-export type GetV1AdpUserUnassignmentsResponse =
-  GetV1AdpUserUnassignmentsResponses[keyof GetV1AdpUserUnassignmentsResponses];
-
 export type GetV1BulkEmploymentJobsJobIdData = {
   body?: never;
   path: {
@@ -28897,6 +29522,48 @@ export type GetV1DirectOffboardingsResponses = {
 
 export type GetV1DirectOffboardingsResponse =
   GetV1DirectOffboardingsResponses[keyof GetV1DirectOffboardingsResponses];
+
+export type PostV1DirectOffboardingsData = {
+  /**
+   * Direct offboarding
+   */
+  body: CreateDirectOffboardingParams;
+  path?: never;
+  query?: never;
+  url: '/v1/direct-offboardings';
+};
+
+export type PostV1DirectOffboardingsErrors = {
+  /**
+   * Unauthorized
+   */
+  401: UnauthorizedResponse;
+  /**
+   * Forbidden
+   */
+  403: ForbiddenResponse;
+  /**
+   * Not Found
+   */
+  404: NotFoundResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: UnprocessableEntityResponse;
+};
+
+export type PostV1DirectOffboardingsError =
+  PostV1DirectOffboardingsErrors[keyof PostV1DirectOffboardingsErrors];
+
+export type PostV1DirectOffboardingsResponses = {
+  /**
+   * Created
+   */
+  201: DirectOffboardingResponse;
+};
+
+export type PostV1DirectOffboardingsResponse =
+  PostV1DirectOffboardingsResponses[keyof PostV1DirectOffboardingsResponses];
 
 export type GetV1BenefitOffersCountrySummariesData = {
   body?: never;
@@ -29263,7 +29930,7 @@ export type PutV2EmploymentsEmploymentIdPersonalDetailsErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Not Found
    */
@@ -29294,6 +29961,90 @@ export type PutV2EmploymentsEmploymentIdPersonalDetailsResponses = {
 
 export type PutV2EmploymentsEmploymentIdPersonalDetailsResponse =
   PutV2EmploymentsEmploymentIdPersonalDetailsResponses[keyof PutV2EmploymentsEmploymentIdPersonalDetailsResponses];
+
+export type DeleteV1DirectOffboardingsIdData = {
+  body?: never;
+  path: {
+    /**
+     * Direct offboarding ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: '/v1/direct-offboardings/{id}';
+};
+
+export type DeleteV1DirectOffboardingsIdErrors = {
+  /**
+   * Unauthorized
+   */
+  401: UnauthorizedResponse;
+  /**
+   * Forbidden
+   */
+  403: ForbiddenResponse;
+  /**
+   * Not Found
+   */
+  404: NotFoundResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: UnprocessableEntityResponse;
+};
+
+export type DeleteV1DirectOffboardingsIdError =
+  DeleteV1DirectOffboardingsIdErrors[keyof DeleteV1DirectOffboardingsIdErrors];
+
+export type DeleteV1DirectOffboardingsIdResponses = {
+  /**
+   * Success
+   */
+  200: DirectOffboardingResponse;
+};
+
+export type DeleteV1DirectOffboardingsIdResponse =
+  DeleteV1DirectOffboardingsIdResponses[keyof DeleteV1DirectOffboardingsIdResponses];
+
+export type GetV1DirectOffboardingsIdData = {
+  body?: never;
+  path: {
+    /**
+     * Direct offboarding ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: '/v1/direct-offboardings/{id}';
+};
+
+export type GetV1DirectOffboardingsIdErrors = {
+  /**
+   * Unauthorized
+   */
+  401: UnauthorizedResponse;
+  /**
+   * Forbidden
+   */
+  403: ForbiddenResponse;
+  /**
+   * Not Found
+   */
+  404: NotFoundResponse;
+};
+
+export type GetV1DirectOffboardingsIdError =
+  GetV1DirectOffboardingsIdErrors[keyof GetV1DirectOffboardingsIdErrors];
+
+export type GetV1DirectOffboardingsIdResponses = {
+  /**
+   * Success
+   */
+  200: DirectOffboardingResponse;
+};
+
+export type GetV1DirectOffboardingsIdResponse =
+  GetV1DirectOffboardingsIdResponses[keyof GetV1DirectOffboardingsIdResponses];
 
 export type GetV1ProbationExtensionsIdData = {
   body?: never;
@@ -29912,6 +30663,63 @@ export type GetV1PayrollRunsResponses = {
 export type GetV1PayrollRunsResponse =
   GetV1PayrollRunsResponses[keyof GetV1PayrollRunsResponses];
 
+export type GetV1EmploymentsEmploymentIdPerDiemExpenseCitiesData = {
+  body?: never;
+  path: {
+    /**
+     * Employment ID
+     */
+    employment_id: string;
+  };
+  query: {
+    /**
+     * Destination country as an upper-case ISO 3166-1 alpha-3 code
+     */
+    destination_country: string;
+  };
+  url: '/v1/employments/{employment_id}/per-diem-expense-cities';
+};
+
+export type GetV1EmploymentsEmploymentIdPerDiemExpenseCitiesErrors = {
+  /**
+   * Bad Request
+   */
+  400: BadRequestResponse;
+  /**
+   * Unauthorized
+   */
+  401: UnauthorizedResponse;
+  /**
+   * Forbidden
+   */
+  403: ForbiddenResponse;
+  /**
+   * Not Found
+   */
+  404: PerDiemExpenseCitiesNotFoundResponse;
+  /**
+   * Unprocessable Entity
+   */
+  422: UnprocessableEntityResponse;
+  /**
+   * Too Many Requests
+   */
+  429: TooManyRequestsResponse;
+};
+
+export type GetV1EmploymentsEmploymentIdPerDiemExpenseCitiesError =
+  GetV1EmploymentsEmploymentIdPerDiemExpenseCitiesErrors[keyof GetV1EmploymentsEmploymentIdPerDiemExpenseCitiesErrors];
+
+export type GetV1EmploymentsEmploymentIdPerDiemExpenseCitiesResponses = {
+  /**
+   * Success
+   */
+  200: PerDiemExpenseCitiesResponse;
+};
+
+export type GetV1EmploymentsEmploymentIdPerDiemExpenseCitiesResponse =
+  GetV1EmploymentsEmploymentIdPerDiemExpenseCitiesResponses[keyof GetV1EmploymentsEmploymentIdPerDiemExpenseCitiesResponses];
+
 export type PostV1OnboardingEmploymentsEmploymentIdPreOnboardingDocumentsData =
   {
     /**
@@ -30314,7 +31122,7 @@ export type PutV2EmploymentsEmploymentIdBillingAddressDetailsErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Not Found
    */
@@ -30768,7 +31576,7 @@ export type PutV1EmploymentsEmploymentIdPersonalDetailsErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Conflict
    */
@@ -30872,42 +31680,6 @@ export type PostV1EmployeeExpensesResponses = {
 
 export type PostV1EmployeeExpensesResponse =
   PostV1EmployeeExpensesResponses[keyof PostV1EmployeeExpensesResponses];
-
-export type GetV1AdpSubscriptionCancellationsData = {
-  body?: never;
-  path?: never;
-  query?: {
-    /**
-     * URL ADP provides to fetch the event payload from. Absent for ADP's own connectivity/test calls, which are acked without a fetch. An address Remote already received for an order, change, cancel or notice event is acknowledged with the same success answer, without being fetched or applied again.
-     */
-    eventUrl?: string;
-  };
-  url: '/v1/adp/subscription-cancellations';
-};
-
-export type GetV1AdpSubscriptionCancellationsErrors = {
-  /**
-   * Unauthorized
-   */
-  401: UnauthorizedResponse;
-  /**
-   * Forbidden
-   */
-  403: ForbiddenResponse;
-};
-
-export type GetV1AdpSubscriptionCancellationsError =
-  GetV1AdpSubscriptionCancellationsErrors[keyof GetV1AdpSubscriptionCancellationsErrors];
-
-export type GetV1AdpSubscriptionCancellationsResponses = {
-  /**
-   * ADP acknowledgement, success or error (always HTTP 200)
-   */
-  200: AdpSubscriptionOrderEventResponse;
-};
-
-export type GetV1AdpSubscriptionCancellationsResponse =
-  GetV1AdpSubscriptionCancellationsResponses[keyof GetV1AdpSubscriptionCancellationsResponses];
 
 export type DeleteV1ContractorsEmploymentsEmploymentIdContractorCorSubscriptionData =
   {
@@ -31267,7 +32039,7 @@ export type PutV1EmployeeStateTaxesJurisdictionErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Not Found
    */
@@ -31563,7 +32335,7 @@ export type PutV2EmploymentsEmploymentIdAdministrativeDetailsErrors = {
   /**
    * Forbidden
    */
-  403: ForbiddenResponse;
+  403: EmploymentDetailsForbiddenResponse;
   /**
    * Not Found
    */
