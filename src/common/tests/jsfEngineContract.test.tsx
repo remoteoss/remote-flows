@@ -194,6 +194,20 @@ describe.each(ENGINES)('buildOnce lifecycle on $engine', ({ meta }) => {
     ).toBeInTheDocument();
   });
 
+  it('shows fields revealed by initialValues that arrive after a validation', async () => {
+    const user = userEvent.setup();
+    const { rerenderWith } = renderHarness({ initialValues: {} });
+    await screen.findByLabelText('Annual gross salary');
+    await user.click(screen.getByRole('button', { name: 'Validate' }));
+    await screen.findByText(/Offer a signing bonus/i);
+
+    rerenderWith({ initialValues: { has_signing_bonus: 'yes' } });
+
+    expect(
+      await screen.findByLabelText('Signing bonus amount'),
+    ).toBeInTheDocument();
+  });
+
   it('keeps fields the user revealed when jsfModify changes', async () => {
     const user = userEvent.setup();
     const { rerenderWith } = renderHarness({ options: renamedBonus('Bonus') });

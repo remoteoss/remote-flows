@@ -141,6 +141,16 @@ describe('createHeadlessFormController', () => {
     expect(secondForm).toBe(firstForm);
   });
 
+  it('keeps throwing for a schema that failed to build, and keeps the last good form', () => {
+    const controller = createHeadlessFormController();
+    const goodForm = controller.sync({ schema: signingBonusSchema });
+    const brokenSchema = { type: 'object', properties: { name: null } };
+
+    expect(() => controller.sync({ schema: brokenSchema })).toThrow();
+    expect(() => controller.sync({ schema: brokenSchema })).toThrow();
+    expect(controller.getForm()).toBe(goodForm);
+  });
+
   it('rebuilds when initialValues arrive after the schema', () => {
     const controller = createHeadlessFormController();
     const schema = structuredClone(signingBonusSchema);
