@@ -3,4 +3,8 @@ export { useJsonSchemaPlayground } from './hooks';
 export { useJsonSchemaPlaygroundContext } from './context';
 export type { JsonSchemaPlaygroundFlowProps } from './JsonSchemaPlaygroundFlow';
 export type { JsonSchemaPlaygroundFormProps } from './JsonSchemaPlaygroundForm';
-export type { JsonSchemaPlaygroundRenderProps, SampleSchema } from './types';
+export type {
+  JsonSchemaPlaygroundErrorProps,
+  JsonSchemaPlaygroundRenderProps,
+  SampleSchema,
+} from './types';

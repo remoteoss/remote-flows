@@ -4,6 +4,8 @@ import { GROUP_ARRAY_SCHEMA } from './groupArray';
 import { GROUP_ARRAY_CURRENCY_SCHEMA } from './groupArrayCurrency';
 import { GROUP_ARRAY_FIELDSETS_SCHEMA } from './groupArrayFieldsets';
 import { ITALY_APL_SCHEMA } from './italyAplSchema';
+import { MALFORMED_LOGIC_SCHEMA } from './malformedLogic';
+import { MALFORMED_PROPERTIES_SCHEMA } from './malformedProperties';
 import { SIMPLE_USER_PROFILE_SCHEMA } from './simpleUserProfile';
 import { SampleSchema } from '@remoteoss/remote-flows/internals';
 
@@ -15,4 +17,6 @@ export const SCHEMAS: Record<string, SampleSchema> = {
   'group-array': GROUP_ARRAY_SCHEMA,
   'group-array-fieldsets': GROUP_ARRAY_FIELDSETS_SCHEMA,
   'group-array-currency': GROUP_ARRAY_CURRENCY_SCHEMA,
+  'malformed-properties': MALFORMED_PROPERTIES_SCHEMA,
+  'malformed-logic': MALFORMED_LOGIC_SCHEMA,
 };
