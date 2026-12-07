@@ -16,13 +16,19 @@ export interface JsonSchemaPlaygroundState {
   submittedResults: JsonSchemaPlaygroundResult[];
   isLoading: boolean;
   isSubmitting: boolean;
-  fieldsVersion: number;
 }
 
 export interface SampleSchema {
   name: string;
   description: string;
   schema: Record<string, unknown>;
+}
+
+export interface JsonSchemaPlaygroundErrorProps {
+  error: Error;
+  schemas: Record<string, SampleSchema>;
+  selectedSchema?: string;
+  onSchemaChange: (schema: string) => void;
 }
 
 export interface UseJsonSchemaPlaygroundOptions {

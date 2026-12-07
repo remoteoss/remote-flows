@@ -86,7 +86,7 @@ Status: `todo`, `phase 1` (on the hook, old behaviour), `done` (on the hook with
 | PayrollAdminOnboarding `useGPFormSchema`                           | todo   |                                                                                                                                                                                                                  |
 | PayrollAdminOnboarding `useGPCountrySelectSchema`                  | done   | Went straight to `buildOnce` on jsf v1, with the countries as `oneOf` in the schema                                                                                                                              |
 | PayrollEmployeeOnboarding `useGPEmployeeFormSchema`                | todo   |                                                                                                                                                                                                                  |
-| JsonSchemaPlayground `useJsonSchemaPlayground`                     | todo   | Only exported from `internals`, so it's the lowest priority                                                                                                                                                      |
+| JsonSchemaPlayground `useJsonSchemaPlayground`                     | done   | Went straight to `buildOnce`; the hook's `onValuesChange` replaces the `fieldsVersion` re-render counter                                                                                                         |
 
 ### Already build once (no values)
 
