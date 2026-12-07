@@ -94,34 +94,34 @@ export function createHeadlessFormController(
       return form;
     }
 
+    const nextSchema = input.schema;
+    const nextOptions = optionsChanged ? input.options : currentOptions;
+    const nextInitialValues = initialValuesChanged
+      ? input.initialValues
+      : currentInitialValues;
+    const nextLastValidated =
+      schemaChanged || initialValuesChanged ? null : lastValidated;
+
+    let nextForm: JSONSchemaFormResultWithFieldsets | null = null;
+    if (nextSchema) {
+      const buildValues =
+        nextLastValidated?.schema === nextSchema
+          ? nextLastValidated.values
+          : nextInitialValues;
+      nextForm = buildHeadlessForm(
+        nextSchema,
+        'buildOnce',
+        buildValues,
+        resolveBuildOptions(nextOptions),
+      );
+    }
+
     hasSynced = true;
-    if (schemaChanged) {
-      lastValidated = null;
-    }
-    currentSchema = input.schema;
-    if (optionsChanged) {
-      currentOptions = input.options;
-    }
-    if (initialValuesChanged) {
-      currentInitialValues = input.initialValues;
-    }
-
-    if (!currentSchema) {
-      form = null;
-      return null;
-    }
-
-    const buildValues =
-      lastValidated?.schema === currentSchema
-        ? lastValidated.values
-        : currentInitialValues;
-
-    form = buildHeadlessForm(
-      currentSchema,
-      'buildOnce',
-      buildValues,
-      resolveBuildOptions(currentOptions),
-    );
+    currentSchema = nextSchema;
+    currentOptions = nextOptions;
+    currentInitialValues = nextInitialValues;
+    lastValidated = nextLastValidated;
+    form = nextForm;
     return form;
   }
 

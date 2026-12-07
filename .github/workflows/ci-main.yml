@@ -1,441 +1,105 @@
 name: CI Main
 
+# Lint, build and unit tests must pass before a change is merged into main,
+# so this workflow only deploys main to production.
 on:
   push:
     branches:
       - main
 
+permissions:
+  contents: read
+
+# One run at a time, never cancelled mid-deploy. GitHub does not promise the order of queued
+# runs and an old run can be re-run, so every job deploys the head of main, not its own commit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  lint-and-format:
-    name: Lint and Format
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24.15.0'
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
-      - name: Run format check
-        run: pnpm run check-format
-
-      - name: Run lint
-        run: pnpm run lint
-
-      - name: Run type check
-        run: pnpm run type-check
-
-  build-and-exports:
-    name: Build and Check Exports
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24.15.0'
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
-      - name: Build
-        run: pnpm run build
-
-      - name: Check exports
-        run: pnpm run check-exports
-
-      - name: Check core package
-        run: pnpm run check-core-package
-
-  tests:
-    name: Unit Tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24.15.0'
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
-      - name: Run tests
-        run: pnpm run test
-
-      - name: Upload flaky test report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: flaky-tests
-          path: out/flaky-tests.json
-          if-no-files-found: ignore
-          retention-days: 30
-
-  example-checks:
-    name: Example App Checks
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24.15.0'
-          cache: 'pnpm'
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            example/pnpm-lock.yaml
-
-      - name: Install main package dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
-      - name: Build main package
-        run: pnpm run build
-
-      - name: Install example dependencies
-        working-directory: ./example
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
-      - name: Lint example app
-        working-directory: ./example
-        run: pnpm run lint
-
-      - name: Type-check example app
-        working-directory: ./example
-        run: pnpm run type-check
-
-  deploy-remote-flows:
-    name: Deploy Remote Flows Preview
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Deploy remote-flows to vercel
-        id: vercel-remote-flows
-        uses: amondnet/vercel-action@de09aeac2ace6599ec9b11ef87558759a496bac4 # v42.3.0
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_REMOTE_FLOWS_PROJECT_ID }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          github-comment: true
-          scope: ${{ secrets.VERCEL_ORG_ID }}
-
-      - name: Save deployment URL
-        run: |
-          echo "${STEPS_VERCEL_REMOTE_FLOWS_OUTPUTS_PREVIEW_URL}" > remote-flows-url.txt
-        env:
-          STEPS_VERCEL_REMOTE_FLOWS_OUTPUTS_PREVIEW_URL: ${{ steps.vercel-remote-flows.outputs.preview-url }}
-
-      - name: Upload deployment URL
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: remote-flows-url
-          path: remote-flows-url.txt
-
-  deploy-cost-calculator:
-    name: Deploy Cost Calculator Preview
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Deploy cost-calculator to vercel
-        uses: amondnet/vercel-action@de09aeac2ace6599ec9b11ef87558759a496bac4 # v42.3.0
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_COST_CALCULATOR_PROJECT_ID }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          github-comment: true
-          scope: ${{ secrets.VERCEL_ORG_ID }}
-
-  deploy-angular:
-    name: Deploy Angular App Preview
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      preview-url: ${{ steps.vercel-angular.outputs.preview-url }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Deploy angular app to vercel
-        id: vercel-angular
-        uses: amondnet/vercel-action@de09aeac2ace6599ec9b11ef87558759a496bac4 # v42.3.0
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_ANGULAR_PROJECT_ID }}
-          scope: ${{ secrets.VERCEL_ORG_ID }}
-          github-comment: false
-
-  angular-e2e:
-    name: Angular E2E Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    needs: [deploy-angular]
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24.15.0'
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
-      - name: Get Playwright version
-        id: playwright-version
-        run: echo "version=$(node -p "require('./apps/angular/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        id: playwright-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
-
-      - name: Install Playwright browsers
-        working-directory: ./apps/angular
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Run Playwright tests
-        env:
-          BASE_URL: ${{ needs.deploy-angular.outputs.preview-url }}
-          VERCEL_ANGULAR_BYPASS_TOKEN: ${{ secrets.VERCEL_ANGULAR_BYPASS_TOKEN }}
-        working-directory: ./apps/angular
-        run: pnpm exec playwright test
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: ${{ !cancelled() }}
-        with:
-          name: angular-playwright-report
-          path: apps/angular/playwright-report/
-          retention-days: 30
-
-  e2e-tests:
-    name: E2E Tests
-    runs-on: ubuntu-latest
-    needs:
-      [
-        lint-and-format,
-        build-and-exports,
-        tests,
-        example-checks,
-        deploy-remote-flows,
-      ]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Use Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24.15.0'
-          cache: 'pnpm'
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            example/pnpm-lock.yaml
-
-      - name: Install main package dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
-      - name: Install example/ dependencies
-        working-directory: ./example
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
-      - name: Get Playwright version
-        id: playwright-version
-        working-directory: ./example
-        run: echo "version=$(node -p "require('./package.json').devDependencies['@playwright/test']")" >> $GITHUB_OUTPUT
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        id: playwright-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
-
-      - name: Install Playwright system dependencies
-        working-directory: ./example
-        timeout-minutes: 5
-        run: |
-          # Install system dependencies using Playwright's built-in command
-          # This ensures all OS-specific and browser-specific deps are installed
-          # Retry with backoff in case apt-get has issues
-          for i in 1 2 3; do
-            echo "Installing system dependencies (attempt $i of 3)"
-            if pnpm exec playwright install-deps chromium; then
-              echo "Successfully installed system dependencies"
-              exit 0
-            fi
-            if [ $i -lt 3 ]; then
-              echo "System dependency installation failed, waiting $((i * 10)) seconds..."
-              sleep $((i * 10))
-            fi
-          done
-          echo "Failed to install system dependencies after 3 attempts"
-          exit 1
-
-      - name: Install Playwright browsers
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        working-directory: ./example
-        timeout-minutes: 5
-        run: |
-          # Install browser binaries only (deps already installed above)
-          # Retry up to 3 times with exponential backoff
-          for i in 1 2 3; do
-            echo "Attempt $i of 3"
-            if pnpm exec playwright install chromium; then
-              echo "Successfully installed Playwright browsers"
-              exit 0
-            fi
-            if [ $i -lt 3 ]; then
-              echo "Installation failed, waiting $((i * 10)) seconds before retry..."
-              sleep $((i * 10))
-            fi
-          done
-          echo "Failed to install Playwright browsers after 3 attempts"
-          exit 1
-
-      - name: Download remote-flows URL
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: remote-flows-url
-
-      - name: Set deployment URL
-        id: set-url
-        run: |
-          echo "REMOTE_FLOWS_URL=$(cat remote-flows-url.txt)" >> $GITHUB_ENV
-
-      - name: Run Playwright tests
-        env:
-          BASE_URL: ${{ env.REMOTE_FLOWS_URL }}
-          VERCEL_BYPASS_TOKEN: ${{ secrets.VERCEL_BYPASS_TOKEN }}
-        working-directory: ./example
-        run: pnpm exec playwright test --project=chromium --grep-invert @nightly
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: ${{ !cancelled() }}
-        with:
-          name: playwright-report
-          path: example/playwright-report/
-          retention-days: 30
-
   deploy-remote-flows-production:
     name: Deploy Remote Flows to Production
-    needs:
-      [lint-and-format, build-and-exports, tests, example-checks, e2e-tests]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: main
           persist-credentials: false
 
-      - name: Promote remote-flows to production
+      - name: Read the commit being deployed
+        id: head
+        run: |
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [ "$sha" != "$GITHUB_SHA" ]; then
+            echo "::notice::main is ahead of this run's commit: deploying $sha, not $GITHUB_SHA."
+          fi
+
+      - name: Deploy remote-flows to production
         uses: amondnet/vercel-action@de09aeac2ace6599ec9b11ef87558759a496bac4 # v42.3.0
         with:
           vercel-token: ${{ secrets.VERCEL_TOKEN }}
           vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
           vercel-project-id: ${{ secrets.VERCEL_REMOTE_FLOWS_PROJECT_ID }}
           scope: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-args: '--prod'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          github-comment: true
+          vercel-args: '--prod -m githubCommitSha=${{ steps.head.outputs.sha }}'
+          github-comment: false
 
   deploy-cost-calculator-production:
     name: Deploy Cost Calculator to Production
-    needs:
-      [lint-and-format, build-and-exports, tests, example-checks, e2e-tests]
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: main
           persist-credentials: false
 
-      - name: Promote cost-calculator to production
+      - name: Read the commit being deployed
+        id: head
+        run: |
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [ "$sha" != "$GITHUB_SHA" ]; then
+            echo "::notice::main is ahead of this run's commit: deploying $sha, not $GITHUB_SHA."
+          fi
+
+      - name: Deploy cost-calculator to production
         uses: amondnet/vercel-action@de09aeac2ace6599ec9b11ef87558759a496bac4 # v42.3.0
         with:
           vercel-token: ${{ secrets.VERCEL_TOKEN }}
           vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
           vercel-project-id: ${{ secrets.VERCEL_COST_CALCULATOR_PROJECT_ID }}
           scope: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-args: '--prod'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          github-comment: true
+          vercel-args: '--prod -m githubCommitSha=${{ steps.head.outputs.sha }}'
+          github-comment: false
 
   deploy-angular-production:
     name: Deploy Angular App to Production
-    needs: [lint-and-format, build-and-exports, tests, angular-e2e]
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: main
           persist-credentials: false
 
-      - name: Promote angular app to production
+      - name: Read the commit being deployed
+        id: head
+        run: |
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [ "$sha" != "$GITHUB_SHA" ]; then
+            echo "::notice::main is ahead of this run's commit: deploying $sha, not $GITHUB_SHA."
+          fi
+
+      - name: Deploy angular app to production
         uses: amondnet/vercel-action@de09aeac2ace6599ec9b11ef87558759a496bac4 # v42.3.0
         with:
           vercel-token: ${{ secrets.VERCEL_TOKEN }}
           vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
           vercel-project-id: ${{ secrets.VERCEL_ANGULAR_PROJECT_ID }}
           scope: ${{ secrets.VERCEL_ORG_ID }}
+          vercel-args: '--prod -m githubCommitSha=${{ steps.head.outputs.sha }}'
           github-comment: false
-          vercel-args: '--prod'

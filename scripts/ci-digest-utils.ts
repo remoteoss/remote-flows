@@ -82,6 +82,46 @@ export function jobsToChecks(
   return { failed, passing: jobs.length - failed.length };
 }
 
+export type GitLabJob = {
+  id: number;
+  name: string;
+  stage: string;
+  status: string;
+  allow_failure: boolean;
+  web_url: string;
+};
+
+export function gitlabJobsToChecks(jobs: GitLabJob[]): {
+  failed: Pick<CheckRun, 'name' | 'workflow' | 'link' | 'jobId'>[];
+  passing: number;
+} {
+  const failed = jobs
+    .filter((job) => job.status === 'failed' && !job.allow_failure)
+    .map((job) => ({
+      name: job.name,
+      workflow: job.stage,
+      link: job.web_url,
+      jobId: String(job.id),
+    }));
+  return { failed, passing: jobs.length - failed.length };
+}
+
+const GITLAB_SECTION_MARKER = /section_(?:start|end):\d+:[^\r\n]*\r/g;
+const GITLAB_LINE_PREFIX = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z [0-9a-f]{2}[OE]\+?\s?/;
+
+/** Drops the timestamps, stream ids and section markers of a GitLab job trace. */
+export function cleanGitLabTrace(trace: string): string {
+  return trace
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(GITLAB_LINE_PREFIX, '')
+        .replace(GITLAB_SECTION_MARKER, '')
+        .replace(/\r/g, ''),
+    )
+    .join('\n');
+}
+
 export function parseCheckLink(
   link: string,
 ): Pick<CheckRun, 'runId' | 'jobId'> {

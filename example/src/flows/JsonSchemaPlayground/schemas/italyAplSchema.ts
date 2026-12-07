@@ -1,6 +1,7 @@
 // Real-world jsfVersion 1 schema with computed forced-value money fields
-// and number-guarded conditionals, used to reproduce PBYR-4321. Kept in the
-// example app so it does not ship in the published bundle.
+// and number-guarded conditionals, used to reproduce a Continue button that
+// did not move to the next step. Kept in the example app so it does not ship
+// in the published bundle.
 export const ITALY_APL_SCHEMA = {
   name: 'Italy APL Schema',
   description: 'Complex schema for Italy APL employment with conditional logic',

@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "max_findings": {
+    "critical": 0,
+    "high": 0,
+    "medium": 0,
+    "low": 0
+  },
+  "human_review_paths": [
+    ".opencodereview/**",
+    ".gitlab-ci.yml",
+    ".gitlab/**",
+    ".github/**",
+    "CODEOWNERS*",
+    "pnpm-workspace.yaml",
+    "packages/*/package.json",
+    "example/package.json",
+    "example/pnpm-lock.yaml",
+    "example/pnpm-workspace.yaml",
+    "renovate.json",
+    "tsdown.config.ts",
+    ".sizelimit.json",
+    "src/index.tsx",
+    "src/internals.ts",
+    "src/default-components.ts",
+    "src/styles.ts",
+    "src/RemoteFlowsProvider.tsx",
+    "src/auth/**",
+    "src/environments.ts",
+    "packages/core/**",
+    "scripts/release*.ts",
+    "openapi-ts.config*.ts",
+    "MIGRATION.md",
+    "example/api/**",
+    "example/dev_server.js",
+    "example/vercel.json",
+    "src/flows/**",
+    "src/components/**",
+    "src/common/**"
+  ],
+  "ai_checks": [
+    "The change adds no hard-coded secrets, API keys, tokens, passwords or credentials, including in example apps, fixtures and scripts.",
+    "The change does not remove, rename or alter the type of an export, prop, hook return value or flow bag member that partners can import from the package entry points, unless the change is clearly additive.",
+    "The change does not render HTML coming from an API response or a JSON schema without passing it through sanitizeHtml or DOMPurify.",
+    "The change does not send authentication tokens, API keys or personal data (names, emails, addresses, bank details, tax IDs, salaries, dates of birth) to a new destination, log them, or add them to an error report.",
+    "The change does not change how the API client is created or how authentication, proxy, environment or credentials options are read.",
+    "The change does not add a new runtime dependency or move a dependency between dependencies, peerDependencies and devDependencies.",
+    "The change does not make a flow import from a sibling flow.",
+    "The change does not skip, focus or delete existing tests or assertions, and does not mock the generated API client instead of using MSW.",
+    {
+      "check": "The change does not catch a mutation error without narrowing it with isMutationError, and does not call the plain mutateAsync instead of mutateAsyncOrThrow.",
+      "paths": ["src/flows/**", "src/common/**"]
+    },
+    {
+      "check": "The change does not build a schema-backed form by calling createHeadlessForm directly instead of useHeadlessForm.",
+      "paths": ["src/flows/**", "src/common/**", "src/components/**"]
+    },
+    {
+      "check": "The change is a patch or minor version bump of a single devDependency. In package.json only that devDependency's version string changes, with no change to scripts, overrides, pnpm settings, or any dependencies or peerDependencies entry, and no new or removed package. In pnpm-lock.yaml only the entries of that package change, with no new package and no changed resolution or registry URL for any other package.",
+      "paths": ["package.json", "pnpm-lock.yaml"]
+    }
+  ],
+  "allowed_findings": [
+    {
+      "category": "test",
+      "max_severity": "medium"
+    }
+  ],
+  "low_risk_paths": [
+    "docs/**",
+    "README.md",
+    "CONTRIBUTING.md",
+    "DEVELOPMENT.md",
+    "ARCHITECTURE.md",
+    "plans/**"
+  ],
+  "auto_approve": true
+}

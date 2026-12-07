@@ -4,6 +4,9 @@ import {
   formatReleaseNotes,
   formatReleasePrBody,
   generateChangesetContent,
+  GIT_LOG_FORMAT,
+  parseConventionalCommit,
+  parseGitLog,
 } from './release-changelog';
 
 const commit = (subject: string, body = ''): Commit => ({
@@ -89,14 +92,107 @@ describe('generateChangesetContent', () => {
     );
   });
 
-  it('omits the PR link when the commit has no PR number', () => {
-    expect(generateChangesetContent([commit('chore: tidy up')])?.content).toBe(
-      '#### Chores\n\n- tidy up',
+  it('links the commit when the subject has no PR number', () => {
+    expect(
+      generateChangesetContent([
+        {
+          hash: '94a733f920db7ff60c0fcaef8f0d512197fdcf00',
+          subject: 'docs: explain where development happens',
+          body: '',
+        },
+      ])?.content,
+    ).toBe(
+      '#### Docs\n\n- explain where development happens [94a733f](https://github.com/remoteoss/remote-flows/commit/94a733f920db7ff60c0fcaef8f0d512197fdcf00)',
     );
+  });
+
+  it('omits the link when the commit has neither a PR number nor a hash', () => {
+    expect(
+      generateChangesetContent([
+        { hash: '', subject: 'chore: tidy up', body: '' },
+      ])?.content,
+    ).toBe('#### Chores\n\n- tidy up');
+  });
+
+  it('bumps major for a "!" title even without a body', () => {
+    expect(
+      generateChangesetContent([
+        commit('feat: add flag'),
+        commit('fix(onboarding)!: drop the legacy prop'),
+      ]),
+    ).toEqual({
+      versionBump: 'major',
+      content: `#### Features
+
+- add flag [abc1234](https://github.com/remoteoss/remote-flows/commit/abc1234)
+
+#### Fixes
+
+- drop the legacy prop [abc1234](https://github.com/remoteoss/remote-flows/commit/abc1234)`,
+    });
   });
 
   it('returns null when no commit is conventional', () => {
     expect(generateChangesetContent([commit('Update README')])).toBeNull();
+  });
+});
+
+describe('parseConventionalCommit', () => {
+  it.each([
+    ['feat!: remove the old flow', 'major'],
+    ['fix(onboarding)!: change the default', 'major'],
+    ['refactor!: drop a deprecated export', 'major'],
+    ['feat(onboarding): add a step', 'minor'],
+    ['fix: keep the value', 'patch'],
+  ] as const)('reads "%s" as a %s bump', (subject, versionBump) => {
+    expect(parseConventionalCommit(commit(subject))?.versionBump).toBe(
+      versionBump,
+    );
+  });
+
+  it('keeps the description without the breaking mark', () => {
+    expect(
+      parseConventionalCommit(commit('feat(core)!: split the client'))
+        ?.description,
+    ).toBe('split the client');
+  });
+
+  it('still reads a BREAKING-CHANGE footer on feat and fix only', () => {
+    expect(
+      parseConventionalCommit(commit('feat: x', 'BREAKING-CHANGE: y'))
+        ?.versionBump,
+    ).toBe('major');
+    expect(
+      parseConventionalCommit(commit('chore: x', 'BREAKING CHANGE: y'))
+        ?.versionBump,
+    ).toBe('patch');
+  });
+});
+
+describe('parseGitLog', () => {
+  it('reads the format the release script asks git for', () => {
+    expect(GIT_LOG_FORMAT).toBe('%H%x1f%s%x1f%b%x1e');
+  });
+
+  it('keeps multi-line bodies, including a footer after the first line', () => {
+    const output =
+      'aaa1111\x1ffeat: add a step (#1)\x1fFirst line\n\nBREAKING CHANGE: the step moved\n\x1e\n' +
+      'bbb2222\x1ffix: a | pipe in the subject\x1f\x1e\n';
+    const commits = parseGitLog(output);
+
+    expect(commits).toEqual([
+      {
+        hash: 'aaa1111',
+        subject: 'feat: add a step (#1)',
+        body: 'First line\n\nBREAKING CHANGE: the step moved',
+      },
+      { hash: 'bbb2222', subject: 'fix: a | pipe in the subject', body: '' },
+    ]);
+    expect(generateChangesetContent(commits)?.versionBump).toBe('major');
+  });
+
+  it('returns nothing for an empty log', () => {
+    expect(parseGitLog('')).toEqual([]);
   });
 });
 

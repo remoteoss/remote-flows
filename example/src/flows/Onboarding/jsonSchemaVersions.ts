@@ -29,7 +29,7 @@ export const ONBOARDING_JSON_SCHEMA_VERSION_BY_COUNTRY = {
   },
   BEL: {
     // Belgium
-    contract_details: 8,
+    contract_details: 9,
   },
   BGD: {
     // Bangladesh
@@ -257,7 +257,7 @@ export const ONBOARDING_JSON_SCHEMA_VERSION_BY_COUNTRY = {
   },
   NZL: {
     // New Zealand
-    contract_details: 10,
+    contract_details: 11,
   },
   PAK: {
     // Pakistan
@@ -273,7 +273,7 @@ export const ONBOARDING_JSON_SCHEMA_VERSION_BY_COUNTRY = {
   },
   PHL: {
     // Philippines
-    contract_details: 9,
+    contract_details: 10,
   },
   POL: {
     // Poland

@@ -1,11 +1,7 @@
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { FieldValues } from 'react-hook-form';
-// oxlint-disable-next-line no-restricted-imports -- TODO: move onto useHeadlessForm, see docs/USE_HEADLESS_FORM_ROLLOUT.md
-import { createHeadlessForm } from '@/src/common/createHeadlessForm';
-import {
-  getInitialValues,
-  parseJSFToValidate,
-} from '@/src/components/form/utils';
+import { useHeadlessForm } from '@/src/common/useHeadlessForm';
+import { getInitialValues } from '@/src/components/form/utils';
 import {
   JsonSchemaPlaygroundResult,
   JsonSchemaPlaygroundState,
@@ -30,7 +26,6 @@ export const useJsonSchemaPlayground = (
     isLoading: false,
     isSubmitting: false,
     resetKey: 0,
-    fieldsVersion: 0,
   });
 
   // Sync internal state with external defaultSchema prop (for browser back/forward)
@@ -57,21 +52,15 @@ export const useJsonSchemaPlayground = (
     return customSchemas?.[state.selectedSchema];
   }, [customSchemas, state.selectedSchema]);
 
-  // Create headless form from current schema
-  const headlessForm = useMemo(() => {
-    try {
-      setState((prev) => ({ ...prev, isLoading: true }));
-      const form = createHeadlessForm(currentSchemaData.schema, fieldValues, {
-        transformMoneyFields: false,
-      });
-      setState((prev) => ({ ...prev, isLoading: false }));
-      return form;
-    } catch (error) {
-      setState((prev) => ({ ...prev, isLoading: false }));
-      onError?.(error);
-      throw error;
-    }
-  }, [currentSchemaData.schema, fieldValues, onError]);
+  const {
+    form: headlessForm,
+    handleValidation,
+    onValuesChange,
+  } = useHeadlessForm({
+    schema: currentSchemaData.schema,
+    strategy: 'buildOnce',
+    initialValues: fieldValues,
+  });
 
   // Handle schema selection
   const handleSchemaChange = useCallback(
@@ -134,34 +123,9 @@ export const useJsonSchemaPlayground = (
     setState((prev) => ({ ...prev, submittedResults: [] }));
   }, []);
 
-  // Validation functions
-  const handleValidation = useCallback(
-    async (values: FieldValues) => {
-      if (!headlessForm.fields) {
-        return null;
-      }
-      // Invisible values are kept on purpose here, mirroring Onboarding's
-      // jsfVersion-1 contract_details handling: a hidden fieldset coming
-      // back would lose the values driving its own children (e.g.
-      // daily_schedule's selected_days) if they were stripped before
-      // handleValidation resolves visibility.
-      const parsedValues = await parseJSFToValidate(
-        values,
-        headlessForm.fields,
-        { isPartialValidation: true },
-      );
-      const result = await headlessForm.handleValidation(parsedValues);
-
-      setState((prev) => ({ ...prev, fieldsVersion: prev.fieldsVersion + 1 }));
-
-      return result;
-    },
-    [headlessForm],
-  );
-
   const initialValues = useMemo(() => {
-    return getInitialValues(headlessForm.fields, fieldValues);
-  }, [headlessForm.fields, fieldValues]);
+    return getInitialValues(headlessForm?.fields ?? [], fieldValues);
+  }, [headlessForm?.fields, fieldValues]);
 
   return {
     // State
@@ -177,8 +141,8 @@ export const useJsonSchemaPlayground = (
     currentSchemaData,
 
     // Form data from headless form
-    fields: headlessForm.fields,
-    meta: headlessForm.meta,
+    fields: headlessForm?.fields ?? [],
+    meta: headlessForm?.meta,
 
     // Actions
     handleSchemaChange,
@@ -191,7 +155,7 @@ export const useJsonSchemaPlayground = (
      * @param values - New form values to set
      */
     checkFieldUpdates: async (values: FieldValues) => {
-      await handleValidation(values);
+      await onValuesChange(values);
     },
 
     // Validation

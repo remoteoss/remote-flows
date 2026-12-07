@@ -16,16 +16,17 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           node -e '
-            // Same pattern scripts/release.ts uses to parse commit subjects
+            // Same pattern scripts/release-changelog.ts uses to parse commit subjects
             // for changelog/version-bump detection. A squash-merged PR title
             // that fails this regex is silently skipped by the release script.
             const title = process.env.PR_TITLE;
-            const match = title.match(/^(\w+)(?:\(([^)]+)\))?\s*[-:]\s*(.+)$/);
+            const match = title.match(/^(\w+)(?:\(([^)]+)\))?(!)?\s*[-:]\s*(.+)$/);
 
             if (!match) {
               console.error(
                 `PR title does not follow Conventional Commits format:\n\n  "${title}"\n\n` +
-                `Expected: type(scope): description  (e.g. "feat(onboarding): skip initial signature email")\n` +
+                `Expected: type(scope): description  (e.g. "feat(onboarding): skip initial signature email"),\n` +
+                `or type(scope)!: description for a breaking change.\n` +
                 `This repo squash-merges PRs, so the PR title becomes the commit on main that ` +
                 `scripts/release.ts parses to determine the version bump and changelog entry. ` +
                 `A title that does not match is silently ignored by that script.`

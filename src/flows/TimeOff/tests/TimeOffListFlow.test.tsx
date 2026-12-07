@@ -345,6 +345,154 @@ describe('TimeOffListFlow', () => {
     expect(requestedIds).toEqual(['timeoff-1']);
   });
 
+  it('decides on listed requested and cancellation requests only, through the route that fits each', async () => {
+    const statuses = [
+      'requested',
+      'cancel_requested',
+      'approved',
+      'declined',
+      'taken',
+      'cancelled',
+    ] as const;
+    let cancellationStatus: (typeof statuses)[number] = 'cancel_requested';
+    const requests: string[] = [];
+    server.use(
+      http.get('*/v1/timeoff', () => {
+        requests.push('GET list');
+        return HttpResponse.json({
+          data: {
+            ...timeOffRequestsResponse.data,
+            timeoffs: statuses.map((status) => ({
+              ...listedTimeOff(`timeoff-${status}`, `${status} leave`),
+              status:
+                status === 'cancel_requested' ? cancellationStatus : status,
+            })),
+          },
+        });
+      }),
+      http.get('*/v1/timeoff/:id', ({ params }) => {
+        requests.push(`GET ${params.id}`);
+        return HttpResponse.json({
+          data: {
+            timeoff: {
+              ...listedTimeOff(params.id as string, 'Reviewed leave'),
+              status: cancellationStatus,
+            },
+          },
+        });
+      }),
+      http.post('*/v1/timeoff/:id/cancel-request/approve', ({ params }) => {
+        requests.push(`POST ${params.id} cancel-request/approve`);
+        cancellationStatus = 'cancelled';
+        return HttpResponse.json({ data: { status: 'ok' } });
+      }),
+    );
+    renderFlow();
+
+    await screen.findByText('cancel_requested leave');
+    const actionsOf = (item: HTMLElement) =>
+      within(item)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')?.split(' ')[0]);
+    expect(screen.getAllByRole('listitem').map(actionsOf)).toEqual([
+      ['View', 'Decline', 'Approve'],
+      ['View', 'Decline', 'Approve'],
+      ['View'],
+      ['View'],
+      ['View'],
+      ['View'],
+    ]);
+
+    fireEvent.click(
+      within(screen.getAllByRole('listitem')[1]).getByRole('button', {
+        name: /^Approve/,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('listitem').map(actionsOf)[1]).toEqual([
+        'View',
+      ]);
+    });
+    expect(requests.slice(0, 2)).toEqual([
+      'GET list',
+      'POST timeoff-cancel_requested cancel-request/approve',
+    ]);
+    expect(new Set(requests.slice(2))).toEqual(
+      new Set(['GET timeoff-cancel_requested', 'GET list']),
+    );
+    expect(requests).toHaveLength(4);
+  });
+
+  it.each(['approve', 'decline'] as const)(
+    'rejects deciding to %s a listed cancellation request whose reload fails, and still refreshes the list',
+    async (decision) => {
+      const requests: string[] = [];
+      server.use(
+        http.get('*/v1/timeoff', () => {
+          requests.push('GET list');
+          return HttpResponse.json({
+            data: {
+              ...timeOffRequestsResponse.data,
+              timeoffs: [
+                {
+                  ...listedTimeOff('timeoff-1', 'Paid leave'),
+                  status: 'cancel_requested',
+                },
+              ],
+            },
+          });
+        }),
+        http.get('*/v1/timeoff/:id', ({ params }) => {
+          requests.push(`GET ${params.id}`);
+          return HttpResponse.json({ message: 'Not Found' }, { status: 404 });
+        }),
+        http.post('*/v1/timeoff/:id/cancel-request/:decision', ({ params }) => {
+          requests.push(`POST ${params.id} cancel-request/${params.decision}`);
+          return HttpResponse.json({ data: { status: 'ok' } });
+        }),
+      );
+      const { result } = renderHook(() => useTimeOffList(), {
+        wrapper: TestProviders,
+      });
+      await waitFor(() => {
+        expect(result.current.timeOffRequests).toHaveLength(1);
+      });
+
+      let decisionError: unknown;
+      await act(async () => {
+        decisionError = await (
+          decision === 'approve'
+            ? result.current.approveTimeOffRequest({
+                timeOffId: 'timeoff-1',
+                approverId: null,
+              })
+            : result.current.declineTimeOffRequest({
+                timeOffId: 'timeoff-1',
+                declineReason: null,
+              })
+        ).catch((error: unknown) => error);
+      });
+
+      expect(decisionError).toEqual({
+        reason: 'not_found',
+        status: 404,
+        message: 'Not Found',
+        fieldErrors: [],
+      });
+      await waitFor(() => {
+        expect(requests).toHaveLength(4);
+      });
+      expect(requests.slice(0, 2)).toEqual([
+        'GET list',
+        `POST timeoff-1 cancel-request/${decision}`,
+      ]);
+      expect(new Set(requests.slice(2))).toEqual(
+        new Set(['GET timeoff-1', 'GET list']),
+      );
+    },
+  );
+
   it('shows the team member of each listed request once their employment loads', async () => {
     mockTimeOffRequests();
     let respond: (response: Response) => void = () => {};
@@ -480,7 +628,7 @@ describe('TimeOffListFlow', () => {
     );
   });
 
-  it('names each listed action after its request', async () => {
+  it('names each listed action after its request, and after its cancellation for a cancellation request', async () => {
     mockTeamMembers({ [employmentId]: 'Jane Smith' });
     server.use(
       http.get('*/v1/timeoff', () =>
@@ -490,6 +638,10 @@ describe('TimeOffListFlow', () => {
             timeoffs: [
               listedTimeOff('timeoff-1', 'Paid leave'),
               listedTimeOff('timeoff-2', 'Sick leave'),
+              {
+                ...listedTimeOff('timeoff-3', 'Unpaid leave'),
+                status: 'cancel_requested',
+              },
             ],
           },
         }),
@@ -497,7 +649,7 @@ describe('TimeOffListFlow', () => {
     );
     renderFlow();
 
-    await screen.findByText('Sick leave');
+    await screen.findByText('Unpaid leave');
     await screen.findAllByText('Jane Smith');
 
     expect(
@@ -511,6 +663,9 @@ describe('TimeOffListFlow', () => {
       'View Jane Smith, Sick leave, Requested, Nov 16, 2026, Nov 17, 2026, 16 hours',
       'Decline Jane Smith, Sick leave, Requested, Nov 16, 2026, Nov 17, 2026, 16 hours',
       'Approve Jane Smith, Sick leave, Requested, Nov 16, 2026, Nov 17, 2026, 16 hours',
+      'View Jane Smith, Unpaid leave, Cancellation requested, Nov 16, 2026, Nov 17, 2026, 16 hours',
+      'Decline cancellation of Jane Smith, Unpaid leave, Cancellation requested, Nov 16, 2026, Nov 17, 2026, 16 hours',
+      'Approve cancellation of Jane Smith, Unpaid leave, Cancellation requested, Nov 16, 2026, Nov 17, 2026, 16 hours',
     ]);
   });
 

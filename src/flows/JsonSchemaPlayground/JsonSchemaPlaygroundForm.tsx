@@ -47,7 +47,7 @@ const JsonSchemaPlaygroundFormInner = ({
           components={components}
           fields={playgroundBag.fields ?? []}
           fieldValues={playgroundBag.fieldValues}
-          fieldsets={playgroundBag.meta['x-jsf-fieldsets']}
+          fieldsets={playgroundBag.meta?.['x-jsf-fieldsets']}
         />
       </form>
     </Form>

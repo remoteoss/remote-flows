@@ -4,11 +4,36 @@ Schema versions for employee onboarding in New Zealand.
 
 ## Current Version
 
-**Contract Details:** v10
+**Contract Details:** v11
 
 ## Contract Details
 
-### v10 - Current
+### v11 - Current
+
+**Type of change:** compliance
+
+**What changed:**
+
+- For a fixed-term contract with a `contract_end_date`, the trial and probation periods are capped at half the contract length, rounded up. `trial_period` is capped at 50% of the contract's calendar days (end date inclusive), up to `90`, and `probation_length` at 50% of the contract's months (a partial final month counts as a whole month), up to `6`
+- `"recommended"` now locks the length to that cap instead of `90` days or `6` months, and `"custom"` accepts any length up to the cap. The cap applies when the contract has a provisional start date, and it is published as the computed values `maximum_trial_period` and `maximum_probation_length` and enforced on submit
+- Indefinite contracts, and fixed-term contracts without a `contract_end_date`, are unchanged
+- The help text of `assessment_period_type`, `trial_period_recommended` and `probation_length_recommended` mentions the cap, and the titles of the `"recommended"` options show the capped length
+
+**Migration:**
+
+```tsx
+<OnboardingFlow
+  options={{
+    jsonSchemaVersionByCountry: {
+      NZL: { contract_details: 11 },
+    },
+  }}
+/>
+```
+
+---
+
+### v10
 
 **Type of change:** compliance, product
 

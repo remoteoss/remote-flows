@@ -50,6 +50,48 @@ export const JsonSchemaPlayground = () => {
         onError={(error) => {
           console.error('Form error:', error);
         }}
+        renderError={({ error, schemas, selectedSchema, onSchemaChange }) => (
+          <div className='max-w-6xl mx-auto p-6 space-y-6'>
+            <div
+              role='alert'
+              className='bg-red-50 rounded-lg border border-red-200 p-4'
+            >
+              <h3 className='font-medium text-red-900 mb-1'>
+                Could not build{' '}
+                {selectedSchema
+                  ? (schemas[selectedSchema]?.name ?? selectedSchema)
+                  : 'the selected schema'}
+              </h3>
+              <pre className='text-sm text-red-700 whitespace-pre-wrap'>
+                {error.message}
+              </pre>
+            </div>
+            <div className='bg-white rounded-lg shadow-sm border p-6'>
+              <h2 className='text-xl font-semibold text-gray-900 mb-4'>
+                Select Schema
+              </h2>
+              <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'>
+                {Object.entries(schemas).map(([key, value]) => (
+                  <button
+                    key={key}
+                    type='button'
+                    onClick={() => onSchemaChange(key)}
+                    className={`p-4 text-left border rounded-lg transition-colors ${
+                      selectedSchema === key
+                        ? 'border-red-400 bg-red-50'
+                        : 'border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    <h3 className='font-medium text-gray-900 mb-1'>
+                      {value.name}
+                    </h3>
+                    <p className='text-sm text-gray-500'>{value.description}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
         render={({ playgroundBag, components }) => (
           <div className='max-w-6xl mx-auto p-6 space-y-6'>
             {/* Header */}

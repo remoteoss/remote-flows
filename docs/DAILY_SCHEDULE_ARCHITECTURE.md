@@ -179,9 +179,3 @@ the other via `jsfModify` alone, and why both are covered by the same test expec
 - [#1318](https://github.com/remoteoss/remote-flows/pull/1318)
 
 _Note_: Discarded [API](https://github.com/remoteoss/remote-flows/blob/f2cacbe36c059b96f7e20339bdcd01d69132ca67/example/src/flows/Onboarding/CustomDailySchedule.tsx) where we leaked RHF (react-hook-form) details
-
-## Walkthrough Video
-
-For outsiders of the repo / or anyone wanted to know how the whole feature works this is the next video
-
-[https://www.loom.com/share/e1bc6d44eb2140689992ef4a1c546eb1](https://www.loom.com/share/e1bc6d44eb2140689992ef4a1c546eb1) -> Remoters only access

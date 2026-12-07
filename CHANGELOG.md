@@ -1,5 +1,53 @@
 # @remoteoss/remote-flows
 
+## 1.73.0
+
+### Minor Changes
+
+#### Features
+
+- approve and decline cancellation requests [14b5a95](https://github.com/remoteoss/remote-flows/commit/14b5a95bede1c10663ed80b02d86eee504dc1c6d)
+- preview the invoice before creating a schedule (#2026) [#2026](https://github.com/remoteoss/remote-flows/pull/2026)
+- add beforeSubmit, created and submitFailed to the invoice schedule form (#2030) [#2030](https://github.com/remoteoss/remote-flows/pull/2030)
+- add a sidebar with create invoice and magic link pages (#2036) [#2036](https://github.com/remoteoss/remote-flows/pull/2036)
+- add the global payroll admin onboarding flow (PoC) (#2037) [#2037](https://github.com/remoteoss/remote-flows/pull/2037)
+- show the team member, creator, approver, reasons and dates of time-off requests (#1996) [#1996](https://github.com/remoteoss/remote-flows/pull/1996)
+- package the Angular library as an installable alpha (#1990) [#1990](https://github.com/remoteoss/remote-flows/pull/1990)
+
+#### Fixes
+
+- reuse memoized benefits initial values in BenefitsStep [8acea1f](https://github.com/remoteoss/remote-flows/commit/8acea1f1fa609c8d31433941f44699b2229e0f90)
+- ask for the decline reason in a modal when declining from the time-off list [d25bbd0](https://github.com/remoteoss/remote-flows/commit/d25bbd01064f468480c7d34cd91f508134b795d4)
+- validate radio fields right after an option is selected [5f82fe7](https://github.com/remoteoss/remote-flows/commit/5f82fe78c6213b13e5fe6520f1a0126054ab02cf)
+- report invoice schedule submit failures (#2023) [#2023](https://github.com/remoteoss/remote-flows/pull/2023)
+- pre-fill resumed steps from the employment's saved data (#2013) [#2013](https://github.com/remoteoss/remote-flows/pull/2013)
+- pre-fill the bank account step from a saved account (#2012) [#2012](https://github.com/remoteoss/remote-flows/pull/2012)
+- allow a thousands separator in the annual gross salary header (#2010) [#2010](https://github.com/remoteoss/remote-flows/pull/2010)
+
+#### Docs
+
+- explain where development happens [94a733f](https://github.com/remoteoss/remote-flows/commit/94a733f920db7ff60c0fcaef8f0d512197fdcf00)
+- document secure SDK authentication and check employment ids in the example proxy (#2032) [#2032](https://github.com/remoteoss/remote-flows/pull/2032)
+- add Angular preview guide for partners (#2017) [#2017](https://github.com/remoteoss/remote-flows/pull/2017)
+
+#### Chores
+
+- update remote-json-schema-form-kit to 1.3.0 [dc16eb1](https://github.com/remoteoss/remote-flows/commit/dc16eb18c6d5b14399e44e18b7683a780d8cae51)
+- build the one-time schedule start date from today [5666e9c](https://github.com/remoteoss/remote-flows/commit/5666e9ca58d2e7fe9c03931d201d0cea965a79cd)
+- publish from version tags and run the release scripts with glab [7de9ee4](https://github.com/remoteoss/remote-flows/commit/7de9ee4423acaab37d6bc0102ca7d10a6acd900b)
+- remove internal references and personal emails from the code [6b46477](https://github.com/remoteoss/remote-flows/commit/6b464776ba31459afb1d9af70555aa7148148cb9)
+- build the create invoice schedule payload once (#2035) [#2035](https://github.com/remoteoss/remote-flows/pull/2035)
+- build the invoice form on the core headless form controller (#2022) [#2022](https://github.com/remoteoss/remote-flows/pull/2022)
+- cover the invoice schedule flow end to end (#2021) [#2021](https://github.com/remoteoss/remote-flows/pull/2021)
+- extract buildOnce headless form controller (#2020) [#2020](https://github.com/remoteoss/remote-flows/pull/2020)
+- update contract details schema canary report (#2040) [#2040](https://github.com/remoteoss/remote-flows/pull/2040)
+- bump ESP contract_details schema version to v9 (#2039) [#2039](https://github.com/remoteoss/remote-flows/pull/2039)
+- bump angular to 0.0.1-alpha.1 and core to 0.0.1-alpha.3 (#2038) [#2038](https://github.com/remoteoss/remote-flows/pull/2038)
+- cover the invoice schedule flow end to end (#2018) [#2018](https://github.com/remoteoss/remote-flows/pull/2018)
+- run the contract document spec nightly only (#2011) [#2011](https://github.com/remoteoss/remote-flows/pull/2011)
+- bump core to 0.0.1-alpha.2 (#2008) [#2008](https://github.com/remoteoss/remote-flows/pull/2008)
+- stop the release scripts from bumping core (#2007) [#2007](https://github.com/remoteoss/remote-flows/pull/2007)
+
 ## 1.72.0
 
 ### Minor Changes

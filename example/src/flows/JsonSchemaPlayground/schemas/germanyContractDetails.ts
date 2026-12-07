@@ -1,8 +1,8 @@
 // Real-world production Germany contract-details schema (jsfVersion 1),
 // copied verbatim from src/germanyJsonSchemaDailySchedule.ts's .data.schema
 // fixture. Kept in the example app so it does not ship in the published
-// bundle. Used to iterate on the daily_schedule field (PAY-2868) before it
-// currently renders as the generic nested-fieldset UI.
+// bundle. Used to iterate on the daily_schedule field, which currently
+// renders as the generic nested-fieldset UI.
 export const GERMANY_CONTRACT_DETAILS_SCHEMA = {
   name: 'Germany Contract Details Schema',
   description:

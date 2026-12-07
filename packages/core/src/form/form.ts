@@ -327,7 +327,7 @@ async function parseFormValuesToAPI(
 
         case supportedTypes.TEXTAREA:
         case supportedTypes.TEXT:
-          // Attempt to remove null bytes from form values - https://gitlab.com/remote-com/employ-starbase/tracker/-/issues/10670
+          // Remove null bytes from text values: the API cannot store them.
           acc[field.name] = formValues[field.name].replace(/\0/g, '');
           break;
 

@@ -3,6 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { string } from 'yup';
+import { createHeadlessForm } from '@remoteoss/remote-json-schema-form-kit';
+import { useJSONSchemaForm } from '@/src/components/form/useJSONSchemaForm';
 import { RadioGroupField } from '../RadioGroupField';
 import { JSFField, $TSFixMe } from '@/src/types/remoteFlows';
 import { RadioGroupFieldDefault } from '@/src/components/form/fields/default/RadioGroupFieldDefault';
@@ -254,5 +256,49 @@ describe('RadioGroupField Component', () => {
     expect(screen.getByText('Option 1')).toBeInTheDocument();
     expect(screen.getByText('Option 2')).toBeInTheDocument();
     expect(screen.getByText('Option 3')).toBeInTheDocument();
+  });
+  it('shows the schema error right after an invalid option is selected', async () => {
+    const form = createHeadlessForm({
+      type: 'object',
+      required: ['has_supra_week'],
+      properties: {
+        has_supra_week: {
+          type: 'string',
+          const: 'yes',
+          oneOf: [
+            { const: 'yes', title: 'Yes' },
+            { const: 'no', title: 'No' },
+          ],
+          'x-jsf-errorMessage': { const: 'Only yes is allowed' },
+          'x-jsf-presentation': { inputType: 'radio' },
+        },
+      },
+      'x-rmt-meta': { jsfVersion: '1' },
+    });
+
+    const TestComponent = () => {
+      const methods = useJSONSchemaForm({
+        handleValidation: async (values) => form.handleValidation(values),
+        defaultValues: {},
+        checkFieldUpdates: vi.fn(),
+      });
+      return (
+        <FormProvider {...methods}>
+          <RadioGroupField
+            {...defaultProps}
+            name='has_supra_week'
+            options={[
+              { value: 'yes', label: 'Yes' },
+              { value: 'no', label: 'No' },
+            ]}
+          />
+        </FormProvider>
+      );
+    };
+    render(<TestComponent />);
+
+    fireEvent.click(screen.getByLabelText('No'));
+
+    expect(await screen.findByText('Only yes is allowed')).toBeInTheDocument();
   });
 });

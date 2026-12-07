@@ -1,4 +1,4 @@
-import { ComponentType, useState } from 'react';
+import { ComponentType, ReactElement, useState } from 'react';
 import type { TimeOffDeclineButtonProps } from '@remoteoss/remote-flows';
 import {
   Button,
@@ -19,11 +19,19 @@ type TimeOffDeclineDialogProps = Pick<
 > & {
   DeclineButton: ComponentType<TimeOffDeclineButtonProps>;
   disabled?: boolean;
+  isCancellationRequest?: boolean;
+  trigger?: ReactElement;
 };
 
 export function TimeOffDeclineDialog({
   DeclineButton,
   disabled,
+  isCancellationRequest = false,
+  trigger = (
+    <Button type='button' className='back-button'>
+      {isCancellationRequest ? 'Decline cancellation' : 'Decline'}
+    </Button>
+  ),
   onClick,
   onSuccess,
   onError,
@@ -40,16 +48,20 @@ export function TimeOffDeclineDialog({
         }
       }}
     >
-      <DialogTrigger asChild>
-        <Button type='button' className='back-button' disabled={disabled}>
-          Decline
-        </Button>
+      <DialogTrigger asChild disabled={disabled}>
+        {trigger}
       </DialogTrigger>
       <DialogContent className='sm:max-w-[425px]'>
         <DialogHeader>
-          <DialogTitle>Decline time-off request</DialogTitle>
+          <DialogTitle>
+            {isCancellationRequest
+              ? 'Decline cancellation request'
+              : 'Decline time-off request'}
+          </DialogTitle>
           <DialogDescription>
-            Add an optional reason before declining this request.
+            {isCancellationRequest
+              ? 'Add an optional reason before declining this cancellation request. The time off stays approved.'
+              : 'Add an optional reason before declining this request.'}
           </DialogDescription>
         </DialogHeader>
         <div>
@@ -84,7 +96,7 @@ export function TimeOffDeclineDialog({
               onError?.(error);
             }}
           >
-            Decline
+            {isCancellationRequest ? 'Decline cancellation' : 'Decline'}
           </DeclineButton>
         </DialogFooter>
       </DialogContent>

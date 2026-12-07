@@ -1,9 +1,9 @@
 Generate a TypeScript constant called COUNTRY_CONTRACT_VERSIONS that maps country codes to their available contract detail versions.
-For each country in apps/tiger/priv/json_schemas/contract_details/ (excluding base.json):
+For each country in the backend's folder of contract details JSON schemas (excluding base.json):
 1. Count the number of snapshot files in snapshots/{COUNTRY}/ (these are historical versions)
 2. Add 1 for the current version in the root directory ({COUNTRY}.json)
 3. Create an array of version objects from 1 to the total count
-Skip these countries even if tiger has a schema for them. The API rejects creating employments there with "Country not supported":
+Skip these countries even if the backend has a schema for them. The API rejects creating employments there with "Country not supported":
 - BLR (Belarus)
 - KGZ (Kyrgyzstan)
 - KHM (Cambodia)

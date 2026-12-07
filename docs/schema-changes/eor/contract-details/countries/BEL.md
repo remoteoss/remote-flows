@@ -4,11 +4,34 @@ Schema versions for employee onboarding in Belgium.
 
 ## Current Version
 
-**Contract Details:** v8
+**Contract Details:** v9
 
 ## Contract Details
 
-### v8 - Current
+### v9 - Current
+
+**Type of change:** product
+
+**What changed:**
+
+- Adds the required `employee_computer_costs`, fixed at `2000` (20 EUR in cents) for the personal computer allowance. Partners using a custom UI must render it and submit it with new and updated Belgium contract details
+- `employee_internet_costs` stays fixed at `2000`, and its title now identifies the personal internet connection
+
+**Migration:**
+
+```tsx
+<OnboardingFlow
+  options={{
+    jsonSchemaVersionByCountry: {
+      BEL: { contract_details: 9 },
+    },
+  }}
+/>
+```
+
+---
+
+### v8
 
 **What changed:**
 

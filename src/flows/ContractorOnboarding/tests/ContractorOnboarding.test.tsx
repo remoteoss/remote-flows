@@ -41,6 +41,7 @@ import {
 } from '@/src/flows/ContractorOnboarding/tests/helpers';
 import { employmentUpdatedResponse } from '@/src/flows/Onboarding/tests/fixtures';
 import { mockBaseResponse } from '@/src/common/api/fixtures/base';
+import { getYearMonthDate } from '@/src/common/dates';
 import {
   mockContractorSubscriptionResponse,
   mockContractorSubscriptionWithBlockedEligibilityResponse,
@@ -6064,6 +6065,8 @@ describe('ContractorOnboardingFlow', () => {
 
     it('creates a one-off schedule as monthly with a single occurrence when "One time" is chosen', async () => {
       const employmentId = generateUniqueEmploymentId();
+      const { year, month, day } = getYearMonthDate(new Date());
+      const startDate = `${year}-${month}-${day}`;
       let createRequestBody: Record<string, unknown> | undefined;
 
       server.use(
@@ -6088,7 +6091,7 @@ describe('ContractorOnboardingFlow', () => {
 
       await goToFilledCreateInvoiceSchedule(employmentId, {
         periodicity: 'one_time',
-        startDate: '2026-12-01',
+        startDate,
       });
 
       expect(
@@ -6106,7 +6109,7 @@ describe('ContractorOnboardingFlow', () => {
             currency: 'EUR',
             periodicity: 'monthly',
             nr_occurrences: 1,
-            start_date: '2026-12-01',
+            start_date: startDate,
             number: '1234',
             note: 'Test notes',
             items: [{ description: 'Salary', amount: 250000 }],

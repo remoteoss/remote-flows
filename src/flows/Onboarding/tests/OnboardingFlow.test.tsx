@@ -654,7 +654,7 @@ describe('OnboardingFlow', () => {
     // Clear the existing value
     fireEvent.change(personalEmailInput, { target: { value: '' } });
     fireEvent.change(personalEmailInput, {
-      target: { value: 'gabriel@gmail.com' },
+      target: { value: 'gabriel.typed@example.com' },
     });
 
     const nextButton = screen.getByText(/Next Step/i);
@@ -667,7 +667,7 @@ describe('OnboardingFlow', () => {
     });
 
     expect(mockOnSubmit).toHaveBeenCalledWith({
-      email: 'gabriel@gmail.com',
+      email: 'gabriel.typed@example.com',
       has_seniority_date: 'no',
       job_title: employmentDefaultResponse.data.employment.job_title,
       name: employmentDefaultResponse.data.employment.basic_information.name,

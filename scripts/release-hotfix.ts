@@ -1,8 +1,14 @@
 #!/usr/bin/env tsx
 
-import { execSync } from 'child_process';
+import { execFileSync, execSync } from 'child_process';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { createInterface } from 'readline';
+import {
+  GITHUB_ORIGIN_MESSAGE,
+  glabApiArgs,
+  openReviewRequest,
+  originRepo,
+} from './forge';
 
 async function getChangeDescription(): Promise<string> {
   const rl = createInterface({
@@ -37,6 +43,13 @@ async function getChangeDescription(): Promise<string> {
 
 async function main(): Promise<void> {
   console.log('🔧 Preparing hotfix release...');
+
+  const repo = originRepo();
+  if (repo.forge === 'github') {
+    console.error(GITHUB_ORIGIN_MESSAGE);
+    process.exitCode = 1;
+    return;
+  }
 
   // Get current version from package.json
   const packageJson = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -150,12 +163,22 @@ ${changeDescription}
   console.log(`\n🌿 Creating release branch: ${branchName}`);
 
   try {
-    execSync(`git checkout -b ${branchName}`, { stdio: 'inherit' });
-    execSync('git add .', { stdio: 'inherit' });
-    execSync(`git commit -m "chore: prepare hotfix release v${newVersion}"`, {
-      stdio: 'inherit',
-    });
-    execSync(`git push origin ${branchName}`, { stdio: 'inherit' });
+    // An old tag carries the release workflow of its time, which a tag push may
+    // not start: take the one from main.
+    execFileSync('git', ['fetch', 'origin', 'main'], { stdio: 'inherit' });
+    execFileSync(
+      'git',
+      ['checkout', 'origin/main', '--', '.github/workflows/release.yml'],
+      { stdio: 'inherit' },
+    );
+    execFileSync('git', ['checkout', '-b', branchName], { stdio: 'inherit' });
+    execFileSync('git', ['add', '.'], { stdio: 'inherit' });
+    execFileSync(
+      'git',
+      ['commit', '-m', `chore: prepare hotfix release v${newVersion}`],
+      { stdio: 'inherit' },
+    );
+    execFileSync('git', ['push', 'origin', branchName], { stdio: 'inherit' });
 
     console.log(`✅ Created and pushed release branch: ${branchName}`);
   } catch (error) {
@@ -164,10 +187,10 @@ ${changeDescription}
     return;
   }
 
-  // Create PR
-  console.log(`\n🔗 Creating PR...`);
-  try {
-    const prBody = `## ${newVersion}
+  console.log(`\n🔗 Creating the merge request...`);
+  const opened = openReviewRequest(repo, {
+    title: `Hotfix ${newVersion}`,
+    body: `## ${newVersion}
 
 ### Patch Changes
 
@@ -175,35 +198,45 @@ ${changeDescription}
 
 ---
 
-This is a hotfix release.`;
-
-    execSync(
-      `gh pr create --title "Hotfix ${newVersion}" --body "${prBody}" --base main --head ${branchName}`,
-      { stdio: 'inherit' },
-    );
-    console.log(`✅ Created PR: Hotfix v${newVersion}`);
-
-    // Open the PR in the browser
-    console.log(`🌐 Opening PR in browser...`);
-    try {
-      execSync(`gh pr view ${branchName} --web`, { stdio: 'inherit' });
-    } catch {
-      console.log(`⚠️  Could not open PR in browser automatically`);
-    }
-  } catch {
+This is a hotfix release.`,
+    branch: branchName,
+    base: 'main',
+  });
+  if (opened) {
+    console.log(`✅ Created the merge request: Hotfix ${newVersion}`);
+  } else {
     console.log(
-      `⚠️  Could not create PR automatically. Please create it manually.`,
+      `⚠️  Could not create the merge request automatically. Please create it manually, titled "Hotfix ${newVersion}".`,
     );
   }
 
+  const releaseCommit = execFileSync('git', ['rev-parse', 'HEAD'], {
+    encoding: 'utf8',
+  }).trim();
+  const tag = `v${newVersion}`;
+  const tagCommand = [
+    'glab',
+    ...glabApiArgs(repo, 'repository/tags'),
+    '--method',
+    'POST',
+    '-f',
+    `tag_name=${tag}`,
+    '-f',
+    `ref=${releaseCommit}`,
+  ].join(' ');
+
   console.log(`\n📋 Next steps:`);
-  console.log(`1. Review the PR`);
-  console.log(`2. Merge the PR to main`);
+  console.log(`1. Get the merge request reviewed, but do not merge it yet`);
   console.log(
-    `3. Run the Release workflow manually with branch: ${branchName}`,
+    `2. A maintainer creates the tag ${tag} on the release branch commit:`,
   );
-  console.log(`   - Go to: Actions → Release workflow → Run workflow`);
-  console.log(`   - Select branch: ${branchName}`);
+  console.log(`   ${tagCommand}`);
+  console.log(
+    `3. The tag starts the Release workflow on GitHub, which publishes to npm (under the legacy dist-tag when older than latest) and creates the GitHub release`,
+  );
+  console.log(
+    `4. Close the merge request. If main needs the fix too, cherry-pick the fix commit into its own merge request: the version and changelog of the old line stay out of main`,
+  );
 
   rl.close();
 }

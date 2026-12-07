@@ -1,20 +1,19 @@
 name: Release
 
+# Publishes the version a v* tag points to. The tag is created on the commit
+# that changed package.json's version, and pushed here; this workflow does not
+# create tags. To run it again for a tag, use "Run workflow" and pick the tag.
 on:
   push:
-    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
-    inputs:
-      ref:
-        description: 'Branch or tag to release (e.g., release/0.28.1)'
-        required: true
-        type: string
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
 jobs:
   release:
     name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -23,8 +22,6 @@ jobs:
       - name: Checkout Repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
-          ref: ${{ inputs.ref || '' }}
           persist-credentials: false
 
       - name: Enable Corepack
@@ -35,6 +32,8 @@ jobs:
         with:
           node-version: '24.15.0'
           registry-url: 'https://registry.npmjs.org'
+          # A publishing job never restores a cache another workflow could have written.
+          package-manager-cache: false
 
       - name: Install dependencies
         run: |
@@ -44,41 +43,26 @@ jobs:
             npm ci --include=optional --ignore-scripts
           fi
 
-      - name: Check if version changed
+      - name: Check the tag matches package.json
         id: version-check
         run: |
-          # Get current version from package.json
           CURRENT_VERSION=$(node -p "require('./package.json').version")
-
-          # Check if this is a manual dispatch with ref input
-          if [ -n "${INPUTS_REF}" ]; then
-            echo "Manual release triggered for ref: ${INPUTS_REF}"
-            echo "changed=true" >> $GITHUB_OUTPUT
-            echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
-            echo "Version to release: $CURRENT_VERSION"
-          else
-            # Normal flow: compare with last tag
-            # Get last tag
-            LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
-            LAST_VERSION=${LAST_TAG#v}
-
-            echo "Current version: $CURRENT_VERSION"
-            echo "Last released version: $LAST_VERSION"
-
-            if [ "$CURRENT_VERSION" != "$LAST_VERSION" ]; then
-              echo "changed=true" >> $GITHUB_OUTPUT
-              echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
-              echo "Version changed from $LAST_VERSION to $CURRENT_VERSION"
-            else
-              echo "changed=false" >> $GITHUB_OUTPUT
-              echo "No version change detected"
-            fi
+          if [ "${GITHUB_REF_NAME}" != "v${CURRENT_VERSION}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${CURRENT_VERSION}"
+            exit 1
           fi
-        env:
-          INPUTS_REF: ${{ inputs.ref }}
+          echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
+
+          if [ -n "$(npm view "@remoteoss/remote-flows@${CURRENT_VERSION}" version 2>/dev/null)" ]; then
+            echo "published=true" >> $GITHUB_OUTPUT
+            echo "${CURRENT_VERSION} is already on npm: skipping the publication"
+          else
+            echo "published=false" >> $GITHUB_OUTPUT
+            echo "Version to release: $CURRENT_VERSION"
+          fi
 
       - name: Build and test
-        if: steps.version-check.outputs.changed == 'true'
+        if: steps.version-check.outputs.published == 'false'
         run: |
           if [ -f pnpm-lock.yaml ]; then
             pnpm run build
@@ -89,7 +73,6 @@ jobs:
           fi
 
       - name: Determine npm tag
-        if: steps.version-check.outputs.changed == 'true'
         id: npm-tag
         run: |
           CURRENT_VERSION="${STEPS_VERSION_CHECK_OUTPUTS_VERSION}"
@@ -113,7 +96,7 @@ jobs:
           STEPS_VERSION_CHECK_OUTPUTS_VERSION: ${{ steps.version-check.outputs.version }}
 
       - name: Publish to npm
-        if: steps.version-check.outputs.changed == 'true'
+        if: steps.version-check.outputs.published == 'false'
         run: |
           if [ -n "${STEPS_NPM_TAG_OUTPUTS_TAG}" ]; then
             npm publish --provenance --access public --tag ${STEPS_NPM_TAG_OUTPUTS_TAG}
@@ -124,20 +107,27 @@ jobs:
           STEPS_NPM_TAG_OUTPUTS_TAG: ${{ steps.npm-tag.outputs.tag }}
 
       - name: Create GitHub release
-        if: steps.version-check.outputs.changed == 'true'
         run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "The GitHub release ${GITHUB_REF_NAME} already exists"
+            exit 0
+          fi
+
           # Get the changelog content for this version
           CHANGELOG_CONTENT=$(awk '/^## [0-9]/ {if (p) exit} /^## '"${STEPS_VERSION_CHECK_OUTPUTS_VERSION}"'$/ {p=1; next} p' CHANGELOG.md)
 
-          gh release create v${STEPS_VERSION_CHECK_OUTPUTS_VERSION} \
-            --title "v${STEPS_VERSION_CHECK_OUTPUTS_VERSION}" \
+          # A legacy release is a hotfix of an older line: it must not become the latest release.
+          LATEST_FLAG=""
+          if [ "${STEPS_NPM_TAG_OUTPUTS_TAG}" = "legacy" ]; then
+            LATEST_FLAG="--latest=false"
+          fi
+
+          gh release create "${GITHUB_REF_NAME}" \
+            --verify-tag \
+            --title "${GITHUB_REF_NAME}" \
             --notes "$CHANGELOG_CONTENT" \
-            --target "$(git rev-parse HEAD)"
+            ${LATEST_FLAG}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           STEPS_VERSION_CHECK_OUTPUTS_VERSION: ${{ steps.version-check.outputs.version }}
-
-      - name: No release needed
-        if: steps.version-check.outputs.changed == 'false'
-        run: |
-          echo "No version change detected. Skipping release."
+          STEPS_NPM_TAG_OUTPUTS_TAG: ${{ steps.npm-tag.outputs.tag }}

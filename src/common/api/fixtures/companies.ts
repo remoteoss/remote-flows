@@ -129,7 +129,7 @@ export const mockCompanyResponse = {
       registration_number: null,
       terms_of_service_accepted_at: '2024-08-27T22:45:26Z',
       desired_currency: 'USD',
-      company_owner_email: 'mohit.mahindroo+vadance@remote.com',
+      company_owner_email: 'company.owner+vadance@example.com',
       company_owner_name: 'Michelll sdassPustomer',
       address_details: {
         address: '1509 Broderick St',
