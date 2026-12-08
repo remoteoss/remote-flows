@@ -53,6 +53,10 @@ import { mockBlockedEligibilityQuestionnaireResponse } from '@/src/common/api/fi
 import { mockContractorBasicInformationSchema } from '@/src/common/api/fixtures/contractors';
 import { PrettifiedValuesRenderer } from '@/src/tests/components/PrettifiedValuesRenderer';
 import { mockBasicInformationResponse } from '@/src/common/api/fixtures/employments';
+import {
+  mockContractDocumentResponse,
+  mockContractDocumentsResponse,
+} from '@/src/common/api/fixtures/contract-documents';
 
 const mockOnSubmit = vi.fn();
 const mockOnSuccess = vi.fn();
@@ -1962,6 +1966,225 @@ describe('ContractorOnboardingFlow', () => {
     expect(
       screen.queryByText(/Step: Contract Preview/i),
     ).not.toBeInTheDocument();
+  });
+
+  describe('contract origin step', () => {
+    const goToContractOriginStep = async (employmentId: string) => {
+      mockRender.mockImplementation(
+        createMockRenderImplementation(MultiStepFormWithoutCountry),
+      );
+
+      render(
+        <ContractorOnboardingFlow
+          employmentId={employmentId}
+          skipSteps={['select_country']}
+          {...defaultProps}
+        />,
+        { wrapper: TestProviders },
+      );
+
+      await screen.findByText(/Step: Basic Information/i);
+
+      await fillBasicInformation();
+
+      let nextButton = screen.getByText(/Next Step/i);
+      nextButton.click();
+
+      await screen.findByText(/Step: Pricing Plan/i);
+
+      await fillContractorSubscription('Contractor Management');
+
+      nextButton = screen.getByText(/Next Step/i);
+      nextButton.click();
+
+      await screen.findByText(/Step: Contract Origin/i);
+    };
+
+    const mockSavedContractOrigin = (
+      employmentId: string,
+      contractOrigin: string,
+    ) =>
+      http.get(`*/v2/employments/${employmentId}/basic-information`, () => {
+        return HttpResponse.json({
+          ...mockBasicInformationResponse,
+          data: {
+            ...mockBasicInformationResponse.data,
+            employment: {
+              ...mockBasicInformationResponse.data.employment,
+              contract_origin: contractOrigin,
+            },
+          },
+        });
+      });
+
+    it('should not set the contract origin again when it did not change', async () => {
+      const employmentId = generateUniqueEmploymentId();
+      const setContractOriginSpy = vi.fn();
+
+      server.use(
+        mockSavedContractOrigin(employmentId, 'remote_contract'),
+        http.post('*/v1/employments/*/contract-origin', async ({ request }) => {
+          setContractOriginSpy(await request.json());
+          return HttpResponse.json({
+            data: { contract_origin: 'remote_contract' },
+          });
+        }),
+      );
+
+      await goToContractOriginStep(employmentId);
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole('radio', {
+            name: /Contractor services agreement/i,
+          }),
+        ).toBeChecked();
+      });
+
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Contract Details/i);
+      expect(setContractOriginSpy).not.toHaveBeenCalled();
+    });
+
+    it('should set the contract origin and use the new contract document when it changed', async () => {
+      const employmentId = generateUniqueEmploymentId();
+      const olderContractDocument = {
+        ...mockContractDocumentsResponse.data.contract_documents[0],
+        id: 'older-contract-document',
+        inserted_at: '2026-09-16T09:00:00Z',
+      };
+      const newContractDocumentId = 'new-contract-document';
+      const newerContractDocument = {
+        ...mockContractDocumentsResponse.data.contract_documents[0],
+        id: newContractDocumentId,
+        inserted_at: '2026-09-17T09:00:00Z',
+      };
+      const setContractOriginSpy = vi.fn();
+      const requestedContractDocumentIds: string[] = [];
+      let contractOriginWasSet = false;
+
+      server.use(
+        mockSavedContractOrigin(employmentId, 'provided_by_customer'),
+        http.post('*/v1/employments/*/contract-origin', async ({ request }) => {
+          setContractOriginSpy(await request.json());
+          contractOriginWasSet = true;
+          return HttpResponse.json({
+            data: { contract_origin: 'remote_contract' },
+          });
+        }),
+        http.get('*/v1/employments/*/contract-documents', () => {
+          return HttpResponse.json({
+            data: {
+              ...mockContractDocumentsResponse.data,
+              contract_documents: contractOriginWasSet
+                ? [olderContractDocument, newerContractDocument]
+                : [olderContractDocument],
+            },
+          });
+        }),
+        http.get(
+          '*/v1/contractors/employments/*/contract-documents/:contractDocumentId',
+          ({ params }) => {
+            requestedContractDocumentIds.push(
+              params.contractDocumentId as string,
+            );
+            return HttpResponse.json(mockContractDocumentResponse);
+          },
+        ),
+      );
+
+      await goToContractOriginStep(employmentId);
+
+      await fillContractOrigin('Contractor services agreement');
+
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Contract Details/i);
+
+      expect(setContractOriginSpy).toHaveBeenCalledTimes(1);
+      expect(setContractOriginSpy).toHaveBeenCalledWith({
+        contract_origin: 'remote_contract',
+        template_type: 'contractor_services_agreement',
+      });
+      await waitFor(() => {
+        expect(requestedContractDocumentIds).toContain(newContractDocumentId);
+      });
+    });
+
+    it('should not advance when the contract documents cannot be refreshed after the origin changed', async () => {
+      const employmentId = generateUniqueEmploymentId();
+      let contractOriginWasSet = false;
+
+      server.use(
+        mockSavedContractOrigin(employmentId, 'provided_by_customer'),
+        http.post('*/v1/employments/*/contract-origin', () => {
+          contractOriginWasSet = true;
+          return HttpResponse.json({
+            data: { contract_origin: 'remote_contract' },
+          });
+        }),
+        http.get('*/v1/employments/*/contract-documents', () => {
+          if (contractOriginWasSet) {
+            return HttpResponse.json({ message: 'boom' }, { status: 500 });
+          }
+          return HttpResponse.json(mockContractDocumentsResponse);
+        }),
+      );
+
+      await goToContractOriginStep(employmentId);
+
+      await fillContractOrigin('Contractor services agreement');
+
+      screen.getByText(/Next Step/i).click();
+
+      await waitFor(() => {
+        expect(mockOnError).toHaveBeenCalled();
+      });
+      expect(screen.getByText(/Step: Contract Origin/i)).toBeInTheDocument();
+    });
+
+    it('should keep the submit button disabled until the refreshed contract document is selected', async () => {
+      const employmentId = generateUniqueEmploymentId();
+      let contractOriginWasSet = false;
+      let releaseDocumentsRefetch: () => void = () => {};
+      const documentsRefetchGate = new Promise<void>((resolve) => {
+        releaseDocumentsRefetch = resolve;
+      });
+      let documentsRefetchStarted = false;
+
+      server.use(
+        mockSavedContractOrigin(employmentId, 'provided_by_customer'),
+        http.post('*/v1/employments/*/contract-origin', () => {
+          contractOriginWasSet = true;
+          return HttpResponse.json({
+            data: { contract_origin: 'remote_contract' },
+          });
+        }),
+        http.get('*/v1/employments/*/contract-documents', async () => {
+          if (contractOriginWasSet) {
+            documentsRefetchStarted = true;
+            await documentsRefetchGate;
+          }
+          return HttpResponse.json(mockContractDocumentsResponse);
+        }),
+      );
+
+      await goToContractOriginStep(employmentId);
+
+      await fillContractOrigin('Contractor services agreement');
+
+      screen.getByText(/Next Step/i).click();
+
+      await waitFor(() => {
+        expect(documentsRefetchStarted).toBe(true);
+      });
+      expect(screen.getByText(/Next Step/i)).toBeDisabled();
+
+      releaseDocumentsRefetch();
+
+      await screen.findByText(/Step: Contract Details/i);
+    });
   });
 
   describe('Saudi Arabia edge case', () => {

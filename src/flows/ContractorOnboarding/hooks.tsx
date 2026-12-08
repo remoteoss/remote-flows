@@ -59,6 +59,7 @@ import { buildContractDetailsJsfModify } from '@/src/common/contract-documents/j
 import {
   calculateProvisionalStartDateDescription,
   extractAiValidationError,
+  getLatestContractDocument,
   transformAiErrorResponse,
 } from '@/src/common/contract-documents/utils';
 import {
@@ -180,6 +181,7 @@ export const useContractorOnboarding = ({
     eligibility_questionnaire: {},
   });
 
+  const [isSavingContractOrigin, setIsSavingContractOrigin] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<string | undefined>(
     undefined,
   );
@@ -542,10 +544,13 @@ export const useContractorOnboarding = ({
     },
   );
 
-  const { data: contractDocuments, isLoading: isLoadingContractDocuments } =
-    useGetContractDocuments(internalEmploymentId as string, {
-      enabled: Boolean(internalEmploymentId),
-    });
+  const {
+    data: contractDocuments,
+    isLoading: isLoadingContractDocuments,
+    refetch: refetchContractDocuments,
+  } = useGetContractDocuments(internalEmploymentId as string, {
+    enabled: Boolean(internalEmploymentId),
+  });
 
   useEffect(() => {
     if (
@@ -1562,13 +1567,32 @@ export const useContractorOnboarding = ({
           parsedValues.contract_origin === 'provided_by_customer'
             ? 'contractor_agreement'
             : 'contractor_services_agreement';
-        await setContractOriginMutationAsync({
-          employmentId: internalEmploymentId as string,
-          contractOrigin,
-          templateType,
-        });
-        // Refetch basic information to get the updated contract_origin from server
-        await refetchBasicInformation();
+        if (basicInformation?.contract_origin !== contractOrigin) {
+          setIsSavingContractOrigin(true);
+          try {
+            await setContractOriginMutationAsync({
+              employmentId: internalEmploymentId as string,
+              contractOrigin,
+              templateType,
+            });
+            // Refetch basic information to get the updated contract_origin from server
+            await refetchBasicInformation();
+            const {
+              data: refreshedContractDocuments,
+              isError: isContractDocumentsRefreshError,
+            } = await refetchContractDocuments();
+            if (isContractDocumentsRefreshError) {
+              throw createStructuredError(
+                'Could not load the updated contract document',
+              );
+            }
+            setInternalContractDocumentId(
+              getLatestContractDocument(refreshedContractDocuments)?.id,
+            );
+          } finally {
+            setIsSavingContractOrigin(false);
+          }
+        }
 
         return {
           data: { contractOrigin: values.contract_origin },
@@ -2003,6 +2027,7 @@ export const useContractorOnboarding = ({
       manageContractorCorSubscriptionMutation.isPending ||
       deleteContractorCorSubscriptionMutation.isPending ||
       setContractOriginMutation.isPending ||
+      isSavingContractOrigin ||
       createInvoiceScheduleMutation.isPending ||
       updateInvoiceScheduleMutation.isPending,
 

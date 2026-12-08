@@ -1,3 +1,4 @@
+import { ContractDocumentItem } from '@/src/client';
 import {
   contractorPlusProductIdentifier,
   contractorStandardProductIdentifier,
@@ -79,3 +80,15 @@ export const extractAiValidationError = (
   }
   return null;
 };
+
+export const getLatestContractDocument = (
+  contractDocuments: ContractDocumentItem[] | undefined,
+): ContractDocumentItem | undefined =>
+  contractDocuments?.reduce<ContractDocumentItem | undefined>(
+    (latest, contractDocument) =>
+      !latest ||
+      Date.parse(contractDocument.inserted_at) > Date.parse(latest.inserted_at)
+        ? contractDocument
+        : latest,
+    undefined,
+  );
