@@ -128,7 +128,7 @@ Path-scoped rules live in `.agents/rules/`. Claude Code loads each one when you 
 - **Tests** — Vitest globals are enabled (never import `describe`/`it`/`expect`/`vi` from `vitest`), mock APIs with MSW (never `vi.mock('@/src/client')`), assert exact shapes in `toHaveBeenCalledWith`, and never add timeouts or fixed sleeps. Details in [.agents/rules/testing.md](.agents/rules/testing.md).
 - **`no-console: warn`** in oxlint — only `console.warn` / `console.error` permitted.
 - **No `any`** — `typescript/no-explicit-any: error`. Use the `$TSFixMe` type from `src/types/remoteFlows.ts` for genuine workarounds.
-- **Inline comments are opt-in, not default** — implementation, config, and test code should have none by default. Add one only for a genuinely non-obvious _why_ (a hidden constraint, a workaround for a specific bug), never to restate _what_ the code does; one short line max, never a reference to the current task/PR/fix. Full rule and examples in `.cursor/BUGBOT.md`.
+- **Inline comments are opt-in, not default** — implementation, config, and test code should have none by default. Add one only for a genuinely non-obvious _why_ (a hidden constraint, a workaround for a specific bug), never to restate _what_ the code does; one short line max, never a reference to the current task/PR/fix.
 - **A comment that does get written should read like plain English, not shorthand** — explain _why_ in ordinary words a newcomer could follow in one pass, not jargon-dense shorthand. When a human explicitly asks for a comment, the one-line cap above doesn't apply — take as many plain sentences as it needs to be clear. When you add one on your own initiative for the non-obvious-why case, keep it to that one line, and don't add one at all if the code is actually simple.
 - **JSDoc is for the caller who actually uses the symbol** — 1–3 lines by default: what it does and anything the caller has to do differently because of it. Leave out internal wiring (which hidden fields, hooks or context are involved) and edge cases that only the prebuilt components handle. A member partners never call directly (the prebuilt form calls it) gets one line. The public API being contract-bound calls for careful API design, not longer docs.
 - **Path alias `@/*` maps to repo root** (`tsconfig.json` paths); prefer `@/src/...` imports over deep relative ones.
@@ -147,4 +147,4 @@ Path-scoped rules live in `.agents/rules/`. Claude Code loads each one when you 
 
 - Rules live in `.agents/rules/` (linked from `.claude/rules`), skills in `.agents/skills/<name>/` (linked from `.claude/skills/<name>`), so Claude Code discovers both.
 - `CLAUDE.md` only imports this file. Keep shared guidance here and Claude-only guidance in `CLAUDE.md`.
-- `.cursor/BUGBOT.md` stays until Cursor Bugbot is switched off. The rollout is in `plans/agent-config-ssot.md`.
+- Cursor-specific configuration has been removed. The rollout history is in `plans/agent-config-ssot.md`.
