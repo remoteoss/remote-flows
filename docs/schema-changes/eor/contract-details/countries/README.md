@@ -55,10 +55,10 @@ Click a country name to open its migration guide. Countries without a link are o
 | [Cyprus](./CYP.md)                 | CYP  | v7  | v7              | Yes        | October 2026  |
 | [Czech Republic](./CZE.md)         | CZE  | v7  | v7              | Yes        | October 2026  |
 | [Denmark](./DNK.md)                | DNK  | v6  | v6              | Yes        | October 2026  |
-| [Dominican Republic](./DOM.md)     | DOM  | v7  | v7              | Yes        | November 2026 |
+| [Dominican Republic](./DOM.md)     | DOM  | v8  | v8              | Yes        | December 2026 |
 | [Ecuador](./ECU.md)                | ECU  | v7  | v7              | Yes        | November 2026 |
-| [Egypt](./EGY.md)                  | EGY  | v6  | v6              | Yes        | October 2026  |
-| [El Salvador](./SLV.md)            | SLV  | v5  | v5              | Yes        | November 2026 |
+| [Egypt](./EGY.md)                  | EGY  | v7  | v7              | Yes        | December 2026 |
+| [El Salvador](./SLV.md)            | SLV  | v6  | v6              | Yes        | December 2026 |
 | [Estonia](./EST.md)                | EST  | v5  | v5              | Yes        | October 2026  |
 | [Finland](./FIN.md)                | FIN  | v5  | v5              | Yes        | October 2026  |
 | France                             | FRA  | v1  | v1              | Yes        | -             |
@@ -115,7 +115,7 @@ Click a country name to open its migration guide. Countries without a link are o
 | [Sri Lanka](./LKA.md)              | LKA  | v8  | v8              | Yes        | November 2026 |
 | [Sweden](./SWE.md)                 | SWE  | v5  | v5              | Yes        | October 2026  |
 | [Switzerland](./CHE.md)            | CHE  | v8  | v9              | No         | November 2026 |
-| [Taiwan](./TWN.md)                 | TWN  | v5  | v5              | Yes        | November 2026 |
+| [Taiwan](./TWN.md)                 | TWN  | v6  | v6              | Yes        | December 2026 |
 | [Thailand](./THA.md)               | THA  | v5  | v5              | Yes        | October 2026  |
 | [Tunisia](./TUN.md)                | TUN  | v8  | v8              | Yes        | November 2026 |
 | [Turkey](./TUR.md)                 | TUR  | v7  | v7              | Yes        | October 2026  |
@@ -125,7 +125,7 @@ Click a country name to open its migration guide. Countries without a link are o
 | [United Kingdom](./GBR.md)         | GBR  | v7  | v7              | Yes        | October 2026  |
 | [United States](./USA.md)          | USA  | v9  | v9              | Yes        | October 2026  |
 | [Uruguay](./URY.md)                | URY  | v6  | v6              | Yes        | October 2026  |
-| [Vietnam](./VNM.md)                | VNM  | v7  | v7              | Yes        | October 2026  |
+| [Vietnam](./VNM.md)                | VNM  | v8  | v8              | Yes        | December 2026 |
 | [Zimbabwe](./ZWE.md)               | ZWE  | v6  | v6              | Yes        | November 2026 |
 
 ## How to Use
