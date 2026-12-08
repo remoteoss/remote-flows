@@ -41,7 +41,7 @@
   ],
   "ai_checks": [
     "The change adds no hard-coded secrets, API keys, tokens, passwords or credentials, including in example apps, fixtures and scripts.",
-    "The change does not remove, rename or alter the type of an export, prop, hook return value or flow bag member that partners can import from the package entry points, unless the change is clearly additive.",
+    "The change does not remove, rename or alter the type of an export, prop, hook return value or flow bag member that partners can import from the package entry points, unless the change is clearly additive. A name generated under packages/core/src/client/ is partner-visible when anything outside the client uses it, not only when it is re-exported under its own name: through an alias such as TimeOffRequest = Timeoff, as a nested property type, in public options, or in an inferred hook return.",
     "The change does not render HTML coming from an API response or a JSON schema without passing it through sanitizeHtml or DOMPurify.",
     "The change does not send authentication tokens, API keys or personal data (names, emails, addresses, bank details, tax IDs, salaries, dates of birth) to a new destination, log them, or add them to an error report.",
     "The change does not change how the API client is created or how authentication, proxy, environment or credentials options are read.",
@@ -61,7 +61,7 @@
       "paths": ["package.json", "pnpm-lock.yaml"]
     },
     {
-      "check": "The change only regenerates the API client: every changed file is under packages/core/src/client/ (index.ts, sdk.gen.ts, types.gen.ts or another *.gen.ts), the diff reads as generator output with no hand-written logic, and no type, enum member or SDK function that partners can reach through the package entry points is removed or renamed.",
+      "check": "The change only regenerates the API client: every changed file is under packages/core/src/client/ (index.ts, sdk.gen.ts, types.gen.ts or another *.gen.ts), the diff reads as generator output with no hand-written logic, and no generated name that is referenced outside packages/core/src/client/ (in src/, example/ or other packages, including through aliases, nested property types, options and inferred hook returns) is removed, renamed or changed in shape, such as a removed or retyped field or a removed enum member. Removing a whole endpoint is fine only when none of its names is referenced outside the client: its SDK function and its Data, Error, Errors, Response and Responses types disappear together. Adding names or optional fields is fine.",
       "paths": ["packages/core/src/client/**"]
     }
   ],
