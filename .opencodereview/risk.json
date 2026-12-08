@@ -28,6 +28,7 @@
     "src/auth/**",
     "src/environments.ts",
     "packages/core/**",
+    "!packages/core/src/client/**",
     "scripts/release*.ts",
     "openapi-ts.config*.ts",
     "MIGRATION.md",
@@ -58,6 +59,10 @@
     {
       "check": "The change is a patch or minor version bump of a single devDependency. In package.json only that devDependency's version string changes, with no change to scripts, overrides, pnpm settings, or any dependencies or peerDependencies entry, and no new or removed package. In pnpm-lock.yaml only the entries of that package change, with no new package and no changed resolution or registry URL for any other package.",
       "paths": ["package.json", "pnpm-lock.yaml"]
+    },
+    {
+      "check": "The change only regenerates the API client: every changed file is under packages/core/src/client/ (index.ts, sdk.gen.ts, types.gen.ts or another *.gen.ts), the diff reads as generator output with no hand-written logic, and no type, enum member or SDK function that partners can reach through the package entry points is removed or renamed.",
+      "paths": ["packages/core/src/client/**"]
     }
   ],
   "allowed_findings": [
