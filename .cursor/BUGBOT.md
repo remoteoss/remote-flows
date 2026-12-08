@@ -14,7 +14,7 @@ Review every change against the repo's shared guidance. It is the source of trut
 - [component-pattern](../.agents/rules/component-pattern.md): `src/components`
 - [component-documentation](../.agents/rules/component-documentation.md): `src/types/remoteFlows.ts`, `src/index.tsx`
 - [testing](../.agents/rules/testing.md): test files and `example/e2e`. Apply only its "Repo conventions" section, and ignore the parts addressed to whoever writes the tests, such as asking the user before adding another test.
-- [core-package](../.agents/rules/core-package.md): `packages/core`, `src/client`
+- [core-package](../.agents/rules/core-package.md): `packages/core`, `packages/angular`, `src/client`, `api.ts`, `src/common/api`, flow hooks, `src/lib/withClient.ts`
 - [theming](../.agents/rules/theming.md): styles, CSS and theme files
 - [package-exports](../.agents/rules/package-exports.md): `package.json`, build config, entry files
 
@@ -107,10 +107,11 @@ Forms follow the form rule. Also check:
 OpenAPI-driven development - never manually write client code:
 
 - **Regenerate after schema changes** - Run `pnpm run openapi-ts` after API updates
-- **Use generated types and SDK** - Import from `@/src/client/types.gen` and `@/src/client/sdk.gen` (they re-export the generated files in `packages/core/src/client/`)
+- **Use generated types** - Import them from `@/src/client/types.gen` (it re-exports the generated types in `packages/core/src/client/`)
+- **SDK functions are called from core** - A new API call gets a factory and a selector in `packages/core/src/api/`, not a direct SDK call from `src/` or `packages/angular` (see section 10)
 - **Environment config** - Use environment configs from `src/environments.ts`
 
-For wrapping the client in a query, follow the React Query rule: pick a `queryOptions` factory or a custom hook as it describes (see `src/common/api/countries.ts` and `src/common/api/identity.ts`).
+For wrapping a core factory in a query, follow the React Query rule: bind it with `withClient` and pick exported options or a custom hook as it describes (see `useContractorCurrenciesOptions` in `src/common/api/contractor-contract-details.ts` and `src/common/api/identity.ts`).
 
 ### 6. Theme and Styling
 
@@ -155,6 +156,9 @@ The flow layout is in [AGENTS.md](../AGENTS.md). Key principles to check:
 
 `packages/core` is private and framework-neutral. See [core-package](../.agents/rules/core-package.md). Flag:
 
+- A new call to the generated SDK (`@/src/client`, `@/src/client/sdk.gen`) from `src/` instead of a core factory and selector bound with `withClient` or `createClientMutation`
+- An import of SDK functions (`@remoteoss/remote-flows-core/client`, `@remoteoss/remote-flows-core/client/sdk.gen`) in `packages/angular` instead of a core factory and selector bound with `injectQuery` or `injectMutation`
+- A change to the signature, query key or behaviour of a core function React already uses, outside the merge request that migrates the React flow using it
 - New logic added to a re-export file (`src/client/*.ts`, `src/lib/utils.ts`, `src/common/headlessForm.ts`, `src/components/form/utils.ts`) instead of core
 - Plain logic or data types added to `src/` that need no React or DOM and belong in core, or React, DOM or `process` use added to core
 - A new core dependency that is not also in the root `package.json` `dependencies`
