@@ -29,7 +29,7 @@
   "rules": [
     {
       "path": "src/index.tsx",
-      "rule": "## Public API surface\nThis file is the contract with external partners. Review changed code only. Report any removed or renamed export, and any change to a prop, hook return value or flow bag type that is not purely additive, as a breaking change; it must be marked with `!` in the commit title. New exports need the matching docs in docs/COMPONENT_CUSTOMIZATION.md and src/types/remoteFlows.ts. Both surfaces of a flow, the prebuilt `<FlowNameFlow render>` component and the headless `useFlowName()` hook, must stay in sync."
+      "rule": "## Public API surface\nThis file is the contract with external partners. Review changed code only. Report any removed or renamed export, and any change to a prop, hook return value or flow bag type that is not purely additive, as a breaking change marked with `!` in the commit title. New exports need the matching docs in docs/COMPONENT_CUSTOMIZATION.md and src/types/remoteFlows.ts. The render-prop component and the headless hook of a flow must stay in sync."
     },
     {
       "path": "packages/core/**",
@@ -41,7 +41,19 @@
     },
     {
       "path": "src/flows/**",
-      "rule": "## Flows\nReview changed or added code only; mention pre-existing issues only when the diff worsens them. A flow must not import from a sibling flow. Every flow is exposed both as a render-prop component and as a headless hook; check that both stay in sync. Schema-backed forms are built with useHeadlessForm, never createHeadlessForm, with strategy buildOnce and saved initial values in API units. API data (options, defaults, disabled) goes into a memoized schema before the build, never onto form.fields afterwards. If form behaviour (visibility, defaults, a derived value) needs useEffect, watch or setValue in a form component, ask whether the JSON schema can express it first. All mutations go through mutationToPromise and mutateAsyncOrThrow, and a caught error is narrowed with isMutationError before reading normalizedErrors, fieldErrors, rawError or response, then re-thrown. Hooks must aggregate loading and submitting state from every query and mutation they use. Warnings driven by API data are partner UI: they belong on the flow bag and are rendered in example/src, never inside a *Form.tsx. Parse and validation functions on the flow bag are async. Treat type, prop and hook signature changes as breaking."
+      "rule": "## Flows\nReview changed or added code only; mention pre-existing issues only when the diff worsens them. A flow must not import from a sibling flow. Every flow is exposed both as a render-prop component and as a headless hook; check that both stay in sync. Treat type, prop and hook signature changes as breaking. Parse and validation functions on the flow bag are async."
+    },
+    {
+      "path": "src/flows/**",
+      "rule": "## Flow forms\nSchema-backed forms are built with useHeadlessForm, never createHeadlessForm, with strategy buildOnce and saved initial values in API units. API data (options, defaults, disabled) goes into a memoized schema before the build, never onto form.fields afterwards. If form behaviour (visibility, defaults, a derived value) needs useEffect, watch or setValue in a form component, ask whether the JSON schema can express it first."
+    },
+    {
+      "path": "src/flows/**",
+      "rule": "## Flow mutations and state\nAll mutations go through mutationToPromise and mutateAsyncOrThrow, and a caught error is narrowed with isMutationError before reading normalizedErrors, fieldErrors, rawError or response, then re-thrown. Hooks must aggregate loading and submitting state from every query and mutation they use. Warnings driven by API data are partner UI: they belong on the flow bag and are rendered in example/src, never inside a *Form.tsx."
+    },
+    {
+      "path": "src/flows/**",
+      "rule": "## Flow findings to report\nReport only bugs a user can hit through ordinary use. Skip failures that need two independent requests to fail, or an interaction inside a sub-second window, unless the result is data loss or a wrong submission. When several findings share one root cause, report them as one comment."
     },
     {
       "path": "src/common/**",
