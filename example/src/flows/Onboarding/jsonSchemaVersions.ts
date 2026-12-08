@@ -93,7 +93,7 @@ export const ONBOARDING_JSON_SCHEMA_VERSION_BY_COUNTRY = {
   },
   DOM: {
     // Dominican Republic
-    contract_details: 7,
+    contract_details: 8,
   },
   ECU: {
     // Ecuador
@@ -101,7 +101,7 @@ export const ONBOARDING_JSON_SCHEMA_VERSION_BY_COUNTRY = {
   },
   EGY: {
     // Egypt
-    contract_details: 6,
+    contract_details: 7,
   },
   ESP: {
     // Spain
@@ -305,7 +305,7 @@ export const ONBOARDING_JSON_SCHEMA_VERSION_BY_COUNTRY = {
   },
   SLV: {
     // El Salvador
-    contract_details: 5,
+    contract_details: 6,
   },
   SRB: {
     // Serbia
@@ -337,7 +337,7 @@ export const ONBOARDING_JSON_SCHEMA_VERSION_BY_COUNTRY = {
   },
   TWN: {
     // Taiwan
-    contract_details: 5,
+    contract_details: 6,
   },
   UGA: {
     // Uganda
@@ -357,7 +357,7 @@ export const ONBOARDING_JSON_SCHEMA_VERSION_BY_COUNTRY = {
   },
   VNM: {
     // Vietnam
-    contract_details: 7,
+    contract_details: 8,
   },
   XKX: {
     // Kosovo

@@ -4,11 +4,33 @@ Schema versions for employee onboarding in Egypt.
 
 ## Current Version
 
-**Contract Details:** v6
+**Contract Details:** v7
 
 ## Contract Details
 
-### v6 - Current
+### v7 - Current
+
+**Type of change:** product
+
+**What changed:**
+
+- Adds the required `part_time_salary_confirmation` checkbox for part-time contracts (`work_schedule` is `part_time`). Its only accepted value is `"acknowledged"`, which confirms that `annual_gross_salary` is for the employee's agreed part-time hours. Render it and send `"acknowledged"`. The field is rejected when `work_schedule` is `full_time`
+
+**Migration:**
+
+```tsx
+<OnboardingFlow
+  options={{
+    jsonSchemaVersionByCountry: {
+      EGY: { contract_details: 7 },
+    },
+  }}
+/>
+```
+
+---
+
+### v6
 
 **What changed:**
 

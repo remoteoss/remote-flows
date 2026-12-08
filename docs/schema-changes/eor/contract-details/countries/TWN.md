@@ -4,11 +4,33 @@ Schema versions for employee onboarding in Taiwan.
 
 ## Current Version
 
-**Contract Details:** v5
+**Contract Details:** v6
 
 ## Contract Details
 
-### v5 - Current
+### v6 - Current
+
+**Type of change:** product
+
+**What changed:**
+
+- Adds the required `part_time_salary_confirmation` checkbox for part-time contracts (`work_schedule` is `part_time`). Its only accepted value is `"acknowledged"`, which confirms that `hourly_gross_salary` is the employee's agreed gross pay per hour. Render it and send `"acknowledged"`. The field is rejected when `work_schedule` is `full_time`
+
+**Migration:**
+
+```tsx
+<OnboardingFlow
+  options={{
+    jsonSchemaVersionByCountry: {
+      TWN: { contract_details: 6 },
+    },
+  }}
+/>
+```
+
+---
+
+### v5
 
 **Type of change:** compliance
 
