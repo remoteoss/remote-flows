@@ -4,13 +4,15 @@ import { AbstractControl } from '@angular/forms';
 import { map, of, startWith, switchMap } from 'rxjs';
 
 export const ENGINE_ERROR = 'engine';
+export const SERVER_ERROR = 'server';
 
 export type ControlState = { error: string | null; touched: boolean };
 
 const idle: ControlState = { error: null, touched: false };
 
 function snapshot(control: AbstractControl): ControlState {
-  const error = control.errors?.[ENGINE_ERROR];
+  const error =
+    control.errors?.[SERVER_ERROR] ?? control.errors?.[ENGINE_ERROR];
   return {
     error: typeof error === 'string' ? error : null,
     touched: control.touched,

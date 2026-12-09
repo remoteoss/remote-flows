@@ -1,0 +1,207 @@
+export type FieldError = { field: string; messages: string[] };
+
+export type NormalizedFieldError = FieldError & { userFriendlyLabel: string };
+
+/** A readable form-level message and the field errors returned by the API. */
+export type SubmitError = {
+  message: string;
+  fieldErrors: NormalizedFieldError[];
+};
+
+type ErrorRecord = Record<string, unknown>;
+
+const GENERIC_MESSAGE = 'Something went wrong. Please try again.';
+const FIELDS_NEED_CORRECTION = 'Some fields need a correction.';
+const DESCRIPTOR_KEYS = [
+  'code',
+  'details',
+  'error',
+  'message',
+  'skippable',
+  'source',
+];
+
+function asRecord(value: unknown): ErrorRecord | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as ErrorRecord)
+    : undefined;
+}
+
+function isJson(text: string) {
+  if (!text.startsWith('{') && !text.startsWith('[')) {
+    return false;
+  }
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readable(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const text = value.trim();
+  return text && !text.includes('[object Object]') && !isJson(text)
+    ? text
+    : undefined;
+}
+
+function keyedErrors(value: unknown): ErrorRecord {
+  const record = asRecord(value);
+  return (
+    asRecord(record?.errors) ?? asRecord(asRecord(record?.error)?.errors) ?? {}
+  );
+}
+
+function isGenericError(errors: ErrorRecord) {
+  return (
+    typeof errors.message === 'string' &&
+    Object.keys(errors).every((key) => key === 'code' || key === 'message')
+  );
+}
+
+function apiMessage(body: unknown): string | undefined {
+  const record = asRecord(body);
+  if (!record) {
+    return undefined;
+  }
+  const errors = keyedErrors(record);
+  return (
+    readable(record.message) ??
+    (isGenericError(errors) ? readable(errors.message) : undefined) ??
+    readable(record.error) ??
+    apiMessage(record.error)
+  );
+}
+
+export class RequestError extends Error {
+  readonly errors: ErrorRecord;
+
+  constructor(
+    readonly status: number | undefined,
+    readonly body: unknown,
+  ) {
+    super(
+      apiMessage(body) ?? `Request failed with status ${status ?? 'unknown'}`,
+    );
+    this.name = 'RequestError';
+    this.errors = keyedErrors(body);
+  }
+}
+
+export async function unwrapOrThrow<
+  T extends { error?: unknown; response?: { status: number } },
+>(request: Promise<T>): Promise<T> {
+  const result = await request;
+  if (result.error) {
+    throw new RequestError(result.response?.status, result.error);
+  }
+  return result;
+}
+
+export function readableErrorMessage(error: unknown): string | undefined {
+  if (error instanceof RequestError) {
+    return apiMessage(error.body);
+  }
+  return error instanceof Error ? readable(error.message) : apiMessage(error);
+}
+
+export function toFieldPath(field: string): string {
+  return field
+    .replace(/\[(["']?)([^\]"']+)\1\]/g, '.$2')
+    .replace(/\//g, '.')
+    .split('.')
+    .filter(Boolean)
+    .join('.');
+}
+
+// Unlike React's src/lib/mutations.ts, which flattens nested keys, core keeps full nested paths.
+// React's nested field names will change when it adopts this.
+export function extractFieldErrors(error: unknown): FieldError[] {
+  const errors = keyedErrors(error);
+  if (isGenericError(errors)) {
+    return [];
+  }
+  const fields = new Map<string, string[]>();
+
+  function add(path: string, messages: string[]) {
+    if (messages.length) {
+      fields.set(path, [...(fields.get(path) ?? []), ...messages]);
+    }
+  }
+
+  function visit(value: unknown, path: string) {
+    if (Array.isArray(value)) {
+      add(
+        path,
+        value.map(readable).filter((message) => message !== undefined),
+      );
+      value.forEach((entry, index) => {
+        if (entry !== null && typeof entry === 'object') {
+          visit(entry, `${path}.${index}`);
+        }
+      });
+      return;
+    }
+    const record = asRecord(value);
+    if (!record) {
+      const message = readable(value);
+      add(path, message ? [message] : []);
+    } else if (
+      !Object.keys(record).every((key) => DESCRIPTOR_KEYS.includes(key))
+    ) {
+      Object.entries(record).forEach(([key, nested]) =>
+        visit(nested, toFieldPath(`${path}.${key}`)),
+      );
+    }
+  }
+
+  Object.entries(errors).forEach(([key, value]) =>
+    visit(value, toFieldPath(key)),
+  );
+  return Array.from(fields, ([field, messages]) => ({ field, messages }));
+}
+
+export function normalizeFieldErrors(
+  fieldErrors: readonly FieldError[],
+): NormalizedFieldError[] {
+  return fieldErrors.map(({ field, messages }) => {
+    const path = toFieldPath(field);
+    return { field: path, messages, userFriendlyLabel: path };
+  });
+}
+
+export function formatSubmitErrorMessage(
+  message: string | undefined,
+  fieldErrors: readonly NormalizedFieldError[],
+  isShownOnField: (fieldError: NormalizedFieldError) => boolean = () => false,
+  fallback = GENERIC_MESSAGE,
+): string {
+  const entries = fieldErrors
+    .filter((fieldError) => !isShownOnField(fieldError))
+    .map(
+      ({ userFriendlyLabel, messages }) =>
+        `${userFriendlyLabel}: ${messages.join(', ')}`,
+    );
+  const text = [message, ...entries].filter(Boolean).join('; ');
+  if (text) {
+    return text;
+  }
+  return fieldErrors.length ? FIELDS_NEED_CORRECTION : fallback;
+}
+
+export function toSubmitError(error: unknown, fallback?: string): SubmitError {
+  const fieldErrors = normalizeFieldErrors(extractFieldErrors(error));
+  return {
+    message: formatSubmitErrorMessage(
+      readableErrorMessage(error),
+      fieldErrors,
+      undefined,
+      fallback,
+    ),
+    fieldErrors,
+  };
+}

@@ -65,6 +65,19 @@ The `flow.bag` is the Angular counterpart of the render prop in React. It expose
 
 Each field component receives a real Angular `FormControl` (a `FormGroup` for a fieldset, a `FormArray` for a list of items) plus the field's metadata. Validation errors come back from the flow and show through your usual form error UI.
 
+### Submission errors
+
+When the API rejects a submission, `flow.bag.submitError()` returns a `SubmitError` (exported by the package): a readable `message` and the API's `fieldErrors`, each `{ field, messages, userFriendlyLabel }`. Render `error.message`.
+
+In Global Payroll admin onboarding, an error that matches a field shows under that field, through your field component's usual error display, until the user edits that field. The message lists the API's own text and the errors that match no field, for example `provisional_start_date: must be in the future`. When every error shows under its field, the message is `Some fields need a correction.` An error on a locked (disabled) field goes in the message instead, because the user can't edit that field and many form UIs hide errors on disabled controls.
+
+In create invoice schedule, `fieldErrors` is always empty for now.
+
+**Breaking changes during the alpha:**
+
+- Global Payroll admin onboarding: `submitError()` was `string | null`. Replace `{{ error }}` with `{{ error.message }}`.
+- Create invoice schedule: `submitError()` was `Error | null`. `.message` still works, but it is no longer an `Error`, so `instanceof Error` and `.stack` don't.
+
 ### Writing a field component
 
 Extend `FieldComponent` and render the field with your own markup. It gives you:

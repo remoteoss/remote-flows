@@ -7,6 +7,15 @@ import {
   putV2EmploymentsEmploymentIdContractDetails,
 } from '../client/sdk.gen';
 import type { Client } from '../client/client';
+import {
+  extractFieldErrors,
+  formatSubmitErrorMessage,
+  type NormalizedFieldError,
+  normalizeFieldErrors,
+  readableErrorMessage,
+  type SubmitError,
+  unwrapOrThrow,
+} from '../errors';
 
 export type GPAdminForm =
   | 'global_payroll_basic_information'
@@ -15,44 +24,54 @@ export type GPAdminForm =
 
 type Values = Record<string, unknown>;
 
-class GPRequestError extends Error {
-  constructor(
-    readonly status: number | undefined,
-    readonly body: unknown,
-  ) {
-    super(describeError(status, body));
-  }
-}
+const REQUEST_KEY_BY_FORM: Record<GPAdminForm, string> = {
+  global_payroll_basic_information: 'basic_information',
+  global_payroll_contract_details: 'contract_details',
+  global_payroll_administrative_details: 'administrative_details',
+};
 
-function describeError(status: number | undefined, body: unknown) {
-  const message =
-    body && typeof body === 'object' && 'message' in body
-      ? String((body as { message: unknown }).message)
-      : null;
-  const errors =
-    body && typeof body === 'object' && 'errors' in body
-      ? JSON.stringify((body as { errors: unknown }).errors)
-      : null;
-  return [`Request failed with status ${status ?? 'unknown'}`, message, errors]
-    .filter(Boolean)
-    .join(': ');
-}
+const withoutRequestKeys = (text: string) =>
+  text.replace(
+    /\b(?:basic_information|contract_details|administrative_details)\.(?=\w)/g,
+    '',
+  );
 
-async function orThrow<T extends { error?: unknown; response?: Response }>(
-  request: Promise<T>,
-) {
-  const result = await request;
-  if (result.error) {
-    throw new GPRequestError(result.response?.status, result.error);
-  }
-  return result;
+export function toGPSubmitError(
+  error: unknown,
+  submittedForm?: GPAdminForm,
+  isShownOnField?: (fieldError: NormalizedFieldError) => boolean,
+): SubmitError {
+  const prefix = submittedForm ? `${REQUEST_KEY_BY_FORM[submittedForm]}.` : '';
+  const fieldErrors = normalizeFieldErrors(extractFieldErrors(error)).map(
+    (fieldError) => {
+      const field =
+        prefix && fieldError.field.startsWith(prefix)
+          ? fieldError.field.slice(prefix.length)
+          : fieldError.field;
+      return {
+        ...fieldError,
+        field,
+        userFriendlyLabel: withoutRequestKeys(field),
+      };
+    },
+  );
+  return {
+    message: withoutRequestKeys(
+      formatSubmitErrorMessage(
+        readableErrorMessage(error),
+        fieldErrors,
+        isShownOnField,
+      ),
+    ),
+    fieldErrors,
+  };
 }
 
 export const gpLegalEntitiesOptions = (client: Client, companyId: string) => ({
   queryKey: ['gp-legal-entities', companyId] as const,
   retry: false as const,
   queryFn: () =>
-    orThrow(
+    unwrapOrThrow(
       getV1CompaniesCompanyIdLegalEntities({
         client,
         headers: { Authorization: `` },
@@ -79,7 +98,7 @@ export const gpFormSchemaOptions = (
   queryKey: ['gp-form-schema', countryCode, form, employmentId] as const,
   retry: false as const,
   queryFn: () =>
-    orThrow(
+    unwrapOrThrow(
       getV1CountriesCountryCodeForm({
         client,
         headers: { Authorization: `` },
@@ -107,7 +126,7 @@ export const createGPEmploymentMutation = (client: Client) => ({
     legalEntityId: string;
     basicInformation: Values;
   }) => {
-    const response = await orThrow(
+    const response = await unwrapOrThrow(
       postV1Employments({
         client,
         headers: { Authorization: `` },
@@ -138,7 +157,7 @@ export const updateGPContractDetailsMutation = (client: Client) => ({
     employmentId: string;
     contractDetails: Values;
   }) =>
-    orThrow(
+    unwrapOrThrow(
       putV2EmploymentsEmploymentIdContractDetails({
         client,
         headers: { Authorization: `` },
@@ -156,7 +175,7 @@ export const updateGPAdministrativeDetailsMutation = (client: Client) => ({
     employmentId: string;
     administrativeDetails: Values;
   }) =>
-    orThrow(
+    unwrapOrThrow(
       putV2EmploymentsEmploymentIdAdministrativeDetails({
         client,
         headers: { Authorization: `` },
@@ -168,7 +187,7 @@ export const updateGPAdministrativeDetailsMutation = (client: Client) => ({
 
 export const inviteGPEmployeeMutation = (client: Client) => ({
   mutationFn: ({ employmentId }: { employmentId: string }) =>
-    orThrow(
+    unwrapOrThrow(
       postV1EmploymentsEmploymentIdInvite({
         client,
         headers: { Authorization: `` },

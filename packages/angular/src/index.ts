@@ -1,4 +1,8 @@
 export { provideRemoteFlows } from './provide-remote-flows';
+export type {
+  NormalizedFieldError,
+  SubmitError,
+} from '@remoteoss/remote-flows-core';
 export { FieldComponent } from './forms/field-contract';
 export type { FieldComponents } from './forms/field-contract';
 export { FieldOutlet } from './forms/field-outlet';

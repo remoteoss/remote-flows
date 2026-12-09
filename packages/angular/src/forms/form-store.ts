@@ -5,9 +5,13 @@ import {
   FormControl,
   FormGroup,
 } from '@angular/forms';
-import type { HeadlessFormOptions } from '@remoteoss/remote-flows-core';
+import type {
+  HeadlessFormOptions,
+  NormalizedFieldError,
+} from '@remoteoss/remote-flows-core';
 import { ENGINE_ERROR } from './control-state';
 import { ArrayView, FieldView } from './field-contract';
+import { createServerErrors, setControlError } from './server-errors';
 import { FieldNode } from '../core/field-tree';
 import { createFormEngine } from '../core/form-engine';
 import { getIn, Path } from '../core/path';
@@ -52,6 +56,20 @@ function buildGroup(nodes: FieldNode[], values: Values): FormGroup {
   return new FormGroup(controls);
 }
 
+function fieldControls(
+  views: FieldView[],
+  controls = new Set<AbstractControl>(),
+) {
+  for (const view of views) {
+    if (view.control && !(view.control instanceof FormGroup)) {
+      controls.add(view.control);
+    }
+    fieldControls(view.children, controls);
+    view.array?.rows.forEach((row) => fieldControls(row.fields, controls));
+  }
+  return controls;
+}
+
 function pathOf(control: AbstractControl): Path {
   const path: (string | number)[] = [];
   let current: AbstractControl = control;
@@ -70,23 +88,34 @@ function pathOf(control: AbstractControl): Path {
   return path;
 }
 
-function syncLocked(nodes: FieldNode[], group: FormGroup, values: Values) {
+function syncLocked(
+  nodes: FieldNode[],
+  group: FormGroup,
+  values: Values,
+  clearServerError: (control: AbstractControl) => void,
+) {
   for (const node of nodes) {
     const control = group.controls[node.name];
     if (!control) {
       continue;
     }
     if (node.kind === 'fieldset' && control instanceof FormGroup) {
-      syncLocked(node.children, control, values);
+      syncLocked(node.children, control, values, clearServerError);
     } else if (node.kind === 'array' && node.array) {
       const { itemFields } = node.array;
       (control as FormArray).controls.forEach((row) =>
-        syncLocked(itemFields, row as FormGroup, values),
+        syncLocked(itemFields, row as FormGroup, values, clearServerError),
       );
     } else if (node.kind === 'control') {
       const locked = node.meta().disabled;
       const lockedDefault = node.lockedDefault(values);
-      if (lockedDefault !== undefined && control.value !== lockedDefault) {
+      const forcesValue =
+        lockedDefault !== undefined && control.value !== lockedDefault;
+      const togglesLock = locked === control.enabled;
+      if (forcesValue || togglesLock) {
+        clearServerError(control);
+      }
+      if (forcesValue) {
         control.setValue(lockedDefault, { emitEvent: false });
       }
       if (locked && control.enabled) {
@@ -101,13 +130,11 @@ function syncLocked(nodes: FieldNode[], group: FormGroup, values: Values) {
 function applyErrors(control: AbstractControl, errors: Values) {
   const message = getIn(errors, pathOf(control));
   if (control.parent) {
-    if (typeof message === 'string') {
-      if (control.errors?.[ENGINE_ERROR] !== message) {
-        control.setErrors({ [ENGINE_ERROR]: message });
-      }
-    } else if (control.errors?.[ENGINE_ERROR]) {
-      control.setErrors(null);
-    }
+    setControlError(
+      control,
+      ENGINE_ERROR,
+      typeof message === 'string' ? message : null,
+    );
   }
   if (control instanceof FormGroup) {
     Object.values(control.controls).forEach((child) =>
@@ -143,7 +170,11 @@ export function createFormStore({
         ...defaultValues,
       }),
     );
-    return { nodes: synced.nodes, group };
+    return {
+      nodes: synced.nodes,
+      group,
+      serverErrors: createServerErrors(group, () => fieldControls(fields())),
+    };
   });
 
   function toViews(
@@ -200,7 +231,7 @@ export function createFormStore({
     });
   }
 
-  const fields = computed<FieldView[]>(() => {
+  const fields: Signal<FieldView[]> = computed(() => {
     revision();
     const current = form();
     return current ? toViews(current.nodes, current.group, '') : [];
@@ -213,8 +244,13 @@ export function createFormStore({
     }
     const rawValues = current.group.getRawValue();
     const errors = await engine.validate(rawValues);
-    if (errors) {
-      syncLocked(current.nodes, current.group, rawValues);
+    if (errors && current === form()) {
+      syncLocked(
+        current.nodes,
+        current.group,
+        rawValues,
+        current.serverErrors.clearControl,
+      );
       applyErrors(current.group, errors);
       revision.update((count) => count + 1);
     }
@@ -229,7 +265,10 @@ export function createFormStore({
     const subscription = current.group.valueChanges.subscribe(() => {
       void validate();
     });
-    onCleanup(() => subscription.unsubscribe());
+    onCleanup(() => {
+      subscription.unsubscribe();
+      current.serverErrors.clear();
+    });
     untracked(() => void validate());
   });
 
@@ -247,5 +286,25 @@ export function createFormStore({
     return current ? engine.parse(current.group.getRawValue()) : {};
   }
 
-  return { fields, validate, submit, parse };
+  function isShownOnField(fieldError: NormalizedFieldError) {
+    return form()?.serverErrors.isShownOnField(fieldError) ?? false;
+  }
+
+  function showServerErrors(fieldErrors: readonly NormalizedFieldError[]) {
+    form()?.serverErrors.apply(fieldErrors);
+  }
+
+  function clearServerErrors() {
+    form()?.serverErrors.clear();
+  }
+
+  return {
+    fields,
+    validate,
+    submit,
+    parse,
+    isShownOnField,
+    showServerErrors,
+    clearServerErrors,
+  };
 }

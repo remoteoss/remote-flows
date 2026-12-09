@@ -1,4 +1,11 @@
-import { computed, inject, signal, Signal } from '@angular/core';
+import {
+  computed,
+  effect,
+  inject,
+  signal,
+  Signal,
+  untracked,
+} from '@angular/core';
 import {
   injectMutation,
   injectQuery,
@@ -11,6 +18,8 @@ import {
   inviteGPEmployeeMutation,
   selectGPFormSchema,
   selectGPLegalEntities,
+  type SubmitError,
+  toGPSubmitError,
   updateGPAdministrativeDetailsMutation,
   updateGPContractDetailsMutation,
 } from '@remoteoss/remote-flows-core';
@@ -53,7 +62,7 @@ export function injectPayrollAdminOnboarding({
 
   const step = signal<PayrollAdminStep>('basic_information');
   const employmentId = signal<string | null>(null);
-  const submitError = signal<string | null>(null);
+  const failure = signal<{ error: unknown; form?: GPAdminForm } | null>(null);
   const isValidating = signal(false);
 
   const legalEntities = injectQuery(() => ({
@@ -91,6 +100,31 @@ export function injectPayrollAdminOnboarding({
   );
 
   const store = createFormStore({ schema });
+
+  const submitError = computed<SubmitError | null>(() => {
+    const current = failure();
+    return current
+      ? toGPSubmitError(current.error, current.form, store.isShownOnField)
+      : null;
+  });
+
+  const context = computed(() => [
+    step(),
+    schema(),
+    companyId(),
+    countryCode(),
+    resolvedLegalEntityId(),
+  ]);
+
+  function clearSubmitError() {
+    failure.set(null);
+    store.clearServerErrors();
+  }
+
+  effect(() => {
+    context();
+    untracked(clearSubmitError);
+  });
 
   const createEmployment = injectMutation(() =>
     createGPEmploymentMutation(client),
@@ -167,7 +201,9 @@ export function injectPayrollAdminOnboarding({
     if (!schema() || isSubmitting()) {
       return;
     }
-    submitError.set(null);
+    const submittedContext = context();
+    const submittedForm = currentForm();
+    clearSubmitError();
     isValidating.set(true);
     try {
       const { hasErrors } = await store.submit();
@@ -177,7 +213,12 @@ export function injectPayrollAdminOnboarding({
       await saveStep(await store.parse());
       step.update((current) => NEXT_STEP[current]);
     } catch (error) {
-      submitError.set(error instanceof Error ? error.message : String(error));
+      if (submittedContext === context()) {
+        failure.set({ error, form: submittedForm });
+        store.showServerErrors(
+          toGPSubmitError(error, submittedForm).fieldErrors,
+        );
+      }
     } finally {
       isValidating.set(false);
     }
@@ -188,12 +229,12 @@ export function injectPayrollAdminOnboarding({
     if (!id || isSubmitting()) {
       return;
     }
-    submitError.set(null);
+    failure.set(null);
     try {
       await invite.mutateAsync({ employmentId: id });
       step.set('done');
     } catch (error) {
-      submitError.set(error instanceof Error ? error.message : String(error));
+      failure.set({ error });
     }
   }
 
@@ -210,7 +251,7 @@ export function injectPayrollAdminOnboarding({
     fields: store.fields,
     isLoading,
     loadError,
-    submitError: submitError.asReadonly(),
+    submitError,
     isSubmitting,
     onSubmit,
     sendInvite,
