@@ -349,7 +349,7 @@ export const ONBOARDING_JSON_SCHEMA_VERSION_BY_COUNTRY = {
   },
   URY: {
     // Uruguay
-    contract_details: 6,
+    contract_details: 7,
   },
   USA: {
     // United States

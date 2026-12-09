@@ -124,7 +124,7 @@ Click a country name to open its migration guide. Countries without a link are o
 | [United Arab Emirates](./ARE.md)   | ARE  | v6  | v7              | No         | October 2026  |
 | [United Kingdom](./GBR.md)         | GBR  | v7  | v7              | Yes        | October 2026  |
 | [United States](./USA.md)          | USA  | v9  | v9              | Yes        | October 2026  |
-| [Uruguay](./URY.md)                | URY  | v6  | v6              | Yes        | October 2026  |
+| [Uruguay](./URY.md)                | URY  | v7  | v7              | Yes        | December 2026 |
 | [Vietnam](./VNM.md)                | VNM  | v8  | v8              | Yes        | December 2026 |
 | [Zimbabwe](./ZWE.md)               | ZWE  | v6  | v6              | Yes        | November 2026 |
 
