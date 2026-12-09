@@ -4,11 +4,35 @@ Schema versions for employee onboarding in Uruguay.
 
 ## Current Version
 
-**Contract Details:** v6
+**Contract Details:** v7
 
 ## Contract Details
 
-### v6 - Current
+### v7 - Current
+
+**Type of change:** compliance
+
+**What changed:**
+
+- Adds a minimum `annual_gross_salary` for part-time contracts (`work_schedule: "part_time"`) paid in UYU or USD, from 2026-07-01. The minimum is UYU 126.92 x `work_hours_per_week` x 52. For USD, the UYU 126.92 is converted at the latest UYU to USD close and rounded to the cent before multiplying. The minimum is computed in the schema, so a form built from it shows it and blocks lower salaries. Full-time contracts are unchanged
+- Partners with a custom UI must send a part-time `annual_gross_salary` at or above the minimum for its `work_hours_per_week` and `compensation_currency_code`, including on updates to existing part-time employments
+- The `annual_gross_salary` money presentation currency changes from `USD` to `UYU`. No fields are added or removed
+
+**Migration:**
+
+```tsx
+<OnboardingFlow
+  options={{
+    jsonSchemaVersionByCountry: {
+      URY: { contract_details: 7 },
+    },
+  }}
+/>
+```
+
+---
+
+### v6
 
 **Type of change:** compliance
 
