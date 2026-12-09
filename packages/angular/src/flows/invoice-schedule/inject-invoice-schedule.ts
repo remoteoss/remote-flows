@@ -16,6 +16,8 @@ import {
   selectContractorInvoicePreview,
   selectCreatedInvoiceSchedule,
   selectEmployment,
+  type SubmitError,
+  toSubmitError as createSubmitError,
 } from '@remoteoss/remote-flows-core';
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
 import { createFormStore } from '../../forms/form-store';
@@ -140,9 +142,11 @@ export function injectInvoiceSchedule({
       : null;
   });
 
-  const submitError = computed(() => {
+  const submitError = computed<SubmitError | null>(() => {
     const current = result();
-    return current?.status === 'failed' ? current.error : null;
+    return current?.status === 'failed'
+      ? createSubmitError(current.error, CREATE_FAILED_MESSAGE)
+      : null;
   });
 
   const preview = computed(() => {

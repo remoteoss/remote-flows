@@ -74,7 +74,7 @@ const STEP_TITLES: Record<string, string> = {
           }
           @if (flow.bag.submitError(); as error) {
             <app-alert severity="error">
-              {{ error }}
+              {{ error.message }}
             </app-alert>
           }
         }

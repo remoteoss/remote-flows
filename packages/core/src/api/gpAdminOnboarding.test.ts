@@ -1,9 +1,11 @@
 import { createClient } from '../client/client';
+import { RequestError } from '../errors';
 import {
   createGPEmploymentMutation,
   gpFormSchemaOptions,
   selectGPFormSchema,
   selectGPLegalEntities,
+  toGPSubmitError,
 } from './gpAdminOnboarding';
 
 type Recorded = { url: URL; method: string; body: unknown };
@@ -113,16 +115,164 @@ describe('createGPEmploymentMutation', () => {
     });
   });
 
-  it('rejects with the status and the API message when the API refuses it', async () => {
-    const { client } = fakeClient(422, {
+  it('rejects with a RequestError that keeps the status, the API message and the field errors', async () => {
+    const body = {
       message: 'Unprocessable Entity',
-      errors: { personal_email: ['is invalid'] },
-    });
+      errors: { basic_information: { personal_email: ['is invalid'] } },
+    };
+    const { client } = fakeClient(422, body);
 
-    await expect(
-      createGPEmploymentMutation(client).mutationFn(args),
-    ).rejects.toThrow(
-      'Request failed with status 422: Unprocessable Entity: {"personal_email":["is invalid"]}',
+    const error = await createGPEmploymentMutation(client)
+      .mutationFn(args)
+      .catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(RequestError);
+    expect(error).toMatchObject({
+      status: 422,
+      message: 'Unprocessable Entity',
+      body,
+      errors: body.errors,
+    });
+  });
+});
+
+describe('a response that is not JSON', () => {
+  function textClient(status: number, text: string, contentType: string) {
+    return createClient({
+      baseUrl: 'https://gateway.test',
+      fetch: async () =>
+        new Response(text, {
+          status,
+          headers: { 'Content-Type': contentType },
+        }),
+    });
+  }
+
+  it.each([
+    [502, '<html><body><h1>502 Bad Gateway</h1></body></html>', 'text/html'],
+    [503, 'Service Unavailable', 'text/plain'],
+  ])(
+    'gives a status message and a generic form message for a %i',
+    async (status, text, contentType) => {
+      const error = await createGPEmploymentMutation(
+        textClient(status, text, contentType),
+      )
+        .mutationFn({
+          countryCode: 'PRI',
+          legalEntityId: 'pri',
+          basicInformation: { name: 'Ana' },
+        })
+        .catch((thrown: unknown) => thrown);
+
+      expect(error).toBeInstanceOf(RequestError);
+      expect((error as RequestError).message).toBe(
+        `Request failed with status ${status}`,
+      );
+      expect(
+        toGPSubmitError(error, 'global_payroll_basic_information'),
+      ).toEqual({
+        message: 'Something went wrong. Please try again.',
+        fieldErrors: [],
+      });
+    },
+  );
+});
+
+describe('toGPSubmitError', () => {
+  const error = new RequestError(422, {
+    errors: {
+      basic_information: {
+        name: ['is required'],
+        address: { city: ['is too long', 'has invalid characters'] },
+      },
+      contract_details: { job_title: ['is invalid'] },
+      provisional_start_date: ['must be in the future'],
+    },
+  });
+  const shownOnField = ({ field }: { field: string }) =>
+    field === 'name' || field === 'address.city';
+
+  it('removes the submitted request key from the field paths', () => {
+    expect(
+      toGPSubmitError(error, 'global_payroll_basic_information').fieldErrors,
+    ).toEqual([
+      { field: 'name', messages: ['is required'], userFriendlyLabel: 'name' },
+      {
+        field: 'address.city',
+        messages: ['is too long', 'has invalid characters'],
+        userFriendlyLabel: 'address.city',
+      },
+      {
+        field: 'contract_details.job_title',
+        messages: ['is invalid'],
+        userFriendlyLabel: 'job_title',
+      },
+      {
+        field: 'provisional_start_date',
+        messages: ['must be in the future'],
+        userFriendlyLabel: 'provisional_start_date',
+      },
+    ]);
+  });
+
+  it('lists only the field errors that are not shown under a field', () => {
+    expect(
+      toGPSubmitError(error, 'global_payroll_basic_information', shownOnField)
+        .message,
+    ).toBe(
+      'job_title: is invalid; provisional_start_date: must be in the future',
     );
+  });
+
+  it('lists every field error when no form shows them', () => {
+    expect(toGPSubmitError(error).message).toBe(
+      'name: is required; address.city: is too long, has invalid characters; job_title: is invalid; provisional_start_date: must be in the future',
+    );
+  });
+
+  it('puts the API message first, without request keys', () => {
+    expect(
+      toGPSubmitError(
+        new RequestError(422, {
+          message: 'Check basic_information.name',
+          errors: {
+            basic_information: { name: ['is required'] },
+            unknown: ['needs a correction'],
+          },
+        }),
+        'global_payroll_basic_information',
+        shownOnField,
+      ).message,
+    ).toBe('Check name; unknown: needs a correction');
+  });
+
+  it('keeps a request key that ends a sentence of the API message', () => {
+    expect(
+      toGPSubmitError(
+        new RequestError(422, { message: 'Please complete contract_details.' }),
+        'global_payroll_basic_information',
+      ).message,
+    ).toBe('Please complete contract_details.');
+  });
+
+  it('asks for a correction when every field error is shown under its field', () => {
+    expect(
+      toGPSubmitError(
+        new RequestError(422, {
+          errors: { basic_information: { name: ['is required'] } },
+        }),
+        'global_payroll_basic_information',
+        shownOnField,
+      ).message,
+    ).toBe('Some fields need a correction.');
+  });
+
+  it('uses a generic sentence when the API gives nothing readable', () => {
+    expect(
+      toGPSubmitError(
+        new RequestError(500, { errors: { name: [{ nested: {} }] } }),
+        'global_payroll_basic_information',
+      ).message,
+    ).toBe('Something went wrong. Please try again.');
   });
 });

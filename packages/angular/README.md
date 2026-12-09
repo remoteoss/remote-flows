@@ -6,7 +6,16 @@ Alpha. Angular components for Remote's embeddable flows. The API will change; in
 npm install @remoteoss/remote-flows-angular@alpha
 ```
 
-Only the create invoice schedule flow is covered today. See `apps/angular` for a working example.
+Create invoice schedule and Global Payroll admin onboarding are covered today. See `apps/angular` for a working example.
+
+## Submission errors
+
+`submitError()` on both flow bags is a `SubmitError | null`: a readable `message` and the API's `fieldErrors`. In Global Payroll admin onboarding, errors that match a field also show under that field. In create invoice schedule, `fieldErrors` is always empty for now. See the [Angular preview guide](../../docs/ANGULAR_PREVIEW.md#submission-errors).
+
+Breaking changes during the alpha:
+
+- Global Payroll admin onboarding: `submitError()` was `string | null`. Use `error.message`.
+- Create invoice schedule: `submitError()` was `Error | null`. `.message` still works; `instanceof Error` and `.stack` don't.
 
 ## TanStack Query
 

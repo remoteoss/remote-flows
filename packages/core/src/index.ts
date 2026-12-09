@@ -1,4 +1,6 @@
 export { convertFromCents, convertToCents, round } from './money';
+export { toSubmitError } from './errors';
+export type { FieldError, NormalizedFieldError, SubmitError } from './errors';
 export {
   checkFieldHasForcedValue,
   fieldsetHasVisibleContent,
@@ -76,6 +78,7 @@ export {
   inviteGPEmployeeMutation,
   selectGPFormSchema,
   selectGPLegalEntities,
+  toGPSubmitError,
   updateGPAdministrativeDetailsMutation,
   updateGPContractDetailsMutation,
 } from './api/gpAdminOnboarding';
