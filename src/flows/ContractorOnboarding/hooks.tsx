@@ -85,7 +85,7 @@ import {
 } from '@/src/flows/Onboarding/api';
 import { FlowOptions, JSFModify, JSONSchemaFormType } from '@/src/flows/types';
 import { useStepState } from '@/src/flows/useStepState';
-import { mutationToPromise } from '@/src/lib/mutations';
+import { isMutationError, mutationToPromise } from '@/src/lib/mutations';
 import { createStructuredError, prettifyFormValues } from '@/src/lib/utils';
 import { JSFFieldset } from '@/src/types/remoteFlows';
 import { eorProductIdentifier } from '@/src/flows/ContractorOnboarding/constants';
@@ -185,6 +185,7 @@ export const useContractorOnboarding = ({
   });
 
   const [isSavingContractOrigin, setIsSavingContractOrigin] = useState(false);
+  const [isSavingContractDetails, setIsSavingContractDetails] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<string | undefined>(
     undefined,
   );
@@ -342,6 +343,9 @@ export const useContractorOnboarding = ({
 
   const { mutateAsyncOrThrow: createContractorContractDocumentMutationAsync } =
     mutationToPromise(createContractorContractDocumentMutation);
+
+  const { mutateAsyncOrThrow: updateContractorContractDocumentMutationAsync } =
+    mutationToPromise(updateContractorContractDocumentMutation);
 
   const { mutateAsyncOrThrow: signContractDocumentMutationAsync } =
     mutationToPromise(signContractDocumentMutation);
@@ -1414,16 +1418,46 @@ export const useContractorOnboarding = ({
           skip_ai_checks: shouldSkipAiChecks,
         };
 
+        const usableContractDocument =
+          getUsableContractDocument(contractDocuments);
+
+        setIsSavingContractDetails(true);
         try {
-          const response = await createContractorContractDocumentMutationAsync({
-            employmentId: internalEmploymentId as string,
-            payload,
-          });
+          const createContractDocument = () =>
+            createContractorContractDocumentMutationAsync({
+              employmentId: internalEmploymentId as string,
+              payload,
+            });
+          let response;
+          if (usableContractDocument) {
+            try {
+              response = await updateContractorContractDocumentMutationAsync({
+                employmentId: internalEmploymentId as string,
+                contractDocumentId: usableContractDocument.id,
+                payload,
+              });
+            } catch (updateError) {
+              if (
+                !isMutationError(updateError) ||
+                updateError.response?.status !== 422 ||
+                extractAiValidationError(updateError)
+              ) {
+                throw updateError;
+              }
+              response = await createContractDocument();
+            }
+          } else {
+            response = await createContractDocument();
+          }
           const contractDocumentId = response?.data?.contract_document?.id;
           if (!contractDocumentId) {
             throw createStructuredError('Contract document ID not found');
           }
           setInternalContractDocumentId(contractDocumentId);
+          await refetchContractDocuments();
+          if (contractDocumentId === internalContractDocumentId) {
+            await refetchDocumentPreviewForm();
+          }
           const savedInvoiceSchedule =
             stepState.values?.create_invoice_schedule;
           if (
@@ -1457,6 +1491,8 @@ export const useContractorOnboarding = ({
           }
 
           throw error;
+        } finally {
+          setIsSavingContractDetails(false);
         }
       }
 
@@ -2041,6 +2077,7 @@ export const useContractorOnboarding = ({
       deleteContractorCorSubscriptionMutation.isPending ||
       setContractOriginMutation.isPending ||
       isSavingContractOrigin ||
+      isSavingContractDetails ||
       createInvoiceScheduleMutation.isPending ||
       updateInvoiceScheduleMutation.isPending,
 

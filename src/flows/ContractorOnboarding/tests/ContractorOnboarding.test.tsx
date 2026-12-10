@@ -853,6 +853,231 @@ describe('ContractorOnboardingFlow', () => {
     });
   });
 
+  describe('submitting contract details with an existing contract document', () => {
+    const usableContractDocument = {
+      ...mockContractDocumentsResponse.data.contract_documents[0],
+      id: 'draft-contract-document',
+      status: 'draft',
+    };
+
+    const expectedContractDetailsPayload = {
+      contract_document: {
+        payment_terms: {
+          compensation_currency_code: 'USD',
+          compensation_gross_amount: 100000,
+          invoicing_frequency: 'bi_weekly',
+          payment_terms_type: 'pay_period',
+          period_unit: 'hourly',
+        },
+        service_duration: {
+          provisional_start_date: '2030-01-15',
+        },
+        services_and_deliverables:
+          'Service and Deliverables project manager role',
+        termination: {
+          company_notice_period_amount: 15,
+          contractor_notice_period_amount: 15,
+        },
+      },
+      skip_ai_checks: false,
+    };
+
+    const submitContractDetails = async (
+      patchResponse: () => Response | Promise<Response>,
+      listGate?: Promise<void>,
+    ) => {
+      const createSpy = vi.fn();
+      const patchSpy = vi.fn();
+      const heldListSpy = vi.fn();
+
+      server.use(
+        http.get('*/v1/employments/*/contract-documents', async () => {
+          if (listGate && patchSpy.mock.calls.length > 0) {
+            heldListSpy();
+            await listGate;
+          }
+          return HttpResponse.json({
+            data: {
+              ...mockContractDocumentsResponse.data,
+              contract_documents: [usableContractDocument],
+            },
+          });
+        }),
+        http.post(
+          '*/v1/contractors/employments/*/contract-documents',
+          async ({ request }) => {
+            createSpy(await request.json());
+            return HttpResponse.json(mockContractDocumentCreatedResponse);
+          },
+        ),
+        http.patch(
+          '*/v1/contractors/employments/*/contract-documents/:contractDocumentId',
+          async ({ request, params }) => {
+            patchSpy(params.contractDocumentId, await request.json());
+            return patchResponse();
+          },
+        ),
+      );
+
+      mockRender.mockImplementation(
+        createMockRenderImplementation(MultiStepFormWithoutCountry),
+      );
+
+      render(
+        <ContractorOnboardingFlow
+          {...defaultProps}
+          countryCode='PRT'
+          skipSteps={['select_country']}
+        />,
+        { wrapper: TestProviders },
+      );
+
+      await screen.findByText(/Step: Basic Information/i);
+      await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+      await fillBasicInformation();
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Pricing Plan/i);
+      await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+      await fillContractorSubscription();
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Contract Details/i);
+      await fillContractDetails({ serviceStartDate: '2030-01-15' });
+      screen.getByText(/Next Step/i).click();
+
+      return { createSpy, patchSpy, heldListSpy };
+    };
+
+    it('should update the existing contract document instead of creating another one', async () => {
+      const { createSpy, patchSpy } = await submitContractDetails(() =>
+        HttpResponse.json(mockContractDocumentCreatedResponse),
+      );
+
+      await screen.findByText(/Step: Contract Preview/i);
+
+      expect(patchSpy).toHaveBeenCalledWith(
+        'draft-contract-document',
+        expectedContractDetailsPayload,
+      );
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    it('should fetch the contract preview again after updating the same contract document', async () => {
+      const previewSpy = vi.fn();
+      server.use(
+        http.get(
+          '*/v1/contractors/employments/*/contract-documents/:contractDocumentId',
+          ({ params }) => {
+            previewSpy(params.contractDocumentId);
+            return HttpResponse.json(mockContractDocumentPreviewResponse);
+          },
+        ),
+      );
+
+      await submitContractDetails(() =>
+        HttpResponse.json({
+          data: { contract_document: { id: 'draft-contract-document' } },
+        }),
+      );
+
+      await screen.findByText(/Step: Contract Preview/i);
+
+      await waitFor(() => {
+        expect(previewSpy).toHaveBeenCalledTimes(2);
+      });
+      expect(previewSpy).toHaveBeenNthCalledWith(1, 'draft-contract-document');
+      expect(previewSpy).toHaveBeenNthCalledWith(2, 'draft-contract-document');
+    });
+
+    it('should keep the flow submitting until the contract documents are refreshed', async () => {
+      let releaseList: () => void = () => {};
+      const listGate = new Promise<void>((resolve) => {
+        releaseList = resolve;
+      });
+
+      const { createSpy, patchSpy, heldListSpy } = await submitContractDetails(
+        () => HttpResponse.json(mockContractDocumentCreatedResponse),
+        listGate,
+      );
+
+      await waitFor(() => {
+        expect(heldListSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(screen.getByText(/Next Step/i).closest('button')).toBeDisabled();
+
+      releaseList();
+
+      await screen.findByText(/Step: Contract Preview/i);
+      expect(patchSpy).toHaveBeenCalledTimes(1);
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    it('should create a contract document when the update is rejected with a 422', async () => {
+      const { createSpy, patchSpy } = await submitContractDetails(() =>
+        HttpResponse.json(
+          { errors: { base: ['Document already signed'] } },
+          { status: 422 },
+        ),
+      );
+
+      await screen.findByText(/Step: Contract Preview/i);
+
+      expect(patchSpy).toHaveBeenCalledTimes(1);
+      expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(patchSpy).toHaveBeenCalledWith(
+        'draft-contract-document',
+        expectedContractDetailsPayload,
+      );
+      expect(createSpy).toHaveBeenCalledWith(expectedContractDetailsPayload);
+    });
+
+    it('should not create a contract document nor advance when the update fails with a 500', async () => {
+      const { createSpy, patchSpy } = await submitContractDetails(() =>
+        HttpResponse.json(
+          { message: 'Internal Server Error' },
+          { status: 500 },
+        ),
+      );
+
+      await waitFor(() => {
+        expect(mockOnError).toHaveBeenCalledTimes(1);
+      });
+
+      expect(patchSpy).toHaveBeenCalledTimes(1);
+      expect(createSpy).not.toHaveBeenCalled();
+      expect(screen.getByText(/Step: Contract Details/i)).toBeInTheDocument();
+      expect(
+        screen.queryByText(/Step: Contract Preview/i),
+      ).not.toBeInTheDocument();
+    });
+
+    it('should show the AI warning and not create a contract document when the update fails the AI check', async () => {
+      const { createSpy, patchSpy } = await submitContractDetails(() =>
+        HttpResponse.json(
+          {
+            errors: {
+              services_and_deliverables: [
+                {
+                  error: ['Possible misclassification risk'],
+                  source: 'REMOTE_AI',
+                  skippable: true,
+                },
+              ],
+            },
+            message: 'Unprocessable Entity',
+          },
+          { status: 422 },
+        ),
+      );
+
+      await screen.findByText(/Possible misclassification risk/i);
+
+      expect(patchSpy).toHaveBeenCalledTimes(1);
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+  });
+
   it('should exclude AI warning fields from payload even after navigation', async () => {
     const postContractDocumentSpy = vi.fn();
 
