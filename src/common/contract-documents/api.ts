@@ -1,4 +1,9 @@
-import { queryOptions, useMutation, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+} from '@tanstack/react-query';
 import { FieldValues } from 'react-hook-form';
 import {
   CreateContractDocument,
@@ -131,6 +136,7 @@ export const useGetContractDocumentSignatureSchema = ({
       });
     },
     enabled: options?.queryOptions?.enabled,
+    placeholderData: keepPreviousData,
   });
 };
 

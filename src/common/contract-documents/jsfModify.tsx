@@ -157,6 +157,7 @@ export const buildContractDetailsJsfModify = (
 export const buildContractPreviewJsfModify = (
   userJsfModify: JSFModify | undefined,
   fieldValues: FieldValues,
+  hasCompanySignedContract = false,
 ) => {
   const userFields = userJsfModify?.fields;
 
@@ -192,6 +193,7 @@ export const buildContractPreviewJsfModify = (
       },
       signature: {
         ...userFields?.signature,
+        ...(hasCompanySignedContract && { readOnly: true }),
         'x-jsf-presentation': {
           calculateDynamicProperties: (
             fieldValuesDynamicProperties: Record<string, unknown>,

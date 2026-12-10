@@ -765,6 +765,16 @@ export const useContractorOnboarding = ({
     },
   });
 
+  const { hasCompanySignedContract } = useHasCompanySignedContract({
+    employmentId: internalEmploymentId as string,
+    contractDocumentId: internalContractDocumentId as string,
+    options: {
+      queryOptions: {
+        enabled: Boolean(internalContractDocumentId),
+      },
+    },
+  });
+
   const isSignatureSchemaEnabled = useMemo(() => {
     return (
       stepState.currentStep.name === 'contract_preview' ||
@@ -772,18 +782,20 @@ export const useContractorOnboarding = ({
     );
   }, [stepState.currentStep.name, employmentId, isEmploymentReadOnly]);
 
-  const { data: signatureSchemaForm } = useGetContractDocumentSignatureSchema({
-    fieldValues: fieldValues,
-    options: {
-      queryOptions: {
-        enabled: isSignatureSchemaEnabled,
+  const { data: signatureSchemaForm, isLoading: isLoadingSignatureSchema } =
+    useGetContractDocumentSignatureSchema({
+      fieldValues: fieldValues,
+      options: {
+        queryOptions: {
+          enabled: isSignatureSchemaEnabled,
+        },
+        jsfModify: buildContractPreviewJsfModify(
+          options?.jsfModify?.contract_preview,
+          fieldValues,
+          Boolean(hasCompanySignedContract),
+        ),
       },
-      jsfModify: buildContractPreviewJsfModify(
-        options?.jsfModify?.contract_preview,
-        fieldValues,
-      ),
-    },
-  });
+    });
 
   const { data: contractOriginForm } = useGetContractOriginSchema({
     fieldValues: fieldValues,
@@ -874,16 +886,6 @@ export const useContractorOnboarding = ({
     isLoading: isLoadingDocumentPreviewForm,
     refetch: refetchDocumentPreviewForm,
   } = useGetShowContractDocument({
-    employmentId: internalEmploymentId as string,
-    contractDocumentId: internalContractDocumentId as string,
-    options: {
-      queryOptions: {
-        enabled: Boolean(internalContractDocumentId),
-      },
-    },
-  });
-
-  const { hasCompanySignedContract } = useHasCompanySignedContract({
     employmentId: internalEmploymentId as string,
     contractDocumentId: internalContractDocumentId as string,
     options: {
@@ -1067,6 +1069,7 @@ export const useContractorOnboarding = ({
     const initialValues = {
       ...onboardingInitialValues,
       signature: signature?.signature,
+      ...(hasCompanySignedContract && { review_completed: true }),
     };
 
     return getInitialValues(stepFields.contract_preview, initialValues);
@@ -1074,6 +1077,7 @@ export const useContractorOnboarding = ({
     stepFields.contract_preview,
     onboardingInitialValues,
     documentPreviewPdf,
+    hasCompanySignedContract,
   ]);
 
   const pricingPlanInitialValues = useMemo(() => {
@@ -1140,6 +1144,7 @@ export const useContractorOnboarding = ({
     isLoadingContractorOnboardingDetailsForm ||
     isLoadingContractorSubscriptions ||
     isLoadingDocumentPreviewForm ||
+    isLoadingSignatureSchema ||
     isLoadingIR35File ||
     isLoadingContractDocuments ||
     isLoadingEligibilityQuestionnaire ||
