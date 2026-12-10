@@ -1258,6 +1258,57 @@ describe('ContractorOnboardingFlow', () => {
       expect(createSpy).not.toHaveBeenCalled();
     });
 
+    it('should show the saved signature read-only and continue without signing again when the company already signed', async () => {
+      const signSpy = vi.fn();
+      server.use(
+        http.get('*/v1/contractors/employments/*/contract-documents/:id', () =>
+          HttpResponse.json({
+            data: {
+              contract_document: {
+                ...mockContractDocumentPreviewResponse.data.contract_document,
+                status: 'awaiting_signatures',
+                signatories: [
+                  {
+                    type: 'company',
+                    status: 'signed',
+                    signature: 'Grace Hopper',
+                  },
+                ],
+              },
+            },
+          }),
+        ),
+        http.post(
+          '*/v1/contractors/employments/*/contract-documents/*/sign',
+          () => {
+            signSpy();
+            return HttpResponse.json(mockContractDocumentSignedResponse);
+          },
+        ),
+      );
+
+      await submitContractDetails(() =>
+        HttpResponse.json({
+          data: { contract_document: { id: 'draft-contract-document' } },
+        }),
+      );
+
+      await screen.findByText(/Step: Contract Preview/i);
+
+      const signatureField = await screen.findByLabelText(/Enter full name/i);
+      await waitFor(() => {
+        expect(signatureField).toHaveValue('Grace Hopper');
+      });
+      expect(signatureField).toBeDisabled();
+
+      screen.getByText(/^Continue$/).click();
+
+      await waitFor(() => {
+        expect(screen.getByText(/Step: Review/i)).toBeInTheDocument();
+      });
+      expect(signSpy).not.toHaveBeenCalled();
+    });
+
     it('should save again when going back and continuing without changes if the list still shows another document than the one saved', async () => {
       const { createSpy, patchSpy } = await submitContractDetails(() =>
         HttpResponse.json(
