@@ -1,5 +1,55 @@
 # @remoteoss/remote-flows
 
+## 1.74.0
+
+### Minor Changes
+
+#### Features
+
+- show Global Payroll API errors under their fields [405b289](https://github.com/remoteoss/remote-flows/commit/405b289925129f64ca100ac6629ace857657d6f1)
+- hide the offboarding service charge note when the charge is waived [bcae2f3](https://github.com/remoteoss/remote-flows/commit/bcae2f353c1a6325de50bdc53e94ea5e848dc5d3)
+
+#### Fixes
+
+- skip updating the UK and Saudi document fields when they did not change [1aae859](https://github.com/remoteoss/remote-flows/commit/1aae859ad3352452c35dbf3e25bf9cedeff4b0de)
+- show the saved signature read-only when the company already signed [81854ed](https://github.com/remoteoss/remote-flows/commit/81854ed57e93ec57569d54b942e7908c93bca229)
+- skip saving the contract details when nothing changed [5c95f45](https://github.com/remoteoss/remote-flows/commit/5c95f45e53e9e54855ddc4359d2c213cc9eadf79)
+- load the newest usable contract document when re-entering the flow [9e1821d](https://github.com/remoteoss/remote-flows/commit/9e1821d8bf030465be1ca7566bb65285d1e79e8e)
+- update the existing contract document when contract details are saved again [92bd0fa](https://github.com/remoteoss/remote-flows/commit/92bd0fa8015826929f81ddbc652d52ce0b023f96)
+- update the existing contract document when the UK and Gulf fields are saved again [36e6908](https://github.com/remoteoss/remote-flows/commit/36e690830bfbfb27d0ee3238fc86f2c74a48b8fa)
+- skip setting the contract origin when it did not change [648ef3e](https://github.com/remoteoss/remote-flows/commit/648ef3e541a0783c551be587862749ee83bdbc8e)
+- keep a buildOnce form consistent when a build throws or initialValues change [939b589](https://github.com/remoteoss/remote-flows/commit/939b589d07ac6fc72613281a883486a2725206b3)
+- let a dropdown list settle before clicking an option in it [5db00fa](https://github.com/remoteoss/remote-flows/commit/5db00fa3fdd92d41166f8a4896091924ecca5499)
+- open the release merge request with older glab versions [083ffb1](https://github.com/remoteoss/remote-flows/commit/083ffb1d09ebc82035bff8d5df15ddec08fa6f3e)
+
+#### Docs
+
+- apply the core boundary rule where React API code is written [51d3252](https://github.com/remoteoss/remote-flows/commit/51d325275e81c146061b59af710f3f9d00ac9159)
+- explain how a change lands and which bots write to the repositories [50bea76](https://github.com/remoteoss/remote-flows/commit/50bea760322780f46ddb93124d0cfb2c2b369508)
+
+#### Chores
+
+- bump URY contract_details [eaabb23](https://github.com/remoteoss/remote-flows/commit/eaabb23fd8688d053b9fd029f677dfcecbee59b6)
+- report only failures a user can hit and merge findings with one root cause [a343b33](https://github.com/remoteoss/remote-flows/commit/a343b333e152fe130d2279e24e77f58b0d2eb8d9)
+- remove retired Cursor configuration [75ffa9a](https://github.com/remoteoss/remote-flows/commit/75ffa9a30e6ceb75f347b7ce820ce0f3409ee97d)
+- require human review for the generated client again [e218452](https://github.com/remoteoss/remote-flows/commit/e218452f5e3cec2a9322bfa5ac981281d45dbda1)
+- regenerate API client from the production OpenAPI spec [533e33f](https://github.com/remoteoss/remote-flows/commit/533e33ff62c5a4e57b1425dfb2275dac9faa6807)
+- allow removing generated client names that partners cannot reach [c520566](https://github.com/remoteoss/remote-flows/commit/c520566e67d0ee5a27028e6634dd1f1c94ae517d)
+- bump DOM, EGY, SLV, TWN, VNM contract_details [74b732b](https://github.com/remoteoss/remote-flows/commit/74b732bf3593042611b9ccc9245686326fa9d2e0)
+- let an API client regeneration pass the risk check without a person [7d2ca0c](https://github.com/remoteoss/remote-flows/commit/7d2ca0c54d477dd290ebb693cfbcd19a6a70f458)
+- build the JSON Schema Playground with useHeadlessForm [04a6e38](https://github.com/remoteoss/remote-flows/commit/04a6e38bb04ce0a3f4010a63ac8ec201172e6b75)
+- require human review for all of packages/core [0a86bbd](https://github.com/remoteoss/remote-flows/commit/0a86bbdf03703b89bc48f3002d2fb8711ea1b57b)
+- reduce CI Main to the three production deploys [2d44bf2](https://github.com/remoteoss/remote-flows/commit/2d44bf255f1bd8caf797e97075fdbe3cb0785abc)
+- require human review for product code [72dfc3f](https://github.com/remoteoss/remote-flows/commit/72dfc3fc815403a148b7af694f65a47f2060e0c2)
+- bump BEL, NZL, PHL contract_details schema versions [42faf1f](https://github.com/remoteoss/remote-flows/commit/42faf1f2e6e2542b1ff2355e874d5205cf6e0a12)
+- approve merge requests that pass the risk check without a person [995056f](https://github.com/remoteoss/remote-flows/commit/995056f992ec37a0cfee106310c54607d63d2d96)
+- let a devDependency-only bump pass the risk check without a person [9c8c29d](https://github.com/remoteoss/remote-flows/commit/9c8c29dded80491957376c7ecec7fdc16d282a78)
+- update glob to v14.0.6 [397c067](https://github.com/remoteoss/remote-flows/commit/397c067e3b580e20f2a4b8c7a46258a0465a61cd)
+- build the v3 basic information start date from today [7b12674](https://github.com/remoteoss/remote-flows/commit/7b12674f70916b74d25a0745cdadd6196ec2b8ac)
+- update Angular framework packages to 20.3.34 [710f8a2](https://github.com/remoteoss/remote-flows/commit/710f8a275cebce7678c98b3ca4a237a2b9808f9e)
+- stop Renovate on this repository [e3de424](https://github.com/remoteoss/remote-flows/commit/e3de4248618f34aba977651f04e46d708562184f)
+- add automated code review rules and risk config [b60e23f](https://github.com/remoteoss/remote-flows/commit/b60e23f4c74a3f4ad5f1bb45d1d2c1678a9cd3b1)
+
 ## 1.73.0
 
 ### Minor Changes
