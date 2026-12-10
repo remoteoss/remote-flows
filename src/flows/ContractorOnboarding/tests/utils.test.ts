@@ -3,6 +3,7 @@ import {
   getBasicInformationSchemaVersion,
   buildInvoiceSchedulePrefill,
   syncInvoiceSchedulePrefill,
+  haveDocumentExtraFieldsChanged,
 } from '../utils';
 import { corProductIdentifier, eorProductIdentifier } from '../constants';
 
@@ -144,5 +145,58 @@ describe('syncInvoiceSchedulePrefill', () => {
         { currency: 'EUR' },
       ),
     ).toEqual({ currency: 'USD', note: 'keep me' });
+  });
+});
+
+describe('haveDocumentExtraFieldsChanged', () => {
+  const savedFile = new File(['sds'], 'sds.pdf', { type: 'application/pdf' });
+  const parsedSavedFile = {
+    name: 'sds.pdf',
+    size: 3,
+    type: 'application/pdf',
+    content: btoa('sds'),
+  };
+
+  it('reports no change when the parsed file has the same name and content as the saved one', async () => {
+    await expect(
+      haveDocumentExtraFieldsChanged(
+        { ir35: 'inside', ir35_sds_file: [parsedSavedFile] },
+        { ir_35: 'inside' },
+        savedFile,
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it('reports a change when the file content differs', async () => {
+    await expect(
+      haveDocumentExtraFieldsChanged(
+        {
+          ir35: 'inside',
+          ir35_sds_file: [{ ...parsedSavedFile, content: btoa('other') }],
+        },
+        { ir_35: 'inside' },
+        savedFile,
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it('reports a change when a file is submitted and none was saved', async () => {
+    await expect(
+      haveDocumentExtraFieldsChanged(
+        { ir35: 'inside', ir35_sds_file: [parsedSavedFile] },
+        { ir_35: 'inside' },
+        null,
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it('ignores a saved file when no file is submitted', async () => {
+    await expect(
+      haveDocumentExtraFieldsChanged(
+        { ir35: 'exempt' },
+        { ir_35: 'exempt' },
+        savedFile,
+      ),
+    ).resolves.toBe(false);
   });
 });

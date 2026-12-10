@@ -1034,6 +1034,30 @@ describe('ContractorOnboardingFlow', () => {
       });
       expect(createSpy).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ['GBR', { ir_35: 'exempt' }],
+      ['SAU', { nationality: 'national' }],
+    ])(
+      'should not recreate the contract document in %s when the company already signed it and nothing changed',
+      async (countryCode, extraFields) => {
+        const { createSpy, patchSpy } = await continueFromContractDetails(
+          countryCode,
+          {
+            savedDetails: { ...savedContractDetails, ...extraFields },
+            documentOverrides: {
+              status: 'awaiting_signatures',
+              signatories: [
+                { type: 'company', signed_at: '2026-09-16T10:00:00Z' },
+              ],
+            },
+          },
+        );
+
+        expect(patchSpy).not.toHaveBeenCalled();
+        expect(createSpy).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('submitting contract details with an existing contract document', () => {
@@ -3040,6 +3064,9 @@ describe('ContractorOnboardingFlow', () => {
     describe('re-entering basic information', () => {
       const submitBasicInformationWithIr35 = async (
         contractDocuments: unknown[],
+        savedIr35?: string,
+        patchStatus = 200,
+        ir35Status = 'exempt',
       ) => {
         const employmentId = generateUniqueEmploymentId();
         const createSpy = vi.fn();
@@ -3055,6 +3082,7 @@ describe('ContractorOnboardingFlow', () => {
                   ...mockContractorEmploymentResponse.data.employment,
                   id: employmentId,
                   country: { code: 'GBR', name: 'United Kingdom' },
+                  ...(savedIr35 && { contract_details: { ir_35: savedIr35 } }),
                 },
               },
             });
@@ -3098,6 +3126,12 @@ describe('ContractorOnboardingFlow', () => {
             '*/v1/contractors/employments/*/contract-documents/:contractDocumentId',
             async ({ request, params }) => {
               patchSpy(params.contractDocumentId, await request.json());
+              if (patchStatus !== 200) {
+                return HttpResponse.json(
+                  { message: 'Unprocessable' },
+                  { status: patchStatus },
+                );
+              }
               return HttpResponse.json(mockContractDocumentCreatedResponse);
             },
           ),
@@ -3121,7 +3155,7 @@ describe('ContractorOnboardingFlow', () => {
         await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
         await fillBasicInformation();
         fireEvent.change(screen.getByLabelText(/IR35 Status/i), {
-          target: { value: 'exempt' },
+          target: { value: ir35Status },
         });
         screen.getByText(/Next Step/i).click();
         await screen.findByText(/Step: Pricing Plan/i);
@@ -3144,23 +3178,87 @@ describe('ContractorOnboardingFlow', () => {
         expect(createSpy).not.toHaveBeenCalled();
       });
 
-      it('should leave the contract document alone when the company already signed it', async () => {
-        const { createSpy, patchSpy } = await submitBasicInformationWithIr35([
+      const companySignedDocument = {
+        ...mockContractDocumentsResponse.data.contract_documents[0],
+        id: 'company-signed-contract-document',
+        status: 'awaiting_signatures',
+        signatories: [
           {
-            ...mockContractDocumentsResponse.data.contract_documents[0],
-            id: 'company-signed-contract-document',
-            status: 'awaiting_signatures',
-            signatories: [
-              {
-                type: 'company',
-                signed_at: '2026-09-16T10:00:00Z',
-              },
-            ],
+            type: 'company',
+            signed_at: '2026-09-16T10:00:00Z',
           },
-        ]);
+        ],
+      };
+
+      it('should create a new document when the company signed the existing one and the IR35 status changed', async () => {
+        const { createSpy, patchSpy } = await submitBasicInformationWithIr35(
+          [{ ...companySignedDocument }],
+          'inside',
+        );
+
+        expect(createSpy).toHaveBeenCalledWith({
+          contract_document: { ir_35: 'exempt' },
+        });
+        expect(patchSpy).not.toHaveBeenCalled();
+      });
+
+      it('should leave a signed document alone when the IR35 status did not change', async () => {
+        const { createSpy, patchSpy } = await submitBasicInformationWithIr35(
+          [{ ...companySignedDocument }],
+          'exempt',
+        );
 
         expect(createSpy).not.toHaveBeenCalled();
         expect(patchSpy).not.toHaveBeenCalled();
+      });
+
+      it('should leave a signed document alone when the IR35 status and the saved SDS file did not change', async () => {
+        const { createSpy, patchSpy } = await submitBasicInformationWithIr35(
+          [{ ...companySignedDocument }],
+          'inside',
+          200,
+          'inside',
+        );
+
+        expect(createSpy).not.toHaveBeenCalled();
+        expect(patchSpy).not.toHaveBeenCalled();
+      });
+
+      it('should not update an unsigned document when the IR35 status did not change', async () => {
+        const { createSpy, patchSpy } = await submitBasicInformationWithIr35(
+          [
+            {
+              ...mockContractDocumentsResponse.data.contract_documents[0],
+              id: 'draft-contract-document',
+              status: 'draft',
+            },
+          ],
+          'exempt',
+        );
+
+        expect(createSpy).not.toHaveBeenCalled();
+        expect(patchSpy).not.toHaveBeenCalled();
+      });
+
+      it('should create a document when updating the existing one is rejected with a 422', async () => {
+        const { createSpy, patchSpy } = await submitBasicInformationWithIr35(
+          [
+            {
+              ...mockContractDocumentsResponse.data.contract_documents[0],
+              id: 'draft-contract-document',
+              status: 'draft',
+            },
+          ],
+          undefined,
+          422,
+        );
+
+        expect(patchSpy).toHaveBeenCalledWith('draft-contract-document', {
+          contract_document: { ir_35: 'exempt' },
+        });
+        expect(createSpy).toHaveBeenCalledWith({
+          contract_document: { ir_35: 'exempt' },
+        });
       });
 
       it('should update the document it created when the user goes back and saves again', async () => {

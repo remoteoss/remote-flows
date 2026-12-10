@@ -1,5 +1,6 @@
 import { RECURRING_PERIODICITY_OPTIONS } from '@remoteoss/remote-flows-core';
 import { Step } from '@/src/flows/useStepState';
+import { convertFilesToBase64 } from '@/src/lib/files';
 import {
   ProductType,
   PRODUCT_IDENTIFIER_MAP,
@@ -231,4 +232,29 @@ export function syncInvoiceSchedulePrefill(
     }
   }
   return synced;
+}
+
+export async function haveDocumentExtraFieldsChanged(
+  values: Record<string, unknown>,
+  saved: { ir_35?: unknown; nationality?: unknown } | null | undefined,
+  savedIr35File: File | null | undefined,
+) {
+  const files = [values.ir35_sds_file ?? []].flat() as {
+    name?: string;
+    content?: string;
+  }[];
+  const [savedFile] = savedIr35File
+    ? await convertFilesToBase64([savedIr35File])
+    : [];
+  const filesChanged = files.some(
+    (file) =>
+      file.name !== savedFile?.name ||
+      (file.content !== undefined && file.content !== savedFile?.content),
+  );
+  return (
+    (values.ir35 ?? undefined) !== (saved?.ir_35 ?? undefined) ||
+    (values.nationality_status ?? undefined) !==
+      (saved?.nationality ?? undefined) ||
+    filesChanged
+  );
 }

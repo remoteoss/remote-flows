@@ -79,6 +79,7 @@ import {
   StepKeys,
   getBasicInformationSchemaVersion,
   isNationalityCountryCode,
+  haveDocumentExtraFieldsChanged,
 } from '@/src/flows/ContractorOnboarding/utils';
 import {
   useCreateEmployment,
@@ -1398,10 +1399,25 @@ export const useContractorOnboarding = ({
 
           const usableContractDocument =
             getUsableContractDocument(contractDocuments);
-          if (!isContractDocumentSigned(usableContractDocument)) {
+          const hasExtraFields = Boolean(
+            parsedValues.ir35 || parsedValues.nationality_status,
+          );
+          if (
+            hasExtraFields &&
+            (!usableContractDocument ||
+              (await haveDocumentExtraFieldsChanged(
+                parsedValues,
+                employment?.contract_details,
+                convertedIr35File,
+              )))
+          ) {
             await updateUKandSaudiFieldsMutation({
               employmentId: internalEmploymentId,
-              contractDocumentId: usableContractDocument?.id,
+              contractDocumentId: isContractDocumentSigned(
+                usableContractDocument,
+              )
+                ? undefined
+                : usableContractDocument?.id,
             });
             await refetchContractDocuments();
           }
@@ -1446,7 +1462,9 @@ export const useContractorOnboarding = ({
             : undefined;
         const savedContractDetails =
           savedInSession ??
-          (hasSavedContractDetails && !hasExtraDocumentFields
+          (hasSavedContractDetails &&
+          (!hasExtraDocumentFields ||
+            isContractDocumentSigned(usableContractDocument))
             ? getInitialValues(
                 stepFields.contract_details,
                 employmentContractDetails,

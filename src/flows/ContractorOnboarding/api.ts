@@ -53,7 +53,7 @@ import {
   ProductType,
 } from '@/src/flows/ContractorOnboarding/constants';
 import { $TSFixMe } from '@/src/types/remoteFlows';
-import { mutationToPromise } from '@/src/lib/mutations';
+import { isMutationError, mutationToPromise } from '@/src/lib/mutations';
 import {
   useDownloadFile,
   useEmploymentFiles,
@@ -414,17 +414,28 @@ export const useUpdateUKandSaudiFields = (
       employmentId: string;
       contractDocumentId?: string;
     }) => {
-      const saveContractDocument = (payload: CreateContractDocument) =>
-        contractDocumentId
-          ? updateContractorContractDocumentMutationAsync({
-              employmentId,
-              contractDocumentId,
-              payload,
-            })
-          : createContractorContractDocumentMutationAsync({
-              employmentId,
-              payload,
-            });
+      const createContractDocument = (payload: CreateContractDocument) =>
+        createContractorContractDocumentMutationAsync({
+          employmentId,
+          payload,
+        });
+      const saveContractDocument = async (payload: CreateContractDocument) => {
+        if (!contractDocumentId) {
+          return createContractDocument(payload);
+        }
+        try {
+          return await updateContractorContractDocumentMutationAsync({
+            employmentId,
+            contractDocumentId,
+            payload,
+          });
+        } catch (error) {
+          if (!isMutationError(error) || error.response?.status !== 422) {
+            throw error;
+          }
+          return createContractDocument(payload);
+        }
+      };
 
       const {
         nationality_status: nationalityStatus,
