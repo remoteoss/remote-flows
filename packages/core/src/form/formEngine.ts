@@ -1,9 +1,8 @@
-import {
-  createHeadlessFormController,
-  getInitialValues,
-  type HeadlessFormOptions,
-} from '@remoteoss/remote-flows-core';
-import { FieldNode, toFieldNodes } from './field-tree';
+import { toFieldNodes } from './fieldTree';
+import type { FieldNode } from './fieldTree';
+import { getInitialValues } from './form';
+import type { HeadlessFormOptions } from './headlessForm';
+import { createHeadlessFormController } from './headlessFormController';
 
 type Values = Record<string, unknown>;
 type Schema = Record<string, unknown>;

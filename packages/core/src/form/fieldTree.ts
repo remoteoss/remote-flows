@@ -1,7 +1,7 @@
 import {
   getBlankRowValues,
   resolveFieldDynamicProperties,
-} from '@remoteoss/remote-flows-core';
+} from './fieldHelpers';
 
 export type FieldOption = {
   value: string;
