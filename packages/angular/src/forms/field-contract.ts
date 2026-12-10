@@ -6,8 +6,8 @@ import {
   Type,
 } from '@angular/core';
 import { AbstractControl, FormControl } from '@angular/forms';
+import type { FieldMeta } from '@remoteoss/remote-flows-core';
 import { controlState } from './control-state';
-import { FieldMeta } from '../core/field-tree';
 
 export type RowView = {
   id: AbstractControl;

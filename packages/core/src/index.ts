@@ -31,6 +31,17 @@ export type {
   HeadlessFormStrategy,
 } from './form/headlessForm';
 export { createHeadlessFormController } from './form/headlessFormController';
+export { getIn } from './form/path';
+export type { Path } from './form/path';
+export type {
+  ArrayConfig,
+  FieldMeta,
+  FieldNode,
+  FieldOption,
+  FieldStatement,
+} from './form/fieldTree';
+export { createFormEngine } from './form/formEngine';
+export type { FormEngine, SyncedForm } from './form/formEngine';
 export type {
   $TSFixMe,
   Field,
