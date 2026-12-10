@@ -885,6 +885,7 @@ describe('ContractorOnboardingFlow', () => {
     const submitContractDetails = async (
       patchResponse: () => Response | Promise<Response>,
       listGate?: Promise<void>,
+      contractDocuments = [usableContractDocument],
     ) => {
       const createSpy = vi.fn();
       const patchSpy = vi.fn();
@@ -899,7 +900,7 @@ describe('ContractorOnboardingFlow', () => {
           return HttpResponse.json({
             data: {
               ...mockContractDocumentsResponse.data,
-              contract_documents: [usableContractDocument],
+              contract_documents: contractDocuments,
             },
           });
         }),
@@ -1011,6 +1012,47 @@ describe('ContractorOnboardingFlow', () => {
       await screen.findByText(/Step: Contract Preview/i);
       expect(patchSpy).toHaveBeenCalledTimes(1);
       expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    it('should load the newest usable contract document when the list is not ordered by creation', async () => {
+      const previewSpy = vi.fn();
+      server.use(
+        http.get(
+          '*/v1/contractors/employments/*/contract-documents/:contractDocumentId',
+          ({ params }) => {
+            previewSpy(params.contractDocumentId);
+            return HttpResponse.json(mockContractDocumentPreviewResponse);
+          },
+        ),
+      );
+
+      const { patchSpy } = await submitContractDetails(
+        () => HttpResponse.json(mockContractDocumentCreatedResponse),
+        undefined,
+        [
+          {
+            ...usableContractDocument,
+            id: 'older-draft-contract-document',
+            inserted_at: '2025-01-01T10:00:00Z',
+          },
+          {
+            ...usableContractDocument,
+            id: 'newer-draft-contract-document',
+            inserted_at: '2025-02-01T10:00:00Z',
+          },
+        ],
+      );
+
+      await screen.findByText(/Step: Contract Preview/i);
+
+      expect(patchSpy).toHaveBeenCalledWith(
+        'newer-draft-contract-document',
+        expectedContractDetailsPayload,
+      );
+      expect(previewSpy).toHaveBeenCalledWith('newer-draft-contract-document');
+      expect(previewSpy).not.toHaveBeenCalledWith(
+        'older-draft-contract-document',
+      );
     });
 
     it('should create a contract document when the update is rejected with a 422', async () => {
