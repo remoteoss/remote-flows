@@ -49,6 +49,7 @@ import { useContractorContractDetailsSchema } from '@/src/common/api/contractor-
 import {
   useCreateContractorContractDocument,
   useGetContractDocuments,
+  useUpdateContractorContractDocument,
 } from '@/src/common/contract-documents/api';
 import {
   contractorStandardProductIdentifier,
@@ -60,6 +61,8 @@ import {
   calculateProvisionalStartDateDescription,
   extractAiValidationError,
   getLatestContractDocument,
+  getUsableContractDocument,
+  isContractDocumentSigned,
   transformAiErrorResponse,
 } from '@/src/common/contract-documents/utils';
 import {
@@ -306,10 +309,13 @@ export const useContractorOnboarding = ({
   );
   const createContractorContractDocumentMutation =
     useCreateContractorContractDocument();
+  const updateContractorContractDocumentMutation =
+    useUpdateContractorContractDocument();
   const uploadFileMutation = useUploadFile();
   const { mutateAsync: updateUKandSaudiFieldsMutation } =
     useUpdateUKandSaudiFields(
       createContractorContractDocumentMutation,
+      updateContractorContractDocumentMutation,
       uploadFileMutation,
       fieldValues,
     );
@@ -1373,9 +1379,15 @@ export const useContractorOnboarding = ({
             'ir35_sds_file',
           );
 
-          await updateUKandSaudiFieldsMutation({
-            employmentId: internalEmploymentId,
-          });
+          const usableContractDocument =
+            getUsableContractDocument(contractDocuments);
+          if (!isContractDocumentSigned(usableContractDocument)) {
+            await updateUKandSaudiFieldsMutation({
+              employmentId: internalEmploymentId,
+              contractDocumentId: usableContractDocument?.id,
+            });
+            await refetchContractDocuments();
+          }
           return updateEmploymentMutationAsync({
             employmentId: internalEmploymentId,
             basic_information: basicInformationParsedValues,
@@ -2020,6 +2032,7 @@ export const useContractorOnboarding = ({
       createEmploymentMutation.isPending ||
       updateEmploymentMutation.isPending ||
       createContractorContractDocumentMutation.isPending ||
+      updateContractorContractDocumentMutation.isPending ||
       signContractDocumentMutation.isPending ||
       manageContractorSubscriptionMutation.isPending ||
       uploadFileMutation.isPending ||
