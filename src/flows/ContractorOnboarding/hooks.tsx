@@ -568,7 +568,10 @@ export const useContractorOnboarding = ({
       contractDocuments.length > 0 &&
       !internalContractDocumentId
     ) {
-      setInternalContractDocumentId(contractDocuments[0].id);
+      setInternalContractDocumentId(
+        (getUsableContractDocument(contractDocuments) ?? contractDocuments[0])
+          .id,
+      );
     }
   }, [contractDocuments, internalContractDocumentId]);
 
