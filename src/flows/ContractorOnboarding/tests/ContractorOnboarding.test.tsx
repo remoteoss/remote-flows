@@ -853,6 +853,189 @@ describe('ContractorOnboardingFlow', () => {
     });
   });
 
+  describe('continuing from contract details with details saved on the employment', () => {
+    const savedContractDetails = {
+      payment_terms: {
+        compensation_currency_code: 'USD',
+        compensation_gross_amount: 100000,
+        invoicing_frequency: 'bi_weekly',
+        payment_terms_type: 'pay_period',
+        period_unit: 'hourly',
+      },
+      service_duration: {
+        provisional_start_date: '2030-01-15',
+      },
+      services_and_deliverables:
+        'Service and Deliverables project manager role',
+      termination: {
+        company_notice_period_amount: 15,
+        contractor_notice_period_amount: 15,
+      },
+    };
+
+    const continueFromContractDetails = async (
+      countryCode: string,
+      {
+        savedDetails = savedContractDetails as Record<string, unknown>,
+        initialValues,
+        documentOverrides = {},
+        patchStatus = 200,
+      }: {
+        savedDetails?: Record<string, unknown>;
+        initialValues?: Record<string, unknown>;
+        documentOverrides?: Record<string, unknown>;
+        patchStatus?: number;
+      } = {},
+    ) => {
+      const employmentId = generateUniqueEmploymentId();
+      const createSpy = vi.fn();
+      const patchSpy = vi.fn();
+
+      server.use(
+        http.get(`*/v1/employments/${employmentId}`, () =>
+          HttpResponse.json({
+            ...mockContractorEmploymentResponse,
+            data: {
+              ...mockContractorEmploymentResponse.data,
+              employment: {
+                ...mockContractorEmploymentResponse.data.employment,
+                id: employmentId,
+                country: { code: countryCode, name: countryCode },
+                contract_details: savedDetails,
+              },
+            },
+          }),
+        ),
+        http.get('*/v1/employments/*/contract-documents', () =>
+          HttpResponse.json({
+            data: {
+              ...mockContractDocumentsResponse.data,
+              contract_documents: [
+                {
+                  ...mockContractDocumentsResponse.data.contract_documents[0],
+                  id: 'draft-contract-document',
+                  status: 'draft',
+                  ...documentOverrides,
+                },
+              ],
+            },
+          }),
+        ),
+        http.post(
+          '*/v1/contractors/employments/*/contract-documents',
+          async ({ request }) => {
+            createSpy(await request.json());
+            return HttpResponse.json(mockContractDocumentCreatedResponse);
+          },
+        ),
+        http.patch(
+          '*/v1/contractors/employments/*/contract-documents/:contractDocumentId',
+          async ({ request, params }) => {
+            patchSpy(params.contractDocumentId, await request.json());
+            if (patchStatus !== 200) {
+              return HttpResponse.json(
+                { message: 'Unprocessable' },
+                { status: patchStatus },
+              );
+            }
+            return HttpResponse.json({
+              data: { contract_document: { id: 'draft-contract-document' } },
+            });
+          },
+        ),
+      );
+
+      mockRender.mockImplementation(
+        createMockRenderImplementation(MultiStepFormWithoutCountry),
+      );
+
+      render(
+        <ContractorOnboardingFlow
+          employmentId={employmentId}
+          countryCode={countryCode}
+          skipSteps={['select_country']}
+          initialValues={initialValues}
+          {...defaultProps}
+        />,
+        { wrapper: TestProviders },
+      );
+
+      await screen.findByText(/Step: Basic Information/i);
+      await waitFor(() => {
+        expect(screen.getByLabelText(/Full name/i)).toBeInTheDocument();
+      });
+      await waitFor(() => {
+        expect(screen.getByText(/Next Step/i)).toBeEnabled();
+      });
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Pricing Plan/i);
+      await fillContractorSubscription();
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Contract Details/i);
+      await waitFor(() => {
+        expect(screen.getByLabelText(/Services and Deliverables/i)).toHaveValue(
+          'Service and Deliverables project manager role',
+        );
+      });
+      patchSpy.mockClear();
+      createSpy.mockClear();
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Contract Preview/i);
+
+      return { createSpy, patchSpy };
+    };
+
+    it('should not send the contract details again when nothing changed in a country with a full form', async () => {
+      const { createSpy, patchSpy } = await continueFromContractDetails('PRT');
+
+      expect(patchSpy).not.toHaveBeenCalled();
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    it('should not send the contract details again when the company already signed the document', async () => {
+      const { createSpy, patchSpy } = await continueFromContractDetails('PRT', {
+        documentOverrides: {
+          status: 'awaiting_signatures',
+          signatories: [{ type: 'company', signed_at: '2026-09-16T10:00:00Z' }],
+        },
+        patchStatus: 422,
+      });
+
+      expect(patchSpy).not.toHaveBeenCalled();
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    it('should send the contract details that were only filled in through initialValues', async () => {
+      const { services_and_deliverables, ...prefilledDetails } =
+        savedContractDetails;
+      const { createSpy, patchSpy } = await continueFromContractDetails('PRT', {
+        savedDetails: { services_and_deliverables },
+        initialValues: prefilledDetails,
+      });
+
+      expect(patchSpy).toHaveBeenCalledWith('draft-contract-document', {
+        contract_document: savedContractDetails,
+        skip_ai_checks: false,
+      });
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    it('should send the contract details when only part of them is saved on the employment', async () => {
+      const { createSpy, patchSpy } = await continueFromContractDetails('SAU', {
+        savedDetails: { ...savedContractDetails, nationality: 'national' },
+      });
+
+      expect(patchSpy).toHaveBeenCalledWith('draft-contract-document', {
+        contract_document: savedContractDetails,
+        skip_ai_checks: false,
+      });
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+  });
+
   describe('submitting contract details with an existing contract document', () => {
     const usableContractDocument = {
       ...mockContractDocumentsResponse.data.contract_documents[0],
@@ -1053,6 +1236,47 @@ describe('ContractorOnboardingFlow', () => {
       expect(previewSpy).not.toHaveBeenCalledWith(
         'older-draft-contract-document',
       );
+    });
+
+    it('should not update nor create a contract document when going back and continuing without changes', async () => {
+      const { createSpy, patchSpy } = await submitContractDetails(() =>
+        HttpResponse.json({
+          data: { contract_document: { id: 'draft-contract-document' } },
+        }),
+      );
+
+      await screen.findByText(/Step: Contract Preview/i);
+      expect(patchSpy).toHaveBeenCalledTimes(1);
+
+      (await screen.findByText(/^Back$/)).click();
+      await screen.findByText(/Step: Contract Details/i);
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Contract Preview/i);
+
+      expect(patchSpy).toHaveBeenCalledTimes(1);
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    it('should save again when going back and continuing without changes if the list still shows another document than the one saved', async () => {
+      const { createSpy, patchSpy } = await submitContractDetails(() =>
+        HttpResponse.json(
+          { errors: { base: ['Document already signed'] } },
+          { status: 422 },
+        ),
+      );
+
+      await screen.findByText(/Step: Contract Preview/i);
+      expect(createSpy).toHaveBeenCalledTimes(1);
+
+      (await screen.findByText(/^Back$/)).click();
+      await screen.findByText(/Step: Contract Details/i);
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Contract Preview/i);
+
+      expect(patchSpy).toHaveBeenCalledTimes(2);
+      expect(createSpy).toHaveBeenCalledTimes(2);
     });
 
     it('should create a contract document when the update is rejected with a 422', async () => {

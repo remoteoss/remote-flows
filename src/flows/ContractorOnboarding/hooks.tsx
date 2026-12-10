@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FieldValues } from 'react-hook-form';
+import equal from 'fast-deep-equal';
 import omit from 'lodash.omit';
 import { $TSFixMe, JSFFields, NestedMeta } from '@/src/types/remoteFlows';
 import {
@@ -77,6 +78,7 @@ import {
   disabledInviteButtonEmploymentStatus,
   StepKeys,
   getBasicInformationSchemaVersion,
+  isNationalityCountryCode,
 } from '@/src/flows/ContractorOnboarding/utils';
 import {
   useCreateEmployment,
@@ -816,6 +818,9 @@ export const useContractorOnboarding = ({
   const submittedContractDetailsRef = useRef<FieldValues | undefined>(
     undefined,
   );
+  const savedContractDetailsRef = useRef<
+    { contractDocumentId: string; values: FieldValues } | undefined
+  >(undefined);
 
   const currencyCodes = useMemo(
     () => currencies?.map(({ code }: { code: string }) => code),
@@ -1424,6 +1429,46 @@ export const useContractorOnboarding = ({
         const usableContractDocument =
           getUsableContractDocument(contractDocuments);
 
+        const hasExtraDocumentFields =
+          internalCountryCode === 'GBR' ||
+          isNationalityCountryCode(internalCountryCode ?? '');
+        const hasSavedContractDetails =
+          Object.keys(employmentContractDetails ?? {}).length > 0;
+        const savedInSession =
+          savedContractDetailsRef.current?.contractDocumentId ===
+          usableContractDocument?.id
+            ? savedContractDetailsRef.current?.values
+            : undefined;
+        const savedContractDetails =
+          savedInSession ??
+          (hasSavedContractDetails && !hasExtraDocumentFields
+            ? getInitialValues(
+                stepFields.contract_details,
+                employmentContractDetails,
+              )
+            : undefined);
+        if (
+          usableContractDocument &&
+          savedContractDetails &&
+          equal(
+            omit(
+              values,
+              'services_and_deliverables_ai_warning',
+              'services_and_deliverables_error_skippable',
+            ),
+            omit(
+              savedContractDetails,
+              'services_and_deliverables_ai_warning',
+              'services_and_deliverables_error_skippable',
+            ),
+          )
+        ) {
+          setInternalContractDocumentId(usableContractDocument.id);
+          return {
+            data: { contract_document: { id: usableContractDocument.id } },
+          };
+        }
+
         setIsSavingContractDetails(true);
         try {
           const createContractDocument = () =>
@@ -1478,6 +1523,10 @@ export const useContractorOnboarding = ({
             } as Record<StepKeys, FieldValues>);
           }
           submittedContractDetailsRef.current = values;
+          savedContractDetailsRef.current = {
+            contractDocumentId,
+            values,
+          };
 
           return response;
         } catch (error) {
