@@ -11,10 +11,14 @@ import {
   postV1EmploymentsEmploymentIdContractOrigin,
   deleteV1ContractorsEmploymentsEmploymentIdContractorCorSubscription,
   Country,
+  CreateContractDocument,
   PostV1EmploymentsEmploymentIdContractOriginData,
 } from '@/src/client';
 import { useClient } from '@/src/context';
-import { useCreateContractorContractDocument } from '@/src/common/contract-documents/api';
+import {
+  useCreateContractorContractDocument,
+  useUpdateContractorContractDocument,
+} from '@/src/common/contract-documents/api';
 export {
   useCreateContractorContractDocument,
   useGetContractDocumentSignatureSchema,
@@ -389,6 +393,9 @@ export const useUpdateUKandSaudiFields = (
   createContractorContractDocumentMutation: ReturnType<
     typeof useCreateContractorContractDocument
   >,
+  updateContractorContractDocumentMutation: ReturnType<
+    typeof useUpdateContractorContractDocument
+  >,
   uploadFileMutation: ReturnType<typeof useUploadFile>,
   parsedValues: FieldValues,
 ) => {
@@ -396,9 +403,29 @@ export const useUpdateUKandSaudiFields = (
     mutationToPromise(uploadFileMutation);
   const { mutateAsyncOrThrow: createContractorContractDocumentMutationAsync } =
     mutationToPromise(createContractorContractDocumentMutation);
+  const { mutateAsyncOrThrow: updateContractorContractDocumentMutationAsync } =
+    mutationToPromise(updateContractorContractDocumentMutation);
 
   return {
-    mutateAsync: async ({ employmentId }: { employmentId: string }) => {
+    mutateAsync: async ({
+      employmentId,
+      contractDocumentId,
+    }: {
+      employmentId: string;
+      contractDocumentId?: string;
+    }) => {
+      const saveContractDocument = (payload: CreateContractDocument) =>
+        contractDocumentId
+          ? updateContractorContractDocumentMutationAsync({
+              employmentId,
+              contractDocumentId,
+              payload,
+            })
+          : createContractorContractDocumentMutationAsync({
+              employmentId,
+              payload,
+            });
+
       const {
         nationality_status: nationalityStatus,
         ir35: ir35Status,
@@ -415,10 +442,7 @@ export const useUpdateUKandSaudiFields = (
         },
       };
       if (ir35Status) {
-        await createContractorContractDocumentMutationAsync({
-          employmentId: employmentId,
-          payload: ir35ContractDetailsPayload,
-        });
+        await saveContractDocument(ir35ContractDetailsPayload);
 
         if (ir35SdsFile) {
           return uploadFileMutationAsync({
@@ -431,10 +455,7 @@ export const useUpdateUKandSaudiFields = (
       }
       // nationality status is sent for the countries SAU, KWT, OMN, QAT, BHR
       if (nationalityStatus) {
-        return createContractorContractDocumentMutationAsync({
-          employmentId: employmentId,
-          payload: nationalityContractDetailsPayload,
-        });
+        return saveContractDocument(nationalityContractDetailsPayload);
       }
 
       return Promise.resolve();

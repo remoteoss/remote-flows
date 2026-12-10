@@ -92,3 +92,17 @@ export const getLatestContractDocument = (
         : latest,
     undefined,
   );
+
+export const getUsableContractDocument = (
+  contractDocuments: ContractDocumentItem[] | undefined,
+): ContractDocumentItem | undefined =>
+  getLatestContractDocument(
+    contractDocuments?.filter(
+      ({ status }) => status === 'draft' || status === 'awaiting_signatures',
+    ),
+  );
+
+export const isContractDocumentSigned = (
+  contractDocument: ContractDocumentItem | undefined,
+): boolean =>
+  Boolean(contractDocument?.signatories.some(({ signed_at }) => signed_at));
