@@ -316,6 +316,46 @@ export async function getPublicHolidays(
   return holidays;
 }
 
+export async function getBlockedStartDates(
+  page: Page,
+  countryCode: string,
+): Promise<string[]> {
+  const response = await page.request.get(
+    `/v1/countries/${countryCode}/employment_basic_information?skip_benefits=true`,
+  );
+  expect(
+    response.ok(),
+    `GET basic information schema for ${countryCode} returned ${response.status()}`,
+  ).toBe(true);
+  const body = (await response.json()) as {
+    data?: {
+      properties?: {
+        provisional_start_date?: {
+          'x-jsf-presentation'?: {
+            blockedDates?: string[];
+          };
+        };
+      };
+    };
+  };
+
+  return (
+    body.data?.properties?.provisional_start_date?.['x-jsf-presentation']
+      ?.blockedDates ?? []
+  );
+}
+
+export async function getExcludedStartDates(
+  page: Page,
+  countryCode: string,
+): Promise<string[]> {
+  const [holidays, blockedDates] = await Promise.all([
+    getPublicHolidays(page, countryCode),
+    getBlockedStartDates(page, countryCode),
+  ]);
+  return [...holidays, ...blockedDates];
+}
+
 export async function clickAndWaitForSave(
   page: Page,
   trigger: Locator,

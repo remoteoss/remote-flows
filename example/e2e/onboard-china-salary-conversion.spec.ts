@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import {
   fillTextField,
-  getPublicHolidays,
+  getExcludedStartDates,
   setupVercelBypass,
 } from './helpers/general';
 import {
@@ -36,7 +36,7 @@ test.describe('Onboard China employee', () => {
       country_id: 'Portugal',
       tax_job_category: 'Finance',
       provisional_start_date: 'auto',
-      excluded_start_dates: await getPublicHolidays(page, 'CHN'),
+      excluded_start_dates: await getExcludedStartDates(page, 'CHN'),
       has_seniority_date: 'no',
     });
     await expect(stepTitle).toHaveText('Contract Details');

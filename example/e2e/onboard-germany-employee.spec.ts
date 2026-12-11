@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { getPublicHolidays, setupVercelBypass } from './helpers/general';
+import { getExcludedStartDates, setupVercelBypass } from './helpers/general';
 import {
   fillOnboardingIntroductionForm,
   fillOnboardingStep1Form,
@@ -52,7 +52,7 @@ test.describe('Onboard Germany employee', () => {
       country_id: 'Portugal',
       tax_job_category: 'Finance',
       provisional_start_date: 'auto',
-      excluded_start_dates: await getPublicHolidays(page, 'DEU'),
+      excluded_start_dates: await getExcludedStartDates(page, 'DEU'),
       has_seniority_date: 'no',
     });
 
