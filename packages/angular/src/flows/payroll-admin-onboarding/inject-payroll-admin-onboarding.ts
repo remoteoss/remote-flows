@@ -1,11 +1,4 @@
-import {
-  computed,
-  effect,
-  inject,
-  signal,
-  Signal,
-  untracked,
-} from '@angular/core';
+import { computed, inject, linkedSignal, signal, Signal } from '@angular/core';
 import {
   injectMutation,
   injectQuery,
@@ -14,13 +7,16 @@ import {
   createGPEmploymentMutation,
   type GPAdminForm,
   gpFormSchemaOptions,
+  type GPStepError,
   gpLegalEntitiesOptions,
   inviteGPEmployeeMutation,
   selectGPFormSchema,
   selectGPLegalEntities,
   type SubmitError,
+  toGPStepError,
   toGPSubmitError,
   updateGPAdministrativeDetailsMutation,
+  updateGPBasicInformationMutation,
   updateGPContractDetailsMutation,
 } from '@remoteoss/remote-flows-core';
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
@@ -39,30 +35,33 @@ const FORM_BY_STEP: Partial<Record<PayrollAdminStep, GPAdminForm>> = {
   administrative_details: 'global_payroll_administrative_details',
 };
 
-const NEXT_STEP: Record<PayrollAdminStep, PayrollAdminStep> = {
+const NEXT_STEP: Partial<Record<PayrollAdminStep, PayrollAdminStep>> = {
   basic_information: 'contract_details',
   contract_details: 'administrative_details',
   administrative_details: 'invite',
-  invite: 'done',
-  done: 'done',
 };
+
+type FormSchema = ReturnType<typeof selectGPFormSchema>;
 
 type PayrollAdminOnboardingOptions = {
   companyId: Signal<string>;
   countryCode: Signal<string>;
   legalEntityId: Signal<string | undefined>;
+  onSuccess?: (data: unknown) => void;
+  onError?: (error: GPStepError) => void;
 };
 
 export function injectPayrollAdminOnboarding({
   companyId,
   countryCode,
   legalEntityId,
+  onSuccess,
+  onError,
 }: PayrollAdminOnboardingOptions) {
   const client = inject(REMOTE_CLIENT);
 
   const step = signal<PayrollAdminStep>('basic_information');
   const employmentId = signal<string | null>(null);
-  const failure = signal<{ error: unknown; form?: GPAdminForm } | null>(null);
   const isValidating = signal(false);
 
   const legalEntities = injectQuery(() => ({
@@ -101,33 +100,35 @@ export function injectPayrollAdminOnboarding({
 
   const store = createFormStore({ schema });
 
+  const failure = linkedSignal<
+    { step: PayrollAdminStep; countryCode: string },
+    { error: unknown; form?: GPAdminForm; schema?: FormSchema } | null
+  >({
+    source: () => ({ step: step(), countryCode: countryCode() }),
+    computation: () => null,
+  });
+
   const submitError = computed<SubmitError | null>(() => {
     const current = failure();
     return current
-      ? toGPSubmitError(current.error, current.form, store.isShownOnField)
+      ? toGPSubmitError(
+          current.error,
+          current.form,
+          current.schema === schema() ? store.isShownOnField : undefined,
+        )
       : null;
   });
-
-  const context = computed(() => [
-    step(),
-    schema(),
-    companyId(),
-    countryCode(),
-    resolvedLegalEntityId(),
-  ]);
 
   function clearSubmitError() {
     failure.set(null);
     store.clearServerErrors();
   }
 
-  effect(() => {
-    context();
-    untracked(clearSubmitError);
-  });
-
   const createEmployment = injectMutation(() =>
     createGPEmploymentMutation(client),
+  );
+  const updateBasicInformation = injectMutation(() =>
+    updateGPBasicInformationMutation(client),
   );
   const updateContractDetails = injectMutation(() =>
     updateGPContractDetailsMutation(client),
@@ -141,6 +142,7 @@ export function injectPayrollAdminOnboarding({
     () =>
       isValidating() ||
       createEmployment.isPending() ||
+      updateBasicInformation.isPending() ||
       updateContractDetails.isPending() ||
       updateAdministrativeDetails.isPending() ||
       invite.isPending(),
@@ -164,36 +166,48 @@ export function injectPayrollAdminOnboarding({
       (Boolean(currentForm()) && !schema() && !schemaQuery.error()),
   );
 
-  async function saveStep(values: Record<string, unknown>) {
+  async function saveStep(
+    submittedStep: PayrollAdminStep,
+    values: Record<string, unknown>,
+  ): Promise<unknown> {
     const id = employmentId();
-    switch (step()) {
+    switch (submittedStep) {
       case 'basic_information': {
+        if (id) {
+          const response = await updateBasicInformation.mutateAsync({
+            employmentId: id,
+            basicInformation: values,
+          });
+          return response.data;
+        }
         const legalEntity = resolvedLegalEntityId();
         if (!legalEntity) {
           throw new Error('No legal entity with global payroll enabled.');
         }
-        const newId = await createEmployment.mutateAsync({
+        const created = await createEmployment.mutateAsync({
           countryCode: countryCode(),
           legalEntityId: legalEntity,
           basicInformation: values,
         });
-        employmentId.set(newId);
-        return;
+        employmentId.set(created.employmentId);
+        return created.data;
       }
-      case 'contract_details':
-        await updateContractDetails.mutateAsync({
+      case 'contract_details': {
+        const response = await updateContractDetails.mutateAsync({
           employmentId: id as string,
           contractDetails: values,
         });
-        return;
-      case 'administrative_details':
-        await updateAdministrativeDetails.mutateAsync({
+        return response.data;
+      }
+      case 'administrative_details': {
+        const response = await updateAdministrativeDetails.mutateAsync({
           employmentId: id as string,
           administrativeDetails: values,
         });
-        return;
+        return response.data;
+      }
       default:
-        return;
+        return undefined;
     }
   }
 
@@ -201,24 +215,27 @@ export function injectPayrollAdminOnboarding({
     if (!schema() || isSubmitting()) {
       return;
     }
-    const submittedContext = context();
+    const submittedStep = step();
+    const submittedSchema = schema();
     const submittedForm = currentForm();
     clearSubmitError();
     isValidating.set(true);
     try {
-      const { hasErrors } = await store.submit();
+      const { hasErrors, values } = await store.submit();
       if (hasErrors) {
         return;
       }
-      await saveStep(await store.parse());
-      step.update((current) => NEXT_STEP[current]);
+      const data = await saveStep(submittedStep, values);
+      onSuccess?.(data);
+      goToNextStep(submittedStep);
     } catch (error) {
-      if (submittedContext === context()) {
-        failure.set({ error, form: submittedForm });
+      failure.set({ error, form: submittedForm, schema: submittedSchema });
+      if (submittedSchema === schema()) {
         store.showServerErrors(
           toGPSubmitError(error, submittedForm).fieldErrors,
         );
       }
+      onError?.(toGPStepError(error, submittedForm));
     } finally {
       isValidating.set(false);
     }
@@ -231,17 +248,30 @@ export function injectPayrollAdminOnboarding({
     }
     failure.set(null);
     try {
-      await invite.mutateAsync({ employmentId: id });
-      step.set('done');
+      const response = await invite.mutateAsync({ employmentId: id });
+      onSuccess?.(response.data);
+      if (step() === 'invite') {
+        step.set('done');
+      }
     } catch (error) {
       failure.set({ error });
+      onError?.(toGPStepError(error));
     }
   }
 
-  function skipToInvite() {
-    if (step() === 'administrative_details') {
-      step.set('invite');
+  function goToNextStep(from: PayrollAdminStep) {
+    const nextStep = NEXT_STEP[from];
+    if (nextStep) {
+      step.set(nextStep);
     }
+  }
+
+  function next() {
+    goToNextStep(step());
+  }
+
+  function goToStep(target: Exclude<PayrollAdminStep, 'done'>) {
+    step.set(target);
   }
 
   return {
@@ -255,6 +285,7 @@ export function injectPayrollAdminOnboarding({
     isSubmitting,
     onSubmit,
     sendInvite,
-    skipToInvite,
+    next,
+    goToStep,
   };
 }

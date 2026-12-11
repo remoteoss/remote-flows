@@ -21,7 +21,7 @@ const DESCRIPTOR_KEYS = [
   'source',
 ];
 
-function asRecord(value: unknown): ErrorRecord | undefined {
+export function asRecord(value: unknown): ErrorRecord | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as ErrorRecord)
     : undefined;

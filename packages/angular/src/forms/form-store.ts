@@ -201,6 +201,7 @@ export function createFormStore({
     return {
       nodes: synced.nodes,
       group,
+      parse: synced.parse,
       serverErrors: createServerErrors(group, () => fieldControls(fields())),
     };
   });
@@ -268,16 +269,15 @@ export function createFormStore({
       : [];
   });
 
-  async function validate() {
-    const current = form();
-    if (!current) {
-      return {};
-    }
+  async function validateValues(
+    current: NonNullable<ReturnType<typeof form>>,
+    submittedValues: Values,
+  ) {
+    let rawValues = submittedValues;
     for (let pass = 1; ; pass++) {
-      const rawValues = current.group.getRawValue();
-      const errors = await engine.validate(rawValues);
-      if (!errors || current !== form()) {
-        return errors;
+      const validation = await engine.validate(rawValues);
+      if (!validation?.isCurrent || current !== form()) {
+        return { validation, rawValues };
       }
       const forcedValues =
         pass <= MAX_VALIDATION_PASSES &&
@@ -294,11 +294,24 @@ export function createFormStore({
           rawValues,
           current.serverErrors.clearControl,
         );
-        applyErrors(current.group, errors);
+        applyErrors(current.group, validation.errors);
         revision.update((count) => count + 1);
-        return errors;
+        return { validation, rawValues };
       }
+      rawValues = current.group.getRawValue();
     }
+  }
+
+  async function validate() {
+    const current = form();
+    if (!current) {
+      return {};
+    }
+    const { validation } = await validateValues(
+      current,
+      current.group.getRawValue(),
+    );
+    return validation?.isCurrent ? validation.errors : null;
   }
 
   effect((onCleanup) => {
@@ -316,18 +329,27 @@ export function createFormStore({
     untracked(() => void validate());
   });
 
-  async function submit() {
-    form()?.group.markAllAsTouched();
-    let errors = await validate();
-    while (errors === null) {
-      errors = await validate();
+  async function submit(): Promise<{ hasErrors: boolean; values: Values }> {
+    const current = form();
+    if (!current) {
+      return { hasErrors: false, values: {} };
     }
-    return { hasErrors: Object.keys(errors).length > 0 };
+    current.group.markAllAsTouched();
+    const { validation, rawValues } = await validateValues(
+      current,
+      current.group.getRawValue(),
+    );
+    const hasErrors = Object.keys(validation?.errors ?? {}).length > 0;
+    const parse = validation?.parse ?? current.parse;
+    return {
+      hasErrors,
+      values: hasErrors ? {} : await parse(rawValues),
+    };
   }
 
   async function parse() {
     const current = form();
-    return current ? engine.parse(current.group.getRawValue()) : {};
+    return current ? current.parse(current.group.getRawValue()) : {};
   }
 
   function isShownOnField(fieldError: NormalizedFieldError) {

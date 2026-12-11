@@ -26,6 +26,7 @@ export type HeadlessFormControllerConfig = {
 export type HeadlessFormValidation = {
   result: ValidationResult;
   isCurrent: boolean;
+  parse: (values: FieldValues) => Promise<FieldValues>;
 };
 
 export type HeadlessFormController = {
@@ -53,6 +54,10 @@ export function createHeadlessFormController(
 ): HeadlessFormController {
   const convertFiles = config?.convertFiles ?? passthroughFiles;
   const listeners = new Set<() => void>();
+  const parseWith =
+    (fields: JSONSchemaFormResultWithFieldsets['fields']) =>
+    (values: FieldValues) =>
+      parseJSFToValidate(values, fields, { convertFiles });
 
   let hasSynced = false;
   let currentSchema: Schema | undefined;
@@ -141,20 +146,26 @@ export function createHeadlessFormController(
       nextValues,
       convertFiles,
     );
-    if (run !== validationRun || activeForm !== form) {
-      // Validating mutates the form's field state, so a run that a newer one
-      // or a rebuild replaced checks its own values on a throwaway form.
+    const checkOnIsolatedForm = () => {
       const isolatedForm = buildHeadlessForm(
         activeSchema,
         'buildOnce',
         parsedValues,
         resolveBuildOptions(activeOptions),
       );
+      const result = isolatedForm.handleValidation(
+        withFieldsetObjects(parsedValues, isolatedForm.fields),
+      );
+      return { result, fields: isolatedForm.fields };
+    };
+    if (run !== validationRun || activeForm !== form) {
+      // Validating mutates the form's field state, so a run that a newer one
+      // or a rebuild replaced checks its own values on a throwaway form.
+      const isolated = checkOnIsolatedForm();
       return {
-        result: isolatedForm.handleValidation(
-          withFieldsetObjects(parsedValues, isolatedForm.fields),
-        ),
+        result: isolated.result,
         isCurrent: false,
+        parse: parseWith(isolated.fields),
       };
     }
     // An untouched fieldset has no value, so jsf v1 reports one error for the
@@ -169,7 +180,11 @@ export function createHeadlessFormController(
     };
     revision += 1;
     notify();
-    return { result, isCurrent: true };
+    return {
+      result,
+      isCurrent: true,
+      parse: (values) => parseWith(checkOnIsolatedForm().fields)(values),
+    };
   }
 
   async function handleValidation(

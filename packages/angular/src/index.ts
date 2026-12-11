@@ -1,5 +1,6 @@
 export { provideRemoteFlows } from './provide-remote-flows';
 export type {
+  GPStepError,
   NormalizedFieldError,
   SubmitError,
 } from '@remoteoss/remote-flows-core';
