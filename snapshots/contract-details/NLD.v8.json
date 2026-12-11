@@ -20,7 +20,6 @@
       "holiday_allowance",
       "holiday_allowance_payment_frequency",
       "it_equipment",
-      "notice_period",
       "notice_period_choice",
       "probation_length",
       "role_description",
@@ -51,7 +50,7 @@
       "has_signing_bonus",
       "holiday_allowance",
       "holiday_allowance_payment_frequency",
-      "notice_period",
+      "notice_period_choice",
       "probation_length",
       "role_description",
       "sick_leave_pay.sick_leave_pay_cap_70",
@@ -74,8 +73,8 @@
     "default_weekly_hours": "number",
     "probation_length": "radio",
     "has_notice_period": "radio",
-    "notice_period_choice": "hidden",
-    "notice_period": "number",
+    "notice_period_choice": "radio",
+    "notice_period": "hidden",
     "available_pto_type": "radio",
     "available_pto": "number",
     "sick_leave_pay.sick_leave_percentage": "radio",
@@ -204,6 +203,18 @@
         "default_weekly_hours",
         "part_time_salary_confirmation"
       ],
+      "removedRequired": []
+    },
+    "notice_period_choice=recommended": {
+      "addedVisible": ["notice_period"],
+      "removedVisible": [],
+      "addedRequired": ["notice_period"],
+      "removedRequired": []
+    },
+    "notice_period_choice=custom": {
+      "addedVisible": ["notice_period"],
+      "removedVisible": [],
+      "addedRequired": ["notice_period"],
       "removedRequired": []
     },
     "sick_leave_pay.sick_leave_percentage=100%": {
