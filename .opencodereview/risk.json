@@ -33,6 +33,7 @@
     "MIGRATION.md",
     "example/api/**",
     "example/dev_server.js",
+    "example/e2e/**",
     "example/vercel.json",
     "src/flows/**",
     "src/components/**",
