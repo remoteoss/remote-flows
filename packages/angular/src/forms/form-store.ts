@@ -8,6 +8,7 @@ import {
 import {
   createFormEngine,
   getIn,
+  shouldForceLockedDefault,
   type FieldNode,
   type HeadlessFormOptions,
   type NormalizedFieldError,
@@ -19,6 +20,8 @@ import { createServerErrors, setControlError } from './server-errors';
 
 type Values = Record<string, unknown>;
 type Schema = Record<string, unknown>;
+
+const MAX_VALIDATION_PASSES = 5;
 
 type CreateFormStoreArgs = {
   schema: Signal<Schema | undefined>;
@@ -89,11 +92,10 @@ function pathOf(control: AbstractControl): Path {
   return path;
 }
 
-function syncLocked(
+function forEachControl(
   nodes: FieldNode[],
   group: FormGroup,
-  values: Values,
-  clearServerError: (control: AbstractControl) => void,
+  visit: (node: FieldNode, control: AbstractControl) => void,
 ) {
   for (const node of nodes) {
     const control = group.controls[node.name];
@@ -101,31 +103,54 @@ function syncLocked(
       continue;
     }
     if (node.kind === 'fieldset' && control instanceof FormGroup) {
-      syncLocked(node.children, control, values, clearServerError);
+      forEachControl(node.children, control, visit);
     } else if (node.kind === 'array' && node.array) {
       const { itemFields } = node.array;
-      (control as FormArray).controls.forEach((row) =>
-        syncLocked(itemFields, row as FormGroup, values, clearServerError),
-      );
+      for (const row of (control as FormArray).controls) {
+        forEachControl(itemFields, row as FormGroup, visit);
+      }
     } else if (node.kind === 'control') {
-      const locked = node.meta().disabled;
-      const lockedDefault = node.lockedDefault(values);
-      const forcesValue =
-        lockedDefault !== undefined && control.value !== lockedDefault;
-      const togglesLock = locked === control.enabled;
-      if (forcesValue || togglesLock) {
-        clearServerError(control);
-      }
-      if (forcesValue) {
-        control.setValue(lockedDefault, { emitEvent: false });
-      }
-      if (locked && control.enabled) {
-        control.disable({ emitEvent: false });
-      } else if (!locked && control.disabled) {
-        control.enable({ emitEvent: false });
-      }
+      visit(node, control);
     }
   }
+}
+
+function forceLockedDefaults(
+  nodes: FieldNode[],
+  group: FormGroup,
+  values: Values,
+  clearServerError: (control: AbstractControl) => void,
+): boolean {
+  let forcedValues = false;
+  forEachControl(nodes, group, (node, control) => {
+    const lockedDefault = node.lockedDefault(values);
+    if (shouldForceLockedDefault(control.value, lockedDefault)) {
+      clearServerError(control);
+      control.setValue(lockedDefault, { emitEvent: false });
+      forcedValues = true;
+    }
+  });
+  return forcedValues;
+}
+
+function syncDisabled(
+  nodes: FieldNode[],
+  group: FormGroup,
+  values: Values,
+  clearServerError: (control: AbstractControl) => void,
+) {
+  forEachControl(nodes, group, (node, control) => {
+    const locked = node.meta(values).disabled;
+    if (locked !== control.enabled) {
+      return;
+    }
+    clearServerError(control);
+    if (locked) {
+      control.disable({ emitEvent: false });
+    } else {
+      control.enable({ emitEvent: false });
+    }
+  });
 }
 
 function applyErrors(control: AbstractControl, errors: Values) {
@@ -153,6 +178,8 @@ export function createFormStore({
 }: CreateFormStoreArgs) {
   const engine = createFormEngine(options);
 
+  // Bumped after each validation (which follows every value change) and after a row is added or removed.
+  // fields() reads the raw form values, which are not a signal, so this is what makes it recompute.
   const revision = signal(0);
 
   const form = computed(() => {
@@ -182,11 +209,12 @@ export function createFormStore({
     nodes: FieldNode[],
     group: FormGroup,
     base: string,
+    values: Values,
   ): FieldView[] {
     return nodes.flatMap((node): FieldView[] => {
-      const meta = node.meta();
+      const meta = node.meta(values);
       // Hidden fields keep their control and value but never reach a partner's components, as in React.
-      if (!node.isVisible() || meta.inputType === 'hidden') {
+      if (!node.isVisible(values) || meta.inputType === 'hidden') {
         return [];
       }
       const key = base ? `${base}.${node.name}` : node.name;
@@ -198,7 +226,7 @@ export function createFormStore({
             key,
             meta,
             control,
-            children: toViews(node.children, control, key),
+            children: toViews(node.children, control, key, values),
             array: null,
           },
         ];
@@ -222,7 +250,7 @@ export function createFormStore({
               control.removeAt(control.controls.indexOf(row));
               revision.update((count) => count + 1);
             },
-            fields: toViews(config.itemFields, row, `${key}.${index}`),
+            fields: toViews(config.itemFields, row, `${key}.${index}`, values),
           })),
         };
         return [{ key, meta, control, children: [], array }];
@@ -235,7 +263,9 @@ export function createFormStore({
   const fields: Signal<FieldView[]> = computed(() => {
     revision();
     const current = form();
-    return current ? toViews(current.nodes, current.group, '') : [];
+    return current
+      ? toViews(current.nodes, current.group, '', current.group.getRawValue())
+      : [];
   });
 
   async function validate() {
@@ -243,19 +273,32 @@ export function createFormStore({
     if (!current) {
       return {};
     }
-    const rawValues = current.group.getRawValue();
-    const errors = await engine.validate(rawValues);
-    if (errors && current === form()) {
-      syncLocked(
-        current.nodes,
-        current.group,
-        rawValues,
-        current.serverErrors.clearControl,
-      );
-      applyErrors(current.group, errors);
-      revision.update((count) => count + 1);
+    for (let pass = 1; ; pass++) {
+      const rawValues = current.group.getRawValue();
+      const errors = await engine.validate(rawValues);
+      if (!errors || current !== form()) {
+        return errors;
+      }
+      const forcedValues =
+        pass <= MAX_VALIDATION_PASSES &&
+        forceLockedDefaults(
+          current.nodes,
+          current.group,
+          rawValues,
+          current.serverErrors.clearControl,
+        );
+      if (!forcedValues) {
+        syncDisabled(
+          current.nodes,
+          current.group,
+          rawValues,
+          current.serverErrors.clearControl,
+        );
+        applyErrors(current.group, errors);
+        revision.update((count) => count + 1);
+        return errors;
+      }
     }
-    return errors;
   }
 
   effect((onCleanup) => {
