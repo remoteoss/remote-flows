@@ -5,7 +5,9 @@ import {
   gpFormSchemaOptions,
   selectGPFormSchema,
   selectGPLegalEntities,
+  toGPStepError,
   toGPSubmitError,
+  updateGPBasicInformationMutation,
 } from './gpAdminOnboarding';
 
 type Recorded = { url: URL; method: string; body: unknown };
@@ -98,14 +100,17 @@ describe('createGPEmploymentMutation', () => {
     basicInformation: { name: 'Ana' },
   };
 
-  it('creates a global payroll employee and returns its id', async () => {
+  it('creates a global payroll employee and returns its id and the response', async () => {
     const { client, requests } = fakeClient(201, {
       data: { employment: { id: 'emp-1' } },
     });
 
     await expect(
       createGPEmploymentMutation(client).mutationFn(args),
-    ).resolves.toBe('emp-1');
+    ).resolves.toEqual({
+      employmentId: 'emp-1',
+      data: { data: { employment: { id: 'emp-1' } } },
+    });
     expect(requests[0].method).toBe('POST');
     expect(requests[0].body).toEqual({
       type: 'global_payroll_employee',
@@ -133,6 +138,41 @@ describe('createGPEmploymentMutation', () => {
       body,
       errors: body.errors,
     });
+  });
+});
+
+describe('updateGPBasicInformationMutation', () => {
+  const args = { employmentId: 'emp-1', basicInformation: { name: 'Ana' } };
+
+  it('updates the basic information of the existing employment', async () => {
+    const { client, requests } = fakeClient(200, {
+      data: { employment: { id: 'emp-1' } },
+    });
+
+    const response =
+      await updateGPBasicInformationMutation(client).mutationFn(args);
+
+    expect(response.data).toEqual({ data: { employment: { id: 'emp-1' } } });
+    expect(requests[0].method).toBe('PUT');
+    expect(requests[0].url.pathname).toBe(
+      '/v2/employments/emp-1/basic-information',
+    );
+    expect(requests[0].body).toEqual({ basic_information: { name: 'Ana' } });
+  });
+
+  it('rejects with a RequestError when the API refuses the update', async () => {
+    const body = {
+      message: 'Unprocessable Entity',
+      errors: { basic_information: { personal_email: ['is invalid'] } },
+    };
+    const { client } = fakeClient(422, body);
+
+    const error = await updateGPBasicInformationMutation(client)
+      .mutationFn(args)
+      .catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(RequestError);
+    expect(error).toMatchObject({ status: 422, body });
   });
 });
 
@@ -274,5 +314,33 @@ describe('toGPSubmitError', () => {
         'global_payroll_basic_information',
       ).message,
     ).toBe('Something went wrong. Please try again.');
+  });
+});
+
+describe('toGPStepError', () => {
+  it('keeps the error, the API body and the field errors of the submitted form', () => {
+    const body = {
+      message: 'Unprocessable Entity',
+      errors: { basic_information: { name: ['is required'] } },
+    };
+    const error = new RequestError(422, body);
+
+    expect(toGPStepError(error, 'global_payroll_basic_information')).toEqual({
+      error,
+      rawError: body,
+      fieldErrors: [
+        { field: 'name', messages: ['is required'], userFriendlyLabel: 'name' },
+      ],
+    });
+  });
+
+  it('wraps an error without an API body', () => {
+    const error = new Error('No legal entity with global payroll enabled.');
+
+    expect(toGPStepError(error)).toEqual({
+      error,
+      rawError: { message: 'No legal entity with global payroll enabled.' },
+      fieldErrors: [],
+    });
   });
 });

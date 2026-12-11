@@ -1,6 +1,6 @@
 import { toFieldNodes } from './fieldTree';
 import type { FieldNode } from './fieldTree';
-import { getInitialValues } from './form';
+import { getInitialValues, parseJSFToValidate } from './form';
 import type { HeadlessFormOptions } from './headlessForm';
 import { createHeadlessFormController } from './headlessFormController';
 
@@ -12,6 +12,13 @@ type FormErrors = Record<string, unknown>;
 export type SyncedForm = {
   nodes: FieldNode[];
   initialValues: (defaults: Values) => Values;
+  parse: (values: Values) => Promise<Values>;
+};
+
+export type FormValidation = {
+  errors: FormErrors;
+  isCurrent: boolean;
+  parse: (values: Values) => Promise<Values>;
 };
 
 export type FormEngine = {
@@ -19,9 +26,13 @@ export type FormEngine = {
     schema: Schema | undefined,
     initialValues?: Values,
   ) => SyncedForm | null;
-  validate: (values: Values) => Promise<FormErrors | null>;
-  parse: (values: Values) => Promise<Values>;
+  validate: (values: Values) => Promise<FormValidation | null>;
 };
+
+const parseWith = (fields: JsfFields) => (values: Values) =>
+  parseJSFToValidate(values, fields, {
+    convertFiles: async (files) => files,
+  });
 
 export function createFormEngine(options?: HeadlessFormOptions): FormEngine {
   const controller = createHeadlessFormController();
@@ -41,16 +52,20 @@ export function createFormEngine(options?: HeadlessFormOptions): FormEngine {
             >,
         ),
         initialValues: (defaults) => getInitialValues(fields, defaults),
+        parse: parseWith(fields),
       };
     },
     validate: async (values) => {
       const outcome = await controller.validate(values);
-      if (!outcome?.isCurrent) {
+      if (!outcome) {
         return null;
       }
       const result = outcome.result as { formErrors?: FormErrors };
-      return result.formErrors ?? {};
+      return {
+        errors: result.formErrors ?? {},
+        isCurrent: outcome.isCurrent,
+        parse: outcome.parse,
+      };
     },
-    parse: (values) => controller.parseFormValues(values),
   };
 }

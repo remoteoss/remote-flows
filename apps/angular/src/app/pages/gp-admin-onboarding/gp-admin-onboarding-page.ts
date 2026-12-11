@@ -61,7 +61,7 @@ const STEP_TITLES: Record<string, string> = {
                   <button
                     mat-stroked-button
                     type="button"
-                    (click)="flow.bag.skipToInvite()"
+                    (click)="flow.bag.goToStep('invite')"
                   >
                     Skip
                   </button>

@@ -22,7 +22,7 @@ Not shared yet:
 - Global Payroll also behaves differently in the two packages:
   - **Legal entity.** When `legalEntityId` is not given, React takes the company's first legal entity with Global Payroll enabled, as its prop documentation says (`src/flows/PayrollAdminOnboarding/hooks.tsx`). Angular takes the one in the chosen country (`inject-payroll-admin-onboarding.ts`). React always fetches the list, so it can expose `legalEntities` and `isErrorLegalEntities`. Angular skips the fetch when `legalEntityId` is given.
   - **Refetch on window focus.** React's `QueryClient` turns `refetchOnWindowFocus` off (`src/queryConfig.ts`). Angular's `provideRemoteFlows` creates `new QueryClient()` with TanStack's defaults, so its queries refetch when the window regains focus.
-  - **`skipToInvite()`** exists only in Angular. It moves from administrative details to the invite step without saving, and partners reach it through the flow's `bag`, so it is public API.
+  - **Step navigation.** Both bags have `next()` and `goToStep(step)`, which move without saving. Angular's `skipToInvite()` was removed in favour of them. React also has `back()`; Angular doesn't yet. Angular's steps start at basic information instead of `select_country` and end with a `done` step that React doesn't have.
   - **Error reporting.** React reports errors with the flow and step (`useErrorReporting`). Angular reports none.
 - Core's API calls report errors in three different ways, and per-field server errors exist only in React.
 - `packages/angular` has no unit tests. `apps/angular/e2e` has three Playwright specs.
@@ -147,4 +147,3 @@ Decided for this project:
 - React picks a field's component by `field.type`, not `inputType`, because conditionals once misbehaved. Is that still needed with the current form engine?
 - The Angular package has no `auth` or `credentials` options, only the proxy. Is that intended?
 - Which legal entity should Global Payroll use when `legalEntityId` is not given: the company's first one with Global Payroll enabled (React), or the one in the chosen country (Angular)? This is a product decision, needed before C3 adds country selection.
-- Does Angular's `skipToInvite()` stay, come to React too, or go? Removing it is a breaking change in the Angular package.

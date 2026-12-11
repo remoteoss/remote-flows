@@ -4,15 +4,18 @@ import {
   postV1Employments,
   postV1EmploymentsEmploymentIdInvite,
   putV2EmploymentsEmploymentIdAdministrativeDetails,
+  putV2EmploymentsEmploymentIdBasicInformation,
   putV2EmploymentsEmploymentIdContractDetails,
 } from '../client/sdk.gen';
 import type { Client } from '../client/client';
 import {
+  asRecord,
   extractFieldErrors,
   formatSubmitErrorMessage,
   type NormalizedFieldError,
   normalizeFieldErrors,
   readableErrorMessage,
+  RequestError,
   type SubmitError,
   unwrapOrThrow,
 } from '../errors';
@@ -23,6 +26,12 @@ export type GPAdminForm =
   | 'global_payroll_administrative_details';
 
 type Values = Record<string, unknown>;
+
+export type GPStepError = {
+  error: Error;
+  rawError: Values;
+  fieldErrors: NormalizedFieldError[];
+};
 
 const REQUEST_KEY_BY_FORM: Record<GPAdminForm, string> = {
   global_payroll_basic_information: 'basic_information',
@@ -63,6 +72,20 @@ export function toGPSubmitError(
         isShownOnField,
       ),
     ),
+    fieldErrors,
+  };
+}
+
+export function toGPStepError(
+  error: unknown,
+  submittedForm?: GPAdminForm,
+): GPStepError {
+  const { message, fieldErrors } = toGPSubmitError(error, submittedForm);
+  const stepError = error instanceof Error ? error : new Error(message);
+  const body = error instanceof RequestError ? asRecord(error.body) : undefined;
+  return {
+    error: stepError,
+    rawError: body ?? { message: stepError.message },
     fieldErrors,
   };
 }
@@ -145,8 +168,26 @@ export const createGPEmploymentMutation = (client: Client) => ({
     if (!employmentId) {
       throw new Error('The employment was created but no id came back.');
     }
-    return employmentId;
+    return { employmentId, data: response.data };
   },
+});
+
+export const updateGPBasicInformationMutation = (client: Client) => ({
+  mutationFn: ({
+    employmentId,
+    basicInformation,
+  }: {
+    employmentId: string;
+    basicInformation: Values;
+  }) =>
+    unwrapOrThrow(
+      putV2EmploymentsEmploymentIdBasicInformation({
+        client,
+        headers: { Authorization: `` },
+        path: { employment_id: employmentId },
+        body: { basic_information: basicInformation },
+      }),
+    ),
 });
 
 export const updateGPContractDetailsMutation = (client: Client) => ({

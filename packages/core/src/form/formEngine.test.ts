@@ -12,6 +12,37 @@ const schema = {
   required: ['name'],
 };
 
+const noteSchema = {
+  type: 'object',
+  'x-rmt-meta': { jsfVersion: '1' },
+  properties: {
+    show_note: {
+      title: 'Add a note?',
+      type: 'string',
+      oneOf: [
+        { const: 'yes', title: 'Yes' },
+        { const: 'no', title: 'No' },
+      ],
+      'x-jsf-presentation': { inputType: 'radio' },
+    },
+    note: {
+      title: 'Note',
+      type: 'string',
+      'x-jsf-presentation': { inputType: 'text' },
+    },
+  },
+  allOf: [
+    {
+      if: {
+        properties: { show_note: { const: 'yes' } },
+        required: ['show_note'],
+      },
+      then: { required: ['note'] },
+      else: { properties: { note: false } },
+    },
+  ],
+};
+
 describe('createFormEngine', () => {
   it('gives no form without a schema', () => {
     expect(createFormEngine().sync(undefined)).toBeNull();
@@ -27,22 +58,49 @@ describe('createFormEngine', () => {
     const engine = createFormEngine();
     engine.sync(schema);
 
-    const errors = await engine.validate({ name: '' });
+    const validation = await engine.validate({ name: '' });
 
-    expect(errors).toHaveProperty('name');
+    expect(validation?.errors).toHaveProperty('name');
   });
 
   it('reports no errors for valid values', async () => {
     const engine = createFormEngine();
     engine.sync(schema);
 
-    expect(await engine.validate({ name: 'Ada' })).toEqual({});
+    expect(await engine.validate({ name: 'Ada' })).toMatchObject({
+      errors: {},
+      isCurrent: true,
+    });
   });
 
   it('parses the values for the API', async () => {
-    const engine = createFormEngine();
-    engine.sync(schema);
+    const form = createFormEngine().sync(schema);
 
-    expect(await engine.parse({ name: 'Ada' })).toEqual({ name: 'Ada' });
+    expect(await form?.parse({ name: 'Ada' })).toEqual({ name: 'Ada' });
+  });
+
+  it('parses a replaced validation with the fields that checked its values', async () => {
+    const engine = createFormEngine();
+    engine.sync(noteSchema);
+    const submittedValues = { show_note: 'yes', note: 'A note' };
+
+    const submitted = engine.validate(submittedValues);
+    const latest = engine.validate({ show_note: 'no', note: 'A note' });
+    const [validation] = await Promise.all([submitted, latest]);
+
+    expect(validation?.isCurrent).toBe(false);
+    expect(await validation?.parse(submittedValues)).toEqual(submittedValues);
+  });
+
+  it('parses a completed validation with its own fields after a later validation', async () => {
+    const engine = createFormEngine();
+    engine.sync(noteSchema);
+    const submittedValues = { show_note: 'yes', note: 'A note' };
+
+    const validation = await engine.validate(submittedValues);
+    await engine.validate({ show_note: 'no' });
+
+    expect(validation?.isCurrent).toBe(true);
+    expect(await validation?.parse(submittedValues)).toEqual(submittedValues);
   });
 });

@@ -432,6 +432,26 @@ describe('createHeadlessFormController', () => {
     });
   });
 
+  it('parses each validation with the fields that checked its values, whatever ran after it', async () => {
+    const controller = createHeadlessFormController();
+    controller.sync({ schema: structuredClone(fileSchema) });
+    const withNote = { has_attachment: 'yes', note: 'A note' };
+    const withoutNote = { has_attachment: 'no', note: 'A note' };
+
+    const [replaced, current] = await Promise.all([
+      controller.validate(withNote),
+      controller.validate(withoutNote),
+    ]);
+    await controller.validate(withNote);
+
+    expect(replaced?.isCurrent).toBe(false);
+    expect(current?.isCurrent).toBe(true);
+    expect(await replaced?.parse(withNote)).toEqual(withNote);
+    expect(await current?.parse(withoutNote)).toEqual({
+      has_attachment: 'no',
+    });
+  });
+
   it('returns a real result for a validation whose form sync replaced mid-validation', async () => {
     let resolveConversion!: (value: unknown) => void;
     const convertFiles = vi.fn(

@@ -178,11 +178,10 @@ export function injectInvoiceSchedule({
     beforeSubmit,
   }: InvoiceScheduleSubmitOptions): Promise<InvoiceScheduleSubmitResult> {
     try {
-      const { hasErrors } = await store.submit();
+      const { hasErrors, values } = await store.submit();
       if (hasErrors) {
         return { status: 'invalid' };
       }
-      const values = await store.parse();
       const payload = buildCreateInvoiceSchedulePayload(employmentId(), values);
       await beforeSubmit?.(payload);
       const response = await createSchedule.mutateAsync({ payload });
@@ -218,11 +217,10 @@ export function injectInvoiceSchedule({
 
   async function requestPreview(): Promise<InvoiceSchedulePreviewResult> {
     try {
-      const { hasErrors } = await store.submit();
+      const { hasErrors, values } = await store.submit();
       if (hasErrors) {
         return { status: 'invalid' };
       }
-      const values = await store.parse();
       const response = await previewSchedule.mutateAsync({
         employmentId: employmentId(),
         values,

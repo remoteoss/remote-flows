@@ -90,11 +90,13 @@ export {
   inviteGPEmployeeMutation,
   selectGPFormSchema,
   selectGPLegalEntities,
+  toGPStepError,
   toGPSubmitError,
   updateGPAdministrativeDetailsMutation,
+  updateGPBasicInformationMutation,
   updateGPContractDetailsMutation,
 } from './api/gpAdminOnboarding';
-export type { GPAdminForm } from './api/gpAdminOnboarding';
+export type { GPAdminForm, GPStepError } from './api/gpAdminOnboarding';
 export {
   buildCreateInvoiceSchedulePayload,
   createInvoiceScheduleMutation,

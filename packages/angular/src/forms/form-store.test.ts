@@ -398,7 +398,17 @@ describe('createFormStore', () => {
 
     field('approved')?.control?.setValue('yes');
 
-    expect(await store.submit()).toEqual({ hasErrors: false });
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: {
+        approved: 'yes',
+        step_1: 'yes',
+        step_2: 'yes',
+        step_3: 'yes',
+        step_4: 'yes',
+        step_5: 'yes',
+      },
+    });
     expect(field('step_5')?.control?.value).toBe('yes');
     expect(field('step_5')?.control?.errors).toBeNull();
   });
@@ -443,7 +453,7 @@ describe('createFormStore', () => {
     approved?.setValue('no');
 
     expect(await replaced).toBeNull();
-    expect(await store.submit()).toEqual({ hasErrors: true });
+    expect(await store.submit()).toEqual({ hasErrors: true, values: {} });
     expect(field('step_1')?.control?.value).toBe('');
     expect(field('step_1')?.control?.disabled).toBe(false);
     expect(field('step_5')?.control?.errors).not.toBeNull();

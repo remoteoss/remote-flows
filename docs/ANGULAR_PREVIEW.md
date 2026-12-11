@@ -71,12 +71,42 @@ When the API rejects a submission, `flow.bag.submitError()` returns a `SubmitErr
 
 In Global Payroll admin onboarding, an error that matches a field shows under that field, through your field component's usual error display, until the user edits that field. The message lists the API's own text and the errors that match no field, for example `provisional_start_date: must be in the future`. When every error shows under its field, the message is `Some fields need a correction.` An error on a locked (disabled) field goes in the message instead, because the user can't edit that field and many form UIs hide errors on disabled controls.
 
+The message and the field errors stay until the user moves to another step or a new `countryCode` changes the form. A new `companyId` or `legalEntityId` doesn't clear them, as in React. A rejection that arrives after the user moved on or the form changed is still reported, with its field errors listed in the message, because they no longer match the fields on screen.
+
 In create invoice schedule, `fieldErrors` is always empty for now.
+
+### Global Payroll step events
+
+`rf-payroll-admin-onboarding-flow` has two outputs, the Angular counterpart of the React `onSuccess` and `onError` step callbacks:
+
+- `success` emits the API response of each step the API accepts, the invitation included.
+- `error` emits a `GPStepError` (exported by the package) each time the API rejects a step or the invitation: `{ error, rawError, fieldErrors }`, the same shape React's `onError` receives. It also emits for a rejection that arrives after the form changed.
+
+Both emit before the flow moves on. `flow.bag.step()` is still the submitted step only if nothing called `next()` or `goToStep()` while the step was saving, so don't use it to tell which step a response or a rejection belongs to. `flow.bag.submitError()` works as before, so use the outputs for side effects such as analytics or a toast.
+
+```html
+<rf-payroll-admin-onboarding-flow
+  #flow="rfPayrollAdminOnboardingFlow"
+  [companyId]="companyId"
+  [countryCode]="countryCode"
+  (success)="onStepSaved($event)"
+  (error)="onStepRejected($event)"
+>
+  ...
+</rf-payroll-admin-onboarding-flow>
+```
+
+### Global Payroll steps
+
+`flow.bag.next()` moves to the step after the current one and `flow.bag.goToStep(step)` to the given step, like `next` and `goToStep` in React's admin bag. Neither saves the current form. The steps are `basic_information`, `contract_details`, `administrative_details`, `invite` and `done`. Only a sent invitation reaches `done`, if the flow is still on `invite` when the API accepts it, as in React: `next()` does nothing on `invite`, and `goToStep()` doesn't accept `done`. Submitting basic information again after `goToStep('basic_information')` updates the employment the flow created instead of creating a second one.
+
+When the user moves while a step is still saving, the flow moves on from the submitted step once the API accepts it, as in React: `next()` during the administrative details save still ends on `invite`. The saved values are the ones submitted.
 
 **Breaking changes during the alpha:**
 
 - Global Payroll admin onboarding: `submitError()` was `string | null`. Replace `{{ error }}` with `{{ error.message }}`.
 - Create invoice schedule: `submitError()` was `Error | null`. `.message` still works, but it is no longer an `Error`, so `instanceof Error` and `.stack` don't.
+- Global Payroll admin onboarding: `skipToInvite()` is removed. Use `flow.bag.goToStep('invite')` or `flow.bag.next()`.
 
 ### Writing a field component
 
