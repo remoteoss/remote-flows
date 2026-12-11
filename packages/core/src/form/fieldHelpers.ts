@@ -20,6 +20,13 @@ export function getBlankRowValues(fields: $TSFixMe[]) {
   );
 }
 
+export function shouldForceLockedDefault(
+  value: unknown,
+  lockedDefault: unknown,
+) {
+  return lockedDefault !== undefined && !equal(value, lockedDefault);
+}
+
 export function isForceValue(field: $TSFixMe) {
   return field.const !== undefined && equal(field.const, field.default);
 }

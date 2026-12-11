@@ -32,7 +32,7 @@ describe('toFieldNodes', () => {
     const [node] = toFieldNodes(() => fields);
 
     expect(node.kind).toBe('statement');
-    expect(node.meta().inputType).toBe('statement');
+    expect(node.meta({}).inputType).toBe('statement');
   });
 
   it('gives a control node with the field label, required flag and description', () => {
@@ -48,7 +48,7 @@ describe('toFieldNodes', () => {
     const [node] = toFieldNodes(() => fields);
 
     expect(node.kind).toBe('control');
-    expect(node.meta()).toMatchObject({
+    expect(node.meta({})).toMatchObject({
       label: 'Name',
       required: true,
       description: 'Your legal name',
@@ -64,7 +64,7 @@ describe('toFieldNodes', () => {
 
     const nodes = toFieldNodes(() => fields);
 
-    expect(nodes.map((node) => node.meta().disabled)).toEqual([
+    expect(nodes.map((node) => node.meta({}).disabled)).toEqual([
       true,
       true,
       false,
@@ -118,7 +118,106 @@ describe('toFieldNodes', () => {
 
     const nodes = toFieldNodes(() => fields);
 
-    expect(nodes.map((node) => node.isVisible())).toEqual([true, false]);
+    expect(nodes.map((node) => node.isVisible({}))).toEqual([true, false]);
+  });
+
+  it('is visible only when its dynamic properties say so for the current values', () => {
+    const fields = [
+      {
+        ...textField('bonus_amount'),
+        calculateDynamicProperties: (values: Record<string, unknown>) => ({
+          isVisible: values.has_bonus === 'yes',
+        }),
+      },
+    ];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.isVisible({ has_bonus: 'yes' })).toBe(true);
+    expect(node.isVisible({ has_bonus: 'no' })).toBe(false);
+  });
+
+  it('is not visible when the field is marked hidden', () => {
+    const fields = [{ ...textField('internal_code'), hidden: true }];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.isVisible({})).toBe(false);
+  });
+
+  it('gives the meta of the field with its dynamic properties applied', () => {
+    const fields = [
+      {
+        ...textField('bonus_amount'),
+        calculateDynamicProperties: () => ({ required: true }),
+      },
+    ];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.meta({ has_bonus: 'yes' }).required).toBe(true);
+  });
+
+  it('ignores the dynamic properties of array row fields', () => {
+    const fields = [
+      {
+        name: 'dependants',
+        type: 'group-array',
+        inputType: 'group-array',
+        fields: [
+          {
+            ...textField('first_name'),
+            calculateDynamicProperties: () => ({
+              isVisible: false,
+              required: true,
+            }),
+          },
+          { ...textField('nickname'), hidden: true },
+        ],
+      },
+    ];
+
+    const [node] = toFieldNodes(() => fields);
+    const [firstName, nickname] = node.array?.itemFields ?? [];
+
+    expect(firstName.isVisible({})).toBe(true);
+    expect(firstName.meta({}).required).toBe(false);
+    expect(nickname.isVisible({})).toBe(false);
+  });
+
+  it('ignores the dynamic properties of fieldset children in array rows', () => {
+    const fields = [
+      {
+        name: 'dependants',
+        type: 'group-array',
+        inputType: 'group-array',
+        fields: [
+          {
+            name: 'contact',
+            type: 'fieldset',
+            inputType: 'fieldset',
+            fields: [
+              {
+                ...textField('phone'),
+                calculateDynamicProperties: (
+                  values: Record<string, unknown>,
+                ) => ({
+                  isVisible: values.has_phone === 'yes',
+                  required: true,
+                }),
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const [node] = toFieldNodes(() => fields);
+    const [contact] = node.array?.itemFields ?? [];
+    const [phone] = contact.children;
+
+    expect(phone.isVisible({ has_phone: 'no' })).toBe(true);
+    expect(phone.meta({ has_phone: 'yes' }).required).toBe(false);
   });
 
   it('gives the default value only for a locked field', () => {
@@ -131,5 +230,29 @@ describe('toFieldNodes', () => {
 
     expect(locked.lockedDefault({})).toBe('fixed');
     expect(editable.lockedDefault({})).toBeUndefined();
+  });
+
+  it('locks a default through dynamic properties only outside array rows', () => {
+    const lockedByRule = {
+      ...textField('currency'),
+      calculateDynamicProperties: () => ({ readOnly: true, default: 'X' }),
+    };
+    const fields = [
+      lockedByRule,
+      {
+        name: 'payments',
+        type: 'group-array',
+        inputType: 'group-array',
+        fields: [lockedByRule],
+      },
+    ];
+
+    const [topLevel, payments] = toFieldNodes(() => fields);
+    const [rowField] = payments.array?.itemFields ?? [];
+
+    expect(topLevel.meta({}).disabled).toBe(true);
+    expect(topLevel.lockedDefault({})).toBe('X');
+    expect(rowField.meta({}).disabled).toBe(false);
+    expect(rowField.lockedDefault({})).toBeUndefined();
   });
 });

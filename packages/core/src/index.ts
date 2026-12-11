@@ -9,6 +9,7 @@ export {
   isFieldSkipped,
   isForceValue,
   resolveFieldDynamicProperties,
+  shouldForceLockedDefault,
 } from './form/fieldHelpers';
 export {
   enableAckFields,

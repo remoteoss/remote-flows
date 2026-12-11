@@ -1,5 +1,6 @@
 import {
   getBlankRowValues,
+  isFieldSkipped,
   resolveFieldDynamicProperties,
 } from './fieldHelpers';
 
@@ -39,8 +40,8 @@ export type ArrayConfig = {
 export type FieldNode = {
   name: string;
   kind: 'control' | 'statement' | 'fieldset' | 'array';
-  isVisible: () => boolean;
-  meta: () => FieldMeta;
+  isVisible: (values: Record<string, unknown>) => boolean;
+  meta: (values: Record<string, unknown>) => FieldMeta;
   lockedDefault: (values: Record<string, unknown>) => unknown;
   children: FieldNode[];
   array: ArrayConfig | null;
@@ -69,8 +70,15 @@ type JsfField = {
   maxItems?: number;
 };
 
+type ResolveField = (
+  field: JsfField,
+  values: Record<string, unknown>,
+) => JsfField;
+
 const isLocked = (field: JsfField) =>
   field.disabled === true || field.readOnly === true;
+
+const withoutDynamicProperties: ResolveField = (field) => field;
 
 function toMeta(
   field: JsfField,
@@ -100,6 +108,7 @@ function toMeta(
 export function toFieldNodes(
   getFields: () => JsfField[],
   inheritedProps: () => Record<string, unknown> = () => ({}),
+  resolve: ResolveField = resolveFieldDynamicProperties,
 ): FieldNode[] {
   return getFields().flatMap((initial): FieldNode[] => {
     if (initial.deprecated === true) {
@@ -116,10 +125,11 @@ export function toFieldNodes(
     const node: FieldNode = {
       name: initial.name,
       kind: isStatement ? 'statement' : 'control',
-      isVisible: () => live().isVisible !== false,
-      meta: () => toMeta(live(), isStatement, inheritedProps),
+      isVisible: (values) => !isFieldSkipped(resolve(live(), values)),
+      meta: (values) =>
+        toMeta(resolve(live(), values), isStatement, inheritedProps),
       lockedDefault: (values) => {
-        const resolved = resolveFieldDynamicProperties(live(), values);
+        const resolved = resolve(live(), values);
         return isLocked(resolved) ? resolved.default : undefined;
       },
       children: [],
@@ -128,7 +138,11 @@ export function toFieldNodes(
 
     if (initial.type === 'fieldset' && initial.fields) {
       node.kind = 'fieldset';
-      node.children = toFieldNodes(() => live().fields ?? []);
+      node.children = toFieldNodes(
+        () => live().fields ?? [],
+        undefined,
+        resolve,
+      );
     }
 
     if (initial.type === 'group-array' && initial.fields) {
@@ -140,6 +154,7 @@ export function toFieldNodes(
         itemFields: toFieldNodes(
           () => live().fields ?? [],
           () => live().additionalProps ?? {},
+          withoutDynamicProperties,
         ),
         blankRow: () => getBlankRowValues(live().fields ?? []),
       };
