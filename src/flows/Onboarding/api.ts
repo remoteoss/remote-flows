@@ -14,16 +14,25 @@ import {
   benefitOffersOptions,
   benefitOffersSchemaOptions,
   companyOptions,
+  convertCurrencyMutation,
   createEmploymentMutation,
+  createReserveInvoiceMutation,
+  employmentAgreementPreviewOptions,
   employmentEngagementAgreementDetailsOptions,
+  employmentInviteMutation,
+  employmentOnboardingReservesStatusOptions,
   engagementAgreementDetailsOptions as coreEngagementAgreementDetailsOptions,
+  jobTitleEligibilityCheckOptions as coreJobTitleEligibilityCheckOptions,
   onboardingBasicInformationSchemaOptions,
   onboardingContractDetailsSchemaOptions,
   selectBenefitOffers,
   selectBenefitOffersSchema,
   selectCompany,
+  selectEmploymentAgreementPreview,
   selectEmploymentEngagementAgreementDetails,
+  selectEmploymentOnboardingReservesStatus,
   selectEngagementAgreementDetailsSchema,
+  selectJobTitleEligibilityCheck,
   selectOnboardingSchema,
   updateBenefitsOffersMutation,
   updateEmploymentEngagementAgreementDetailsMutation,
@@ -33,19 +42,7 @@ import {
 import { Client } from '@/src/client/client';
 import { withClient as withPreOnboardingClient } from '@/src/lib/withClient';
 import { EorHiringModel } from '@/src/client/types.gen';
-import {
-  ConvertCurrencyParams,
-  getV1CompaniesCompanyIdEmploymentsEmploymentIdOnboardingReservesStatus,
-  getV1CountriesCountryCodeForm,
-  getV1EmploymentsEmploymentIdEmploymentAgreementPreview,
-  postV1CurrencyConverterEffective,
-  postV1CurrencyConverterRaw,
-  postV1EmploymentsEmploymentIdInvite,
-  PostV1EmploymentsEmploymentIdInviteData,
-  postV1RiskReserve,
-  CreateJobTitleEligibilityCheckParams,
-  postV2EmploymentsEmploymentIdJobTitleEligibilityCheck,
-} from '@/src/client';
+import { CreateJobTitleEligibilityCheckParams } from '@/src/client';
 
 import { useClient } from '@/src/context';
 import {
@@ -107,6 +104,15 @@ const useUpdateEmploymentOptions = withClient(updateEmploymentMutation);
 const useUpsertContractEligibilityOptions = withClient(
   upsertContractEligibilityMutation,
 );
+const useEmploymentInviteOptions = withClient(employmentInviteMutation);
+const useCreateReserveInvoiceOptions = withClient(createReserveInvoiceMutation);
+const useConvertCurrencyOptions = withClient(convertCurrencyMutation);
+const useEmploymentOnboardingReservesStatusOptions = withClient(
+  employmentOnboardingReservesStatusOptions,
+);
+const useEmploymentAgreementPreviewOptions = withClient(
+  employmentAgreementPreviewOptions,
+);
 
 const selectBasicInformationSchema = (
   response: Parameters<typeof selectOnboardingSchema>[0],
@@ -154,31 +160,11 @@ export const useEmploymentEngagementAgreementDetails = (
  * @returns
  */
 export const useEmploymentInvite = () => {
-  const { client } = useClient();
-
-  return useMutation({
-    mutationFn: (payload: PostV1EmploymentsEmploymentIdInviteData['path']) => {
-      return postV1EmploymentsEmploymentIdInvite({
-        client: client as Client,
-        headers: {
-          Authorization: ``,
-        },
-        path: payload,
-      });
-    },
-  });
+  return useMutation(useEmploymentInviteOptions());
 };
 
 export const useCreateReserveInvoice = () => {
-  const { client } = useClient();
-  return useMutation({
-    mutationFn: (payload: { employment_slug: string }) => {
-      return postV1RiskReserve({
-        client: client as Client,
-        body: payload,
-      });
-    },
-  });
+  return useMutation(useCreateReserveInvoiceOptions());
 };
 
 export const useContractDetailsSchema = ({
@@ -372,19 +358,7 @@ export const useConvertCurrency = ({
 }: {
   type?: 'spread' | 'no_spread';
 }) => {
-  const { client } = useClient();
-  return useMutation({
-    mutationFn: (payload: ConvertCurrencyParams) => {
-      const apiFn =
-        type === 'no_spread'
-          ? postV1CurrencyConverterRaw
-          : postV1CurrencyConverterEffective;
-      return apiFn({
-        client: client as Client,
-        body: payload,
-      });
-    },
-  });
+  return useMutation(useConvertCurrencyOptions(type));
 };
 
 export const useUpsertContractEligibility = () => {
@@ -403,39 +377,10 @@ export const useEmploymentOnboardingReservesStatus = (
   employmentId: string | undefined,
   enabled = true,
 ) => {
-  const { client } = useClient();
   return useQuery({
-    queryKey: [
-      'employment-onboarding-reserves-status',
-      companyId,
-      employmentId,
-    ],
-    retry: false,
+    ...useEmploymentOnboardingReservesStatusOptions(companyId, employmentId),
     enabled: enabled && !!companyId && !!employmentId,
-    queryFn: async () => {
-      const response =
-        await getV1CompaniesCompanyIdEmploymentsEmploymentIdOnboardingReservesStatus(
-          {
-            client: client as Client,
-            headers: {
-              Authorization: ``,
-            },
-            path: {
-              company_id: companyId as string,
-              employment_id: employmentId as string,
-            },
-          },
-        );
-
-      if (response.error || !response.data) {
-        throw new Error(
-          'Failed to fetch employment onboarding reserves status',
-        );
-      }
-
-      return response;
-    },
-    select: ({ data }) => data?.data?.status,
+    select: selectEmploymentOnboardingReservesStatus,
   });
 };
 
@@ -574,28 +519,10 @@ export const useEmploymentAgreementPreview = (
   employmentId: string | undefined,
   options?: { queryOptions?: { enabled?: boolean } },
 ) => {
-  const { client } = useClient();
-
   return useQuery({
-    queryKey: ['employment-agreement-preview', employmentId],
-    retry: false,
+    ...useEmploymentAgreementPreviewOptions(employmentId),
     enabled: (options?.queryOptions?.enabled ?? true) && !!employmentId,
-    queryFn: async () => {
-      const response =
-        await getV1EmploymentsEmploymentIdEmploymentAgreementPreview({
-          client: client as Client,
-          path: {
-            employment_id: employmentId as string,
-          },
-        });
-
-      if (response.error || !response.data) {
-        throw new Error('Failed to fetch employment agreement preview');
-      }
-
-      return response;
-    },
-    select: (response) => response.data?.data.employment_agreement,
+    select: selectEmploymentAgreementPreview,
   });
 };
 
@@ -603,24 +530,16 @@ export const jobTitleEligibilityCheckOptions = (
   client: Client,
   employmentId: string,
   params: CreateJobTitleEligibilityCheckParams,
-) =>
-  queryOptions({
-    queryKey: ['job-title-eligibility-check', employmentId, params] as const,
-    retry: false,
-    staleTime: Infinity,
+) => {
+  const options = coreJobTitleEligibilityCheckOptions(
+    client,
+    employmentId,
+    params,
+  );
+  return queryOptions({
+    ...options,
     queryFn: async ({ signal }) => {
-      const response =
-        await postV2EmploymentsEmploymentIdJobTitleEligibilityCheck({
-          client,
-          headers: {
-            Authorization: ``,
-          },
-          body: params,
-          path: {
-            employment_id: employmentId,
-          },
-          signal,
-        });
+      const response = await options.queryFn({ signal });
 
       if (response.error || !response.data) {
         const errorData =
@@ -639,6 +558,7 @@ export const jobTitleEligibilityCheckOptions = (
         throw error;
       }
 
-      return response.data.data.job_title_eligibility_check;
+      return selectJobTitleEligibilityCheck(response);
     },
   });
+};
