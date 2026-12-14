@@ -14,6 +14,7 @@ import {
 } from '@/src/components/form/utils';
 import { ValidationResult } from '@remoteoss/remote-json-schema-form-kit';
 import {
+  useContractorFormSchema,
   useGetContractDocumentSignatureSchema,
   usePostManageContractorSubscriptions,
   useContractorSubscriptionSchemaField,
@@ -83,7 +84,6 @@ import {
 } from '@/src/flows/ContractorOnboarding/utils';
 import {
   useCreateEmployment,
-  useJSONSchemaForm,
   useUpdateEmployment,
 } from '@/src/flows/Onboarding/api';
 import { FlowOptions, JSFModify, JSONSchemaFormType } from '@/src/flows/types';
@@ -523,7 +523,7 @@ export const useContractorOnboarding = ({
           ...serverEmploymentData,
         };
 
-    return useJSONSchemaForm({
+    return useContractorFormSchema({
       countryCode: internalCountryCode as string,
       form: form,
       fieldValues: mergedFormValues,
