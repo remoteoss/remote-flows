@@ -4,6 +4,8 @@ import {
   createGPEmploymentMutation,
   gpFormSchemaOptions,
   gpOnboardingStepsOptions,
+  gpLegalEntitiesOptions,
+  selectDefaultGPLegalEntityId,
   selectGPFormSchema,
   selectGPLegalEntities,
   selectGPOnboardingSteps,
@@ -127,6 +129,37 @@ describe('selectIsGPOnboardingComplete', () => {
     ['there are no steps', []],
   ])('is not complete when %s', (_, steps) => {
     expect(selectIsGPOnboardingComplete(asSteps(steps))).toBe(false);
+  });
+});
+
+describe('gpLegalEntitiesOptions', () => {
+  it('uses a cache key of its own', () => {
+    const { client } = fakeClient(200, {});
+
+    expect(gpLegalEntitiesOptions(client, 'company-1').queryKey).toEqual([
+      'gp-admin',
+      'legal-entities',
+      'company-1',
+    ]);
+  });
+});
+
+describe('selectDefaultGPLegalEntityId', () => {
+  it('returns the provided legal entity even when the list is empty', () => {
+    expect(selectDefaultGPLegalEntityId([], 'provided')).toBe('provided');
+  });
+
+  it('returns the first legal entity, even when the second one is in the country of the employment', () => {
+    const legalEntities = [
+      { id: 'usa', country_code: 'USA', global_payroll_enabled: true },
+      { id: 'pri', country_code: 'PRI', global_payroll_enabled: true },
+    ];
+
+    expect(selectDefaultGPLegalEntityId(legalEntities)).toBe('usa');
+  });
+
+  it('returns undefined when there is no legal entity', () => {
+    expect(selectDefaultGPLegalEntityId([])).toBeUndefined();
   });
 });
 
