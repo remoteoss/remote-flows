@@ -25,7 +25,8 @@ const MAX_VALIDATION_PASSES = 5;
 
 type CreateFormStoreArgs = {
   schema: Signal<Schema | undefined>;
-  defaultValues?: Values;
+  /** A function must be pure: it reads the step's values, does not read this store and does not write signals. */
+  defaultValues?: Values | (() => Values);
   options?: HeadlessFormOptions;
 };
 
@@ -183,7 +184,13 @@ export function createFormStore({
   const revision = signal(0);
 
   const form = computed(() => {
-    const synced = engine.sync(schema(), defaultValues);
+    const current = schema();
+    const startingValues = current
+      ? untracked(() =>
+          typeof defaultValues === 'function' ? defaultValues() : defaultValues,
+        )
+      : {};
+    const synced = engine.sync(current, startingValues);
     if (!synced) {
       return null;
     }
@@ -195,7 +202,7 @@ export function createFormStore({
         start_date: '',
         number: '',
         note: '',
-        ...defaultValues,
+        ...startingValues,
       }),
     );
     return {

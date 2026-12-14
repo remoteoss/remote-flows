@@ -7,6 +7,21 @@ import {
 } from '@angular/platform-browser/testing';
 import { createFormStore } from './form-store';
 
+const nameSchema = {
+  type: 'object',
+  properties: {
+    name: { title: 'Name', type: 'string' },
+  },
+};
+
+const nameAndRoleSchema = {
+  type: 'object',
+  properties: {
+    name: { title: 'Name', type: 'string' },
+    role: { title: 'Role', type: 'string' },
+  },
+};
+
 const money = (title: string) => ({
   title,
   type: ['integer', 'null'],
@@ -457,5 +472,113 @@ describe('createFormStore', () => {
     expect(field('step_1')?.control?.value).toBe('');
     expect(field('step_1')?.control?.disabled).toBe(false);
     expect(field('step_5')?.control?.errors).not.toBeNull();
+  });
+
+  it('starts a control from the default values object', () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(nameSchema),
+        defaultValues: { name: 'Ada' },
+      }),
+    );
+    TestBed.tick();
+
+    expect(store.fields()[0]?.control?.value).toBe('Ada');
+  });
+
+  it('starts a control from the values the default values function returns', () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(nameSchema),
+        defaultValues: () => ({ name: 'Ada' }),
+      }),
+    );
+    TestBed.tick();
+
+    expect(store.fields()[0]?.control?.value).toBe('Ada');
+  });
+
+  it('starts a new schema from the values the default values function returns at that time', () => {
+    const schema = signal<Record<string, unknown>>(nameSchema);
+    let startingValues = { name: 'Ada' };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({ schema, defaultValues: () => startingValues }),
+    );
+    TestBed.tick();
+
+    startingValues = { name: 'Grace' };
+    schema.set(nameAndRoleSchema);
+    TestBed.tick();
+
+    expect(fieldKeys(store)).toEqual(['name', 'role']);
+    expect(store.fields()[0]?.control?.value).toBe('Grace');
+  });
+
+  it('starts a schema that arrives later from the values at that time, without calling the default values function while loading', () => {
+    const schema = signal<Record<string, unknown> | undefined>(undefined);
+    let calls = 0;
+    let startingValues = { name: 'Ada' };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema,
+        defaultValues: () => {
+          calls++;
+          return startingValues;
+        },
+      }),
+    );
+    TestBed.tick();
+
+    expect(store.fields()).toEqual([]);
+    expect(calls).toBe(0);
+
+    startingValues = { name: 'Grace' };
+    schema.set(nameSchema);
+    TestBed.tick();
+
+    expect(store.fields()[0]?.control?.value).toBe('Grace');
+  });
+
+  it('builds the form for a new schema after the default values function threw', () => {
+    const schema = signal<Record<string, unknown>>(nameSchema);
+    let ready = false;
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema,
+        defaultValues: () => {
+          if (!ready) {
+            throw new Error('not ready');
+          }
+          return { name: 'Ada' };
+        },
+      }),
+    );
+
+    expect(() => store.fields()).toThrow('not ready');
+
+    ready = true;
+    schema.set(nameAndRoleSchema);
+    TestBed.tick();
+
+    expect(fieldKeys(store)).toEqual(['name', 'role']);
+    expect(store.fields()[0]?.control?.value).toBe('Ada');
+  });
+
+  it('keeps the form when only the values the default values function returns change', () => {
+    const startingValues = signal({ name: 'Ada' });
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(nameSchema),
+        defaultValues: () => startingValues(),
+      }),
+    );
+    TestBed.tick();
+    const name = store.fields()[0]?.control;
+
+    startingValues.set({ name: 'Grace' });
+    TestBed.tick();
+
+    expect(store.fields()[0]?.control).toBe(name);
+    expect(name?.value).toBe('Ada');
   });
 });
