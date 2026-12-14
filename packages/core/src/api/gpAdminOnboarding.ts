@@ -93,7 +93,7 @@ export function toGPStepError(
 }
 
 export const gpLegalEntitiesOptions = (client: Client, companyId: string) => ({
-  queryKey: ['gp-legal-entities', companyId] as const,
+  queryKey: ['gp-admin', 'legal-entities', companyId] as const,
   retry: false as const,
   queryFn: () =>
     unwrapOrThrow(
@@ -142,6 +142,12 @@ export const selectGPOnboardingSteps = (response: OnboardingStepsResponse) =>
 export const selectIsGPOnboardingComplete = (steps: GPOnboardingStep[]) =>
   steps.find((step) => step.type === 'completion')?.sub_steps?.[0]?.status ===
   'completed';
+
+// The first entity with Global Payroll enabled is used, whatever its country, as in the React flow.
+export const selectDefaultGPLegalEntityId = (
+  legalEntities: ReadonlyArray<{ id: string }> | undefined,
+  providedLegalEntityId?: string,
+) => providedLegalEntityId ?? legalEntities?.[0]?.id;
 
 export const gpFormSchemaOptions = (
   client: Client,
