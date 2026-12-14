@@ -1,6 +1,7 @@
 import {
   getV1CompaniesCompanyIdLegalEntities,
   getV1CountriesCountryCodeForm,
+  getV1EmploymentsEmploymentIdOnboardingSteps,
   postV1Employments,
   postV1EmploymentsEmploymentIdInvite,
   putV2EmploymentsEmploymentIdAdministrativeDetails,
@@ -8,6 +9,7 @@ import {
   putV2EmploymentsEmploymentIdContractDetails,
 } from '../client/sdk.gen';
 import type { Client } from '../client/client';
+import type { Step } from '../client/types.gen';
 import {
   asRecord,
   extractFieldErrors,
@@ -111,6 +113,35 @@ export const selectGPLegalEntities = (response: LegalEntitiesResponse) =>
   (response.data?.data?.legal_entities ?? []).filter(
     (legalEntity) => legalEntity.global_payroll_enabled,
   );
+
+export type GPOnboardingStep = Step;
+
+export const gpOnboardingStepsOptions = (
+  client: Client,
+  employmentId: string,
+) => ({
+  queryKey: ['gp-admin', 'onboarding-steps', employmentId] as const,
+  retry: false as const,
+  queryFn: () =>
+    unwrapOrThrow(
+      getV1EmploymentsEmploymentIdOnboardingSteps({
+        client,
+        headers: { Authorization: `` },
+        path: { employment_id: employmentId },
+      }),
+    ),
+});
+
+type OnboardingStepsResponse = Awaited<
+  ReturnType<ReturnType<typeof gpOnboardingStepsOptions>['queryFn']>
+>;
+
+export const selectGPOnboardingSteps = (response: OnboardingStepsResponse) =>
+  response.data?.data?.steps ?? [];
+
+export const selectIsGPOnboardingComplete = (steps: GPOnboardingStep[]) =>
+  steps.find((step) => step.type === 'completion')?.sub_steps?.[0]?.status ===
+  'completed';
 
 export const gpFormSchemaOptions = (
   client: Client,
