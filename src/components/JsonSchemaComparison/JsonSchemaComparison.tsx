@@ -15,7 +15,10 @@ import {
   SelectValue,
 } from '@/src/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/src/components/ui/tabs';
-import { useJSONSchemaForm } from '@/src/flows/Onboarding/api';
+import {
+  useBasicInformationSchema,
+  useContractDetailsSchema,
+} from '@/src/flows/Onboarding/api';
 import { SchemaFormComparison } from './SchemaFormComparison';
 import {
   BASIC_INFO_VERSIONS,
@@ -60,30 +63,52 @@ export const JsonSchemaComparison = () => {
 
   const isContractDetails = formType === 'contract_details';
 
-  const { data: topSchema, isLoading: isLoadingTop } = useJSONSchemaForm({
-    countryCode: countryCode,
-    form: formType,
-    fieldValues: {},
+  const topBasicInformation = useBasicInformationSchema({
+    countryCode,
     jsonSchemaVersion: topVersion,
     options: {
       queryOptions: {
-        enabled: true,
+        enabled: formType === 'employment_basic_information',
       },
     },
   });
 
-  const { data: bottomSchema, isLoading: isLoadingBottom } = useJSONSchemaForm({
-    countryCode: countryCode,
-    form: formType,
-    fieldValues: {},
+  const bottomBasicInformation = useBasicInformationSchema({
+    countryCode,
     jsonSchemaVersion: bottomVersion,
     options: {
       queryOptions: {
-        enabled: true,
+        enabled: formType === 'employment_basic_information',
       },
     },
   });
 
+  const topContractDetails = useContractDetailsSchema({
+    countryCode,
+    jsonSchemaVersion: topVersion,
+    options: {
+      queryOptions: {
+        enabled: isContractDetails,
+      },
+    },
+  });
+
+  const bottomContractDetails = useContractDetailsSchema({
+    countryCode,
+    jsonSchemaVersion: bottomVersion,
+    options: {
+      queryOptions: {
+        enabled: isContractDetails,
+      },
+    },
+  });
+
+  const { data: topSchema, isLoading: isLoadingTop } = isContractDetails
+    ? topContractDetails
+    : topBasicInformation;
+  const { data: bottomSchema, isLoading: isLoadingBottom } = isContractDetails
+    ? bottomContractDetails
+    : bottomBasicInformation;
   const isLoading = isLoadingTop || isLoadingBottom;
 
   const countryVersions = COUNTRY_CONTRACT_VERSIONS[countryCode];
