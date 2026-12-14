@@ -4,11 +4,35 @@ Schema versions for employee onboarding in United States.
 
 ## Current Version
 
-**Contract Details:** v9
+**Contract Details:** v10
 
 ## Contract Details
 
-### v9 - Current
+### v10 - Current
+
+**Type of change:** product
+
+**What changed:**
+
+- `has_notice_period` is now optional on indefinite contracts and accepts `null` (`N/A`) in addition to `"yes"` and `"no"`. When it is `"yes"`, `notice_period_weeks` is required
+- The `notice_period_weeks` description now recommends against notice periods in the US, and the warning about a reserve payment is replaced by a note that one may be requested for custom notice periods
+- Fixed-term severance and Montana probation rules are unchanged. No action is required unless you want to offer the optional notice period
+
+**Migration:**
+
+```tsx
+<OnboardingFlow
+  options={{
+    jsonSchemaVersionByCountry: {
+      USA: { contract_details: 10 },
+    },
+  }}
+/>
+```
+
+---
+
+### v9
 
 **What changed:**
 

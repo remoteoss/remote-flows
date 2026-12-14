@@ -76,7 +76,7 @@ Click a country name to open its migration guide. Countries without a link are o
 | [Israel](./ISR.md)                 | ISR  | v8  | v8              | Yes        | October 2026  |
 | Italy                              | ITA  | v2  | v2              | Yes        | -             |
 | [Jamaica](./JAM.md)                | JAM  | v5  | v5              | Yes        | October 2026  |
-| [Japan](./JPN.md)                  | JPN  | v5  | v5              | Yes        | November 2026 |
+| [Japan](./JPN.md)                  | JPN  | v6  | v6              | Yes        | December 2026 |
 | [Kenya](./KEN.md)                  | KEN  | v8  | v8              | Yes        | October 2026  |
 | [Kosovo](./XKX.md)                 | XKX  | v3  | v3              | Yes        | November 2026 |
 | [Latvia](./LVA.md)                 | LVA  | v6  | v6              | Yes        | November 2026 |
@@ -123,7 +123,7 @@ Click a country name to open its migration guide. Countries without a link are o
 | [Ukraine](./UKR.md)                | UKR  | v7  | v7              | Yes        | November 2026 |
 | [United Arab Emirates](./ARE.md)   | ARE  | v6  | v7              | No         | October 2026  |
 | [United Kingdom](./GBR.md)         | GBR  | v7  | v7              | Yes        | October 2026  |
-| [United States](./USA.md)          | USA  | v9  | v9              | Yes        | October 2026  |
+| [United States](./USA.md)          | USA  | v10 | v12             | No         | December 2026 |
 | [Uruguay](./URY.md)                | URY  | v7  | v7              | Yes        | December 2026 |
 | [Vietnam](./VNM.md)                | VNM  | v8  | v8              | Yes        | December 2026 |
 | [Zimbabwe](./ZWE.md)               | ZWE  | v6  | v6              | Yes        | November 2026 |
