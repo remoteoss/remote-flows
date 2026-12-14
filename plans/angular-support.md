@@ -79,6 +79,8 @@ Everything else goes in core: factories and selectors, the error contract, which
 
 Shared calls such as employment and contractor currencies already come from core in several of these flows. The JSON Schema Playground in `src/flows` is a developer tool and is not listed. Update a row when its flow moves.
 
+Onboarding's benefits and engagement agreement API calls (Group 2) now use core factories and selectors in `onboardingBenefits.ts` and `onboardingEngagementAgreement.ts`. Their React form bindings stay local; the other Onboarding calls are unchanged by this extraction.
+
 ## Work breakdown
 
 ### Milestone: Global Payroll leaves alpha

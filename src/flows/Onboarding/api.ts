@@ -16,12 +16,22 @@ import {
 } from '@tanstack/react-query';
 import { FieldValues } from 'react-hook-form';
 import {
+  benefitOffersOptions,
+  benefitOffersSchemaOptions,
   companyOptions,
   createEmploymentMutation,
+  employmentEngagementAgreementDetailsOptions,
+  engagementAgreementDetailsOptions as coreEngagementAgreementDetailsOptions,
   onboardingBasicInformationSchemaOptions,
   onboardingContractDetailsSchemaOptions,
+  selectBenefitOffers,
+  selectBenefitOffersSchema,
   selectCompany,
+  selectEmploymentEngagementAgreementDetails,
+  selectEngagementAgreementDetailsSchema,
   selectOnboardingSchema,
+  updateBenefitsOffersMutation,
+  updateEmploymentEngagementAgreementDetailsMutation,
   updateEmploymentMutation,
   upsertContractEligibilityMutation,
 } from '@remoteoss/remote-flows-core';
@@ -30,21 +40,14 @@ import { withClient as withPreOnboardingClient } from '@/src/lib/withClient';
 import { EorHiringModel } from '@/src/client/types.gen';
 import {
   ConvertCurrencyParams,
-  EmploymentEngagementAgreementDetailsParams,
   getV1CompaniesCompanyIdEmploymentsEmploymentIdOnboardingReservesStatus,
   getV1CountriesCountryCodeForm,
-  getV1EmploymentsEmploymentIdBenefitOffers,
-  getV1EmploymentsEmploymentIdBenefitOffersSchema,
   getV1EmploymentsEmploymentIdEmploymentAgreementPreview,
-  getV2EmploymentsEmploymentIdEngagementAgreementDetails,
   postV1CurrencyConverterEffective,
   postV1CurrencyConverterRaw,
-  postV2EmploymentsEmploymentIdEngagementAgreementDetails,
   postV1EmploymentsEmploymentIdInvite,
   PostV1EmploymentsEmploymentIdInviteData,
   postV1RiskReserve,
-  putV1EmploymentsEmploymentIdBenefitOffers,
-  UnifiedEmploymentUpsertBenefitOffersRequest,
   CreateJobTitleEligibilityCheckParams,
   postV2EmploymentsEmploymentIdJobTitleEligibilityCheck,
 } from '@/src/client';
@@ -83,6 +86,21 @@ import {
 } from '@/src/lib/mutations';
 import { withClient } from '@/src/lib/withClient';
 
+export { EngagementAgreementDetailsError } from '@remoteoss/remote-flows-core';
+
+const useBenefitOffersOptions = withClient(benefitOffersOptions);
+const useBenefitOffersSchemaOptions = withClient(benefitOffersSchemaOptions);
+const useEmploymentEngagementAgreementDetailsOptions = withClient(
+  employmentEngagementAgreementDetailsOptions,
+);
+const useEngagementAgreementDetailsOptions = withClient(
+  coreEngagementAgreementDetailsOptions,
+);
+const useUpdateBenefitsOffersOptions = withClient(updateBenefitsOffersMutation);
+const useUpdateEmploymentEngagementAgreementDetailsOptions = withClient(
+  updateEmploymentEngagementAgreementDetailsMutation,
+);
+
 const useCompanyOptions = withClient(companyOptions);
 const useBasicInformationSchemaOptions = withClient(
   onboardingBasicInformationSchemaOptions,
@@ -119,41 +137,10 @@ export const useCompany = (companyId: string) => {
 };
 
 export const useBenefitOffers = (employmentId: string | undefined) => {
-  const { client } = useClient();
   return useQuery({
-    queryKey: ['benefit-offers', employmentId],
-    retry: false,
+    ...useBenefitOffersOptions(employmentId),
     enabled: !!employmentId,
-    queryFn: async () => {
-      return getV1EmploymentsEmploymentIdBenefitOffers({
-        client: client as Client,
-        path: {
-          employment_id: employmentId as string,
-        },
-      }).then((response) => {
-        // If response status is 404 or other error, throw an error to trigger isError
-        if (response.error || !response.data) {
-          throw new Error('Failed to fetch benefit offers data');
-        }
-
-        return response;
-      });
-    },
-    select: ({ data }) =>
-      data?.data?.reduce(
-        (acc, item) => {
-          return {
-            ...acc,
-            [item.benefit_group.slug]: {
-              value: item.benefit_tier?.slug ?? 'no',
-              ...(item.benefit_group?.filter?.slug
-                ? { filter: item.benefit_group?.filter?.slug }
-                : {}),
-            },
-          };
-        },
-        {} as Record<string, { value: string }>,
-      ),
+    select: selectBenefitOffers,
   });
 };
 
@@ -161,28 +148,10 @@ export const useEmploymentEngagementAgreementDetails = (
   employmentId: string | undefined,
   queryOptions?: { enabled?: boolean },
 ) => {
-  const { client } = useClient();
   return useQuery({
-    queryKey: ['employment-engagement-agreement-details', employmentId],
-    retry: false,
+    ...useEmploymentEngagementAgreementDetailsOptions(employmentId),
     enabled: queryOptions?.enabled ?? !!employmentId,
-    queryFn: async () => {
-      return getV2EmploymentsEmploymentIdEngagementAgreementDetails({
-        client: client as Client,
-        headers: {
-          Authorization: ``,
-        },
-        path: {
-          employment_id: employmentId as string,
-        },
-      }).then((response) => {
-        if (response.error || !response.data) {
-          throw new EngagementAgreementDetailsError(response.response?.status);
-        }
-        return response;
-      });
-    },
-    select: ({ data }) => data?.data?.details,
+    select: selectEmploymentEngagementAgreementDetails,
   });
 };
 
@@ -361,32 +330,13 @@ export const useBenefitOffersSchema = (
   data: JSONSchemaFormResultWithFieldsets | null;
   isLoading: boolean;
 } => {
-  const { client } = useClient();
-  const jsonSchemaQueryParam = {
-    json_schema_version: getBenefitOffersSchemaVersion(options),
-  };
-
   const { data: schema, isLoading } = useQuery({
-    queryKey: ['benefit-offers-schema', employmentId],
-    retry: false,
+    ...useBenefitOffersSchemaOptions(
+      employmentId,
+      getBenefitOffersSchemaVersion(options),
+    ),
     enabled: !!employmentId,
-    queryFn: async () => {
-      const response = await getV1EmploymentsEmploymentIdBenefitOffersSchema({
-        client: client as Client,
-        path: {
-          employment_id: employmentId,
-        },
-        query: jsonSchemaQueryParam,
-      });
-
-      // If response status is 404 or other error, throw an error to trigger isError
-      if (response.error || !response.data) {
-        throw new Error('Failed to fetch benefit offers schema');
-      }
-
-      return response;
-    },
-    select: ({ data }) => data?.data?.schema || {},
+    select: selectBenefitOffersSchema,
   });
 
   const { form, handleValidation, onValuesChange, parseFormValues } =
@@ -432,54 +382,17 @@ export const useUpdateEmployment = (
 };
 
 export const useUpdateEmploymentEngagementAgreementDetails = () => {
-  const { client } = useClient();
-
-  return useMutation({
-    mutationFn: ({
-      employmentId,
-      ...payload
-    }: EmploymentEngagementAgreementDetailsParams & {
-      employmentId: string;
-    }) => {
-      return postV2EmploymentsEmploymentIdEngagementAgreementDetails({
-        client: client as Client,
-        headers: {
-          Authorization: ``,
-        },
-        body: payload,
-        path: {
-          employment_id: employmentId,
-        },
-      });
-    },
-  });
+  return useMutation(useUpdateEmploymentEngagementAgreementDetailsOptions());
 };
 
 export const useUpdateBenefitsOffers = (
   options?: OnboardingFlowProps['options'],
 ) => {
-  const { client } = useClient();
-  return useMutation({
-    mutationFn: ({
-      employmentId,
-      ...payload
-    }: UnifiedEmploymentUpsertBenefitOffersRequest & {
-      employmentId: string;
-    }) => {
-      const jsonSchemaQueryParam = {
-        json_schema_version: getBenefitOffersSchemaVersion(options),
-      };
-
-      return putV1EmploymentsEmploymentIdBenefitOffers({
-        client: client as Client,
-        body: payload,
-        path: {
-          employment_id: employmentId,
-        },
-        query: jsonSchemaQueryParam,
-      });
-    },
-  });
+  return useMutation(
+    useUpdateBenefitsOffersOptions(() =>
+      getBenefitOffersSchemaVersion(options),
+    ),
+  );
 };
 
 export const useCountriesSchemaField = (
@@ -598,15 +511,6 @@ export const useEmploymentOnboardingReservesStatus = (
   });
 };
 
-export class EngagementAgreementDetailsError extends Error {
-  status?: number;
-
-  constructor(status?: number) {
-    super('Failed to fetch engagement agreement details');
-    this.status = status;
-  }
-}
-
 export const engagementAgreementDetailsOptions = (
   client: Client,
   countryCode: string,
@@ -615,39 +519,9 @@ export const engagementAgreementDetailsOptions = (
     employmentId?: string;
   },
 ) =>
-  queryOptions({
-    queryKey: [
-      'engagement-agreement-details',
-      countryCode,
-      params?.jsonSchemaVersion,
-      params?.employmentId,
-    ] as const,
-    retry: false,
-    queryFn: async () => {
-      const response = await getV1CountriesCountryCodeForm({
-        client,
-        headers: {
-          Authorization: ``,
-        },
-        path: {
-          country_code: countryCode,
-          form: 'engagement_agreement_details',
-        },
-        query: {
-          ...(params?.jsonSchemaVersion && {
-            json_schema_version: params.jsonSchemaVersion,
-          }),
-          ...(params?.employmentId && { employment_id: params.employmentId }),
-        },
-      });
-
-      if (response.error || !response.data) {
-        throw new EngagementAgreementDetailsError(response.response?.status);
-      }
-
-      return response;
-    },
-  });
+  queryOptions(
+    coreEngagementAgreementDetailsOptions(client, countryCode, params),
+  );
 
 export const useEngagementAgreementDetailsSchema = (
   countryCode: string,
@@ -662,15 +536,13 @@ export const useEngagementAgreementDetailsSchema = (
   data: JSONSchemaFormResultWithFieldsets | null;
   isLoading: boolean;
 } => {
-  const { client } = useClient();
-
   const { data: schema, isLoading } = useQuery({
-    ...engagementAgreementDetailsOptions(client as Client, countryCode, {
+    ...useEngagementAgreementDetailsOptions(countryCode, {
       jsonSchemaVersion: options?.jsonSchemaVersion,
       employmentId: options?.employmentId,
     }),
     enabled: options?.queryOptions?.enabled ?? !!countryCode,
-    select: ({ data }) => data?.data || {},
+    select: selectEngagementAgreementDetailsSchema,
   });
 
   const { form, handleValidation, onValuesChange, parseFormValues } =
