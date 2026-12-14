@@ -119,6 +119,21 @@ export {
   updateInvoiceScheduleMutation,
 } from './api/invoiceSchedules';
 export {
+  benefitOffersOptions,
+  benefitOffersSchemaOptions,
+  selectBenefitOffers,
+  selectBenefitOffersSchema,
+  updateBenefitsOffersMutation,
+} from './api/onboardingBenefits';
+export {
+  EngagementAgreementDetailsError,
+  employmentEngagementAgreementDetailsOptions,
+  engagementAgreementDetailsOptions,
+  selectEmploymentEngagementAgreementDetails,
+  selectEngagementAgreementDetailsSchema,
+  updateEmploymentEngagementAgreementDetailsMutation,
+} from './api/onboardingEngagementAgreement';
+export {
   acknowledgePreOnboardingRequirementMutation,
   createPreOnboardingDocumentMutation,
   preOnboardingDocumentOptions,
