@@ -5,26 +5,29 @@ import {
   UseQueryResult,
 } from '@tanstack/react-query';
 import { FieldValues } from 'react-hook-form';
+import {
+  companyOptions,
+  createEmploymentMutation,
+  onboardingBasicInformationSchemaOptions,
+  onboardingContractDetailsSchemaOptions,
+  selectCompany,
+  selectOnboardingSchema,
+  updateEmploymentMutation,
+  upsertContractEligibilityMutation,
+} from '@remoteoss/remote-flows-core';
 import { Client } from '@/src/client/client';
 import { EorHiringModel } from '@/src/client/types.gen';
 import {
   ConvertCurrencyParams,
-  CreateContractEligibilityParams,
-  EmploymentCreateParams,
   EmploymentEngagementAgreementDetailsParams,
-  EmploymentFullParams,
-  getV1CompaniesCompanyId,
   getV1CompaniesCompanyIdEmploymentsEmploymentIdOnboardingReservesStatus,
   getV1CountriesCountryCodeForm,
   getV1EmploymentsEmploymentIdBenefitOffers,
   getV1EmploymentsEmploymentIdBenefitOffersSchema,
   getV1EmploymentsEmploymentIdEmploymentAgreementPreview,
   getV2EmploymentsEmploymentIdEngagementAgreementDetails,
-  patchV1EmploymentsEmploymentId2,
   postV1CurrencyConverterEffective,
   postV1CurrencyConverterRaw,
-  postV1Employments,
-  postV1EmploymentsEmploymentIdContractEligibility,
   postV2EmploymentsEmploymentIdEngagementAgreementDetails,
   postV1EmploymentsEmploymentIdInvite,
   PostV1EmploymentsEmploymentIdInviteData,
@@ -74,33 +77,40 @@ import {
   extractFieldErrors,
   MutationErrorStructure,
 } from '@/src/lib/mutations';
+import { withClient } from '@/src/lib/withClient';
+
+const useCompanyOptions = withClient(companyOptions);
+const useBasicInformationSchemaOptions = withClient(
+  onboardingBasicInformationSchemaOptions,
+);
+const useContractDetailsSchemaOptions = withClient(
+  onboardingContractDetailsSchemaOptions,
+);
+const useCreateEmploymentOptions = withClient(createEmploymentMutation);
+const useUpdateEmploymentOptions = withClient(updateEmploymentMutation);
+const useUpsertContractEligibilityOptions = withClient(
+  upsertContractEligibilityMutation,
+);
+
+const selectBasicInformationSchema = (
+  response: Parameters<typeof selectOnboardingSchema>[0],
+) => {
+  const schema = selectOnboardingSchema(response);
+  return schema && withoutProhibitedTaxServicingCountries(schema);
+};
+
+const selectContractDetailsSchema = (
+  response: Parameters<typeof selectOnboardingSchema>[0],
+) => {
+  const schema = selectOnboardingSchema(response);
+  return schema && withJobTitleEligibilityRiskAcknowledgement(schema);
+};
 
 export const useCompany = (companyId: string) => {
-  const { client } = useClient();
   return useQuery({
-    queryKey: ['company', companyId],
-    retry: false,
+    ...useCompanyOptions(companyId),
     enabled: !!companyId,
-    queryFn: async () => {
-      const response = await getV1CompaniesCompanyId({
-        client: client as Client,
-        headers: {
-          Authorization: ``,
-        },
-        path: {
-          company_id: companyId,
-        },
-      });
-
-      if (response.error || !response.data) {
-        throw new Error('Failed to fetch employment data');
-      }
-
-      return response;
-    },
-    select: ({ data }) => {
-      return data.data.company;
-    },
+    select: selectCompany,
   });
 };
 
@@ -286,47 +296,10 @@ export const useContractDetailsSchema = ({
   data: JSONSchemaFormResultWithFieldsets | null;
   isLoading: boolean;
 } => {
-  const { client } = useClient();
-  const jsonSchemaQueryParam = jsonSchemaVersion
-    ? {
-        json_schema_version: jsonSchemaVersion,
-      }
-    : {};
   const { data: schema, isLoading } = useQuery({
-    queryKey: [
-      'onboarding-contract-details-schema',
-      countryCode,
-      jsonSchemaVersion,
-      query,
-    ],
-    retry: false,
-    queryFn: async () => {
-      const response = await getV1CountriesCountryCodeForm({
-        client: client as Client,
-        headers: {
-          Authorization: ``,
-        },
-        path: {
-          country_code: countryCode,
-          form: 'contract_details',
-        },
-        query: {
-          skip_benefits: true,
-          ...query,
-          ...jsonSchemaQueryParam,
-        },
-      });
-
-      // If response status is 404 or other error, throw an error to trigger isError
-      if (response.error || !response.data) {
-        throw new Error('Failed to fetch onboarding schema');
-      }
-
-      return response;
-    },
+    ...useContractDetailsSchemaOptions(countryCode, jsonSchemaVersion, query),
     enabled: options?.queryOptions?.enabled,
-    select: ({ data }) =>
-      data?.data && withJobTitleEligibilityRiskAcknowledgement(data.data),
+    select: selectContractDetailsSchema,
   });
 
   const { form, handleValidation, parseFormValues } = useHeadlessForm({
@@ -353,44 +326,10 @@ export const useBasicInformationSchema = ({
   data: JSONSchemaFormResultWithFieldsets | null;
   isLoading: boolean;
 } => {
-  const { client } = useClient();
-  const jsonSchemaQueryParam = jsonSchemaVersion
-    ? {
-        json_schema_version: jsonSchemaVersion,
-      }
-    : {};
   const { data: schema, isLoading } = useQuery({
-    queryKey: [
-      'onboarding-basic-information-schema',
-      countryCode,
-      jsonSchemaVersion,
-    ],
-    retry: false,
-    queryFn: async () => {
-      const response = await getV1CountriesCountryCodeForm({
-        client: client as Client,
-        headers: {
-          Authorization: ``,
-        },
-        path: {
-          country_code: countryCode,
-          form: 'employment_basic_information',
-        },
-        query: {
-          skip_benefits: true,
-          ...jsonSchemaQueryParam,
-        },
-      });
-
-      if (response.error || !response.data) {
-        throw new Error('Failed to fetch onboarding schema');
-      }
-
-      return response;
-    },
+    ...useBasicInformationSchemaOptions(countryCode, jsonSchemaVersion),
     enabled: options?.queryOptions?.enabled,
-    select: ({ data }) =>
-      data?.data && withoutProhibitedTaxServicingCountries(data.data),
+    select: selectBasicInformationSchema,
   });
 
   const { form, handleValidation, onValuesChange, parseFormValues } =
@@ -470,24 +409,9 @@ export const useBenefitOffersSchema = (
 export const useCreateEmployment = (
   options?: OnboardingFlowProps['options'],
 ) => {
-  const { client } = useClient();
-  const jsonSchemaQueryParam = {
-    json_schema_version: getBasicInformationSchemaVersion(options),
-  };
-  return useMutation({
-    mutationFn: (payload: EmploymentCreateParams) => {
-      return postV1Employments({
-        client: client as Client,
-        headers: {
-          Authorization: ``,
-        },
-        body: payload,
-        query: {
-          ...jsonSchemaQueryParam,
-        },
-      });
-    },
-  });
+  return useMutation(
+    useCreateEmploymentOptions(getBasicInformationSchemaVersion(options)),
+  );
 };
 
 export const useUpdateEmployment = (
@@ -495,35 +419,12 @@ export const useUpdateEmployment = (
   options?: OnboardingFlowProps['options'],
   hiringModel?: EorHiringModel | null,
 ) => {
-  const { client } = useClient();
-  const jsonSchemaQueryParams = {
-    employment_basic_information_json_schema_version:
+  return useMutation(
+    useUpdateEmploymentOptions(
       getBasicInformationSchemaVersion(options),
-    contract_details_json_schema_version:
       getContractDetailsSchemaVersion(options, countryCode, hiringModel) || 1,
-  };
-
-  return useMutation({
-    mutationFn: ({
-      employmentId,
-      ...payload
-    }: EmploymentFullParams & { employmentId: string }) => {
-      return patchV1EmploymentsEmploymentId2({
-        client: client as Client,
-        headers: {
-          Authorization: ``,
-        },
-        body: payload,
-        path: {
-          employment_id: employmentId,
-        },
-        query: {
-          skip_benefits: true,
-          ...jsonSchemaQueryParams,
-        },
-      });
-    },
-  });
+    ),
+  );
 };
 
 export const useUpdateEmploymentEngagementAgreementDetails = () => {
@@ -642,21 +543,7 @@ export const useConvertCurrency = ({
 };
 
 export const useUpsertContractEligibility = () => {
-  const { client } = useClient();
-  return useMutation({
-    mutationFn: ({
-      employmentId,
-      ...payload
-    }: { employmentId: string } & CreateContractEligibilityParams) => {
-      return postV1EmploymentsEmploymentIdContractEligibility({
-        client: client as Client,
-        path: {
-          employment_id: employmentId,
-        },
-        body: payload,
-      });
-    },
-  });
+  return useMutation(useUpsertContractEligibilityOptions());
 };
 
 /**

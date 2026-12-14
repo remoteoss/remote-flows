@@ -84,6 +84,16 @@ export {
 export { identityOptions, selectIdentity } from './api/identity';
 export { magicLinkMutation, selectMagicLinkUrl } from './api/magicLink';
 export {
+  companyOptions,
+  createEmploymentMutation,
+  onboardingBasicInformationSchemaOptions,
+  onboardingContractDetailsSchemaOptions,
+  selectCompany,
+  selectOnboardingSchema,
+  updateEmploymentMutation,
+  upsertContractEligibilityMutation,
+} from './api/onboarding';
+export {
   createGPEmploymentMutation,
   gpFormSchemaOptions,
   gpLegalEntitiesOptions,
