@@ -94,6 +94,17 @@ export {
   upsertContractEligibilityMutation,
 } from './api/onboarding';
 export {
+  convertCurrencyMutation,
+  createReserveInvoiceMutation,
+  employmentAgreementPreviewOptions,
+  employmentInviteMutation,
+  employmentOnboardingReservesStatusOptions,
+  jobTitleEligibilityCheckOptions,
+  selectEmploymentAgreementPreview,
+  selectEmploymentOnboardingReservesStatus,
+  selectJobTitleEligibilityCheck,
+} from './api/onboardingCompletion';
+export {
   createGPEmploymentMutation,
   gpFormSchemaOptions,
   gpLegalEntitiesOptions,
