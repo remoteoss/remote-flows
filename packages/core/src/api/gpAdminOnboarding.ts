@@ -144,10 +144,12 @@ export const createGPEmploymentMutation = (client: Client) => ({
     countryCode,
     legalEntityId,
     basicInformation,
+    externalId,
   }: {
     countryCode: string;
     legalEntityId: string;
     basicInformation: Values;
+    externalId?: string;
   }) => {
     const response = await unwrapOrThrow(
       postV1Employments({
@@ -159,6 +161,7 @@ export const createGPEmploymentMutation = (client: Client) => ({
           // oxlint-disable-next-line typescript/no-deprecated
           engaged_by_entity_slug: legalEntityId,
           basic_information: basicInformation,
+          external_id: externalId,
         },
       }),
     );

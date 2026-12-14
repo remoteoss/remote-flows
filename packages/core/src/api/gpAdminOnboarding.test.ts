@@ -120,6 +120,35 @@ describe('createGPEmploymentMutation', () => {
     });
   });
 
+  it("sends the partner's external id when one is given", async () => {
+    const { client, requests } = fakeClient(201, {
+      data: { employment: { id: 'emp-1' } },
+    });
+
+    await createGPEmploymentMutation(client).mutationFn({
+      ...args,
+      externalId: 'ext-1',
+    });
+
+    expect(requests[0].body).toEqual({
+      type: 'global_payroll_employee',
+      country_code: 'PRI',
+      engaged_by_entity_slug: 'pri',
+      basic_information: { name: 'Ana' },
+      external_id: 'ext-1',
+    });
+  });
+
+  it('sends no external id when none is given', async () => {
+    const { client, requests } = fakeClient(201, {
+      data: { employment: { id: 'emp-1' } },
+    });
+
+    await createGPEmploymentMutation(client).mutationFn(args);
+
+    expect(requests[0].body).not.toHaveProperty('external_id');
+  });
+
   it('rejects with a RequestError that keeps the status, the API message and the field errors', async () => {
     const body = {
       message: 'Unprocessable Entity',
