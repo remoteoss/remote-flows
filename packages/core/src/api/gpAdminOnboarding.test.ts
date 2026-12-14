@@ -3,8 +3,11 @@ import { RequestError } from '../errors';
 import {
   createGPEmploymentMutation,
   gpFormSchemaOptions,
+  gpOnboardingStepsOptions,
   selectGPFormSchema,
   selectGPLegalEntities,
+  selectGPOnboardingSteps,
+  selectIsGPOnboardingComplete,
   toGPStepError,
   toGPSubmitError,
   updateGPBasicInformationMutation,
@@ -49,6 +52,81 @@ describe('selectGPLegalEntities', () => {
     expect(selectGPLegalEntities(response)).toEqual([
       { id: 'pri', country_code: 'PRI', global_payroll_enabled: true },
     ]);
+  });
+});
+
+describe('gpOnboardingStepsOptions', () => {
+  it('reads the onboarding steps of the employment', async () => {
+    const { client, requests } = fakeClient(200, { data: { steps: [] } });
+    const options = gpOnboardingStepsOptions(client, 'emp-1');
+
+    await options.queryFn();
+
+    expect(options.queryKey).toEqual(['gp-admin', 'onboarding-steps', 'emp-1']);
+    expect(requests[0].method).toBe('GET');
+    expect(requests[0].url.pathname).toBe(
+      '/v1/employments/emp-1/onboarding-steps',
+    );
+  });
+
+  it('rejects with a RequestError when the API refuses the request', async () => {
+    const body = { message: 'Not Found' };
+    const { client } = fakeClient(404, body);
+
+    const error = await gpOnboardingStepsOptions(client, 'emp-1')
+      .queryFn()
+      .catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(RequestError);
+    expect(error).toMatchObject({ status: 404, body });
+  });
+});
+
+describe('selectGPOnboardingSteps', () => {
+  it('returns the steps inside the response envelope', () => {
+    const steps = [{ type: 'completion', sub_steps: [] }];
+    const response = { data: { data: { steps } } } as unknown as Parameters<
+      typeof selectGPOnboardingSteps
+    >[0];
+
+    expect(selectGPOnboardingSteps(response)).toEqual(steps);
+  });
+
+  it('returns no steps when there is no data', () => {
+    const response = {} as Parameters<typeof selectGPOnboardingSteps>[0];
+
+    expect(selectGPOnboardingSteps(response)).toEqual([]);
+  });
+});
+
+describe('selectIsGPOnboardingComplete', () => {
+  const asSteps = (steps: unknown) =>
+    steps as Parameters<typeof selectIsGPOnboardingComplete>[0];
+
+  it('is complete once the first sub-step of the completion step is completed', () => {
+    expect(
+      selectIsGPOnboardingComplete(
+        asSteps([{ type: 'completion', sub_steps: [{ status: 'completed' }] }]),
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      'the completion sub-step is pending',
+      [{ type: 'completion', sub_steps: [{ status: 'pending' }] }],
+    ],
+    [
+      'the completion sub-step is in progress',
+      [{ type: 'completion', sub_steps: [{ status: 'in_progress' }] }],
+    ],
+    [
+      'there is no completion step',
+      [{ type: 'contract_details', sub_steps: [{ status: 'completed' }] }],
+    ],
+    ['there are no steps', []],
+  ])('is not complete when %s', (_, steps) => {
+    expect(selectIsGPOnboardingComplete(asSteps(steps))).toBe(false);
   });
 });
 

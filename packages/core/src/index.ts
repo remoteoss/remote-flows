@@ -97,6 +97,7 @@ export {
   updateGPContractDetailsMutation,
 } from './api/gpAdminOnboarding';
 export type { GPAdminForm, GPStepError } from './api/gpAdminOnboarding';
+export type { GPOnboardingStep } from './api/gpAdminOnboarding';
 export {
   buildCreateInvoiceSchedulePayload,
   createInvoiceScheduleMutation,
