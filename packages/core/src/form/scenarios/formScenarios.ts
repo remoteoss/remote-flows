@@ -1,0 +1,91 @@
+export type FormScenario = {
+  name: string;
+  schema: Record<string, unknown>;
+  initialValues?: Record<string, unknown>;
+  /** What the person types or picks, in order. */
+  changes: { field: string; value: unknown }[];
+  expected: {
+    /** Names of the fields shown after the changes, in order. */
+    visibleFields: string[];
+    /** Names of the fields with a validation error after the changes. */
+    errorFields: string[];
+    /** The values after parsing (what `form.parse` returns, what React and Angular read), not what is sent to the API. */
+    parsed: Record<string, unknown>;
+  };
+};
+
+const money = (title: string) => ({
+  title,
+  type: ['integer', 'null'],
+  'x-jsf-presentation': { inputType: 'money', currency: 'EUR' },
+});
+
+const yesNo = (title: string) => ({
+  title,
+  type: 'string',
+  oneOf: [
+    { const: 'yes', title: 'Yes' },
+    { const: 'no', title: 'No' },
+  ],
+  'x-jsf-presentation': { inputType: 'radio', direction: 'row' },
+});
+
+const signingBonusSchema: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    annual_gross_salary: money('Annual gross salary'),
+    has_signing_bonus: yesNo('Offer a signing bonus?'),
+    signing_bonus_amount: money('Signing bonus amount'),
+  },
+  required: ['annual_gross_salary', 'has_signing_bonus'],
+  allOf: [
+    {
+      if: {
+        properties: { has_signing_bonus: { const: 'yes' } },
+        required: ['has_signing_bonus'],
+      },
+      then: { required: ['signing_bonus_amount'] },
+      else: { properties: { signing_bonus_amount: false } },
+    },
+  ],
+  'x-jsf-order': [
+    'annual_gross_salary',
+    'has_signing_bonus',
+    'signing_bonus_amount',
+  ],
+};
+
+export const FORM_SCENARIOS: FormScenario[] = [
+  {
+    name: 'radio reveals a conditional money field',
+    schema: signingBonusSchema,
+    changes: [
+      { field: 'has_signing_bonus', value: 'yes' },
+      { field: 'signing_bonus_amount', value: '1000.50' },
+    ],
+    expected: {
+      visibleFields: [
+        'annual_gross_salary',
+        'has_signing_bonus',
+        'signing_bonus_amount',
+      ],
+      errorFields: ['annual_gross_salary'],
+      parsed: { has_signing_bonus: 'yes', signing_bonus_amount: 100050 },
+    },
+  },
+  {
+    name: 'value of a field hidden again is left out',
+    schema: signingBonusSchema,
+    changes: [
+      { field: 'has_signing_bonus', value: 'yes' },
+      { field: 'signing_bonus_amount', value: '1000' },
+      { field: 'has_signing_bonus', value: 'no' },
+    ],
+    expected: {
+      visibleFields: ['annual_gross_salary', 'has_signing_bonus'],
+      errorFields: ['annual_gross_salary'],
+      parsed: { has_signing_bonus: 'no' },
+    },
+  },
+];
