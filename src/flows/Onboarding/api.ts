@@ -1,4 +1,14 @@
 import {
+  acknowledgePreOnboardingRequirementMutation,
+  createPreOnboardingDocumentMutation,
+  preOnboardingDocumentOptions,
+  preOnboardingRequirementsOptions,
+  removeAcknowledgePreOnboardingRequirementMutation,
+  selectPreOnboardingDocument,
+  selectPreOnboardingRequirements,
+  signPreOnboardingDocumentMutation,
+} from '@remoteoss/remote-flows-core';
+import {
   queryOptions,
   useMutation,
   useQuery,
@@ -6,6 +16,7 @@ import {
 } from '@tanstack/react-query';
 import { FieldValues } from 'react-hook-form';
 import { Client } from '@/src/client/client';
+import { withClient as withPreOnboardingClient } from '@/src/lib/withClient';
 import { EorHiringModel } from '@/src/client/types.gen';
 import {
   ConvertCurrencyParams,
@@ -28,16 +39,9 @@ import {
   postV2EmploymentsEmploymentIdEngagementAgreementDetails,
   postV1EmploymentsEmploymentIdInvite,
   PostV1EmploymentsEmploymentIdInviteData,
-  postV1OnboardingEmploymentsEmploymentIdPreOnboardingRequirementsRequirementSlugDocuments,
-  postV1OnboardingEmploymentsEmploymentIdPreOnboardingRequirementsRequirementSlugAcknowledge,
-  deleteV1OnboardingEmploymentsEmploymentIdPreOnboardingRequirementsRequirementSlugAcknowledge,
-  postV1OnboardingEmploymentsEmploymentIdPreOnboardingDocumentsIdSign,
   postV1RiskReserve,
   putV1EmploymentsEmploymentIdBenefitOffers,
   UnifiedEmploymentUpsertBenefitOffersRequest,
-  getV1OnboardingEmploymentsEmploymentIdPreOnboardingRequirements,
-  getV1OnboardingEmploymentsEmploymentIdPreOnboardingDocumentsId,
-  PostV1OnboardingEmploymentsEmploymentIdPreOnboardingRequirementsRequirementSlugDocumentsData,
   CreateJobTitleEligibilityCheckParams,
   postV2EmploymentsEmploymentIdJobTitleEligibilityCheck,
 } from '@/src/client';
@@ -801,6 +805,24 @@ export const useEngagementAgreementDetailsSchema = (
   };
 };
 
+const usePreOnboardingRequirementsOptions = withPreOnboardingClient(
+  preOnboardingRequirementsOptions,
+);
+const useCreatePreOnboardingDocumentOptions = withPreOnboardingClient(
+  createPreOnboardingDocumentMutation,
+);
+const usePreOnboardingDocumentOptions = withPreOnboardingClient(
+  preOnboardingDocumentOptions,
+);
+const useSignPreOnboardingDocumentOptions = withPreOnboardingClient(
+  signPreOnboardingDocumentMutation,
+);
+const useAcknowledgePreOnboardingRequirementOptions = withPreOnboardingClient(
+  acknowledgePreOnboardingRequirementMutation,
+);
+const useRemoveAcknowledgePreOnboardingRequirementOptions =
+  withPreOnboardingClient(removeAcknowledgePreOnboardingRequirementMutation);
+
 /**
  * Get pre-onboarding requirements for an employment
  */
@@ -808,27 +830,10 @@ export const useGetPreOnboardingRequirements = (
   employmentId: string,
   options?: { queryOptions?: { enabled?: boolean } },
 ) => {
-  const { client } = useClient();
-
   return useQuery({
-    queryKey: ['pre-onboarding-requirements', employmentId],
-    queryFn: async () => {
-      const response =
-        await getV1OnboardingEmploymentsEmploymentIdPreOnboardingRequirements({
-          client: client as Client,
-          path: {
-            employment_id: employmentId,
-          },
-        });
-
-      if (response.error || !response.data) {
-        throw new Error('Failed to fetch pre-onboarding requirements');
-      }
-
-      return response;
-    },
+    ...usePreOnboardingRequirementsOptions(employmentId),
     enabled: options?.queryOptions?.enabled ?? true,
-    select: (response) => response.data?.data,
+    select: selectPreOnboardingRequirements,
   });
 };
 
@@ -836,30 +841,7 @@ export const useGetPreOnboardingRequirements = (
  * Create a pre-onboarding document
  */
 export const useCreatePreOnboardingDocument = () => {
-  const { client } = useClient();
-
-  return useMutation({
-    mutationFn: ({
-      employmentId,
-      body,
-    }: {
-      employmentId: string;
-      body: PostV1OnboardingEmploymentsEmploymentIdPreOnboardingRequirementsRequirementSlugDocumentsData['path'];
-    }) => {
-      return postV1OnboardingEmploymentsEmploymentIdPreOnboardingRequirementsRequirementSlugDocuments(
-        {
-          client: client as Client,
-          path: {
-            employment_id: employmentId,
-            requirement_slug: body.requirement_slug,
-          },
-          query: {
-            skip_initial_signature_email: true,
-          },
-        },
-      );
-    },
-  });
+  return useMutation(useCreatePreOnboardingDocumentOptions());
 };
 
 /**
@@ -870,28 +852,10 @@ export const useGetPreOnboardingDocument = (
   documentId: string | undefined,
   options?: { queryOptions?: { enabled?: boolean } },
 ) => {
-  const { client } = useClient();
-
   return useQuery({
-    queryKey: ['pre-onboarding-document', employmentId, documentId],
-    queryFn: async () => {
-      const response =
-        await getV1OnboardingEmploymentsEmploymentIdPreOnboardingDocumentsId({
-          client: client as Client,
-          path: {
-            employment_id: employmentId,
-            id: documentId!,
-          },
-        });
-
-      if (response.error || !response.data) {
-        throw new Error('Failed to fetch pre-onboarding document');
-      }
-
-      return response;
-    },
+    ...usePreOnboardingDocumentOptions(employmentId, documentId),
     enabled: (options?.queryOptions?.enabled ?? true) && !!documentId,
-    select: (response) => response.data?.data,
+    select: selectPreOnboardingDocument,
   });
 };
 
@@ -899,81 +863,21 @@ export const useGetPreOnboardingDocument = (
  * Sign a pre-onboarding document
  */
 export const useSignPreOnboardingDocument = () => {
-  const { client } = useClient();
-
-  return useMutation({
-    mutationFn: ({
-      employmentId,
-      documentId,
-      signature,
-    }: {
-      employmentId: string;
-      documentId: string;
-      signature: string;
-    }) =>
-      postV1OnboardingEmploymentsEmploymentIdPreOnboardingDocumentsIdSign({
-        client: client as Client,
-        path: {
-          employment_id: employmentId,
-          id: documentId,
-        },
-        body: {
-          signature,
-        },
-      }),
-  });
+  return useMutation(useSignPreOnboardingDocumentOptions());
 };
 
 /**
  * Acknowledge a pre-onboarding requirement
  */
 export const useAcknowledgePreOnboardingRequirement = () => {
-  const { client } = useClient();
-
-  return useMutation({
-    mutationFn: ({
-      employmentId,
-      requirementSlug,
-    }: {
-      employmentId: string;
-      requirementSlug: string;
-    }) =>
-      postV1OnboardingEmploymentsEmploymentIdPreOnboardingRequirementsRequirementSlugAcknowledge(
-        {
-          client: client as Client,
-          path: {
-            employment_id: employmentId,
-            requirement_slug: requirementSlug,
-          },
-        },
-      ),
-  });
+  return useMutation(useAcknowledgePreOnboardingRequirementOptions());
 };
 
 /**
  * Remove acknowledgement from a pre-onboarding requirement
  */
 export const useRemoveAcknowledgePreOnboardingRequirement = () => {
-  const { client } = useClient();
-
-  return useMutation({
-    mutationFn: ({
-      employmentId,
-      requirementSlug,
-    }: {
-      employmentId: string;
-      requirementSlug: string;
-    }) =>
-      deleteV1OnboardingEmploymentsEmploymentIdPreOnboardingRequirementsRequirementSlugAcknowledge(
-        {
-          client: client as Client,
-          path: {
-            employment_id: employmentId,
-            requirement_slug: requirementSlug,
-          },
-        },
-      ),
-  });
+  return useMutation(useRemoveAcknowledgePreOnboardingRequirementOptions());
 };
 
 /**
