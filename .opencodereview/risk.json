@@ -8,6 +8,10 @@
   },
   "human_review_paths": [
     ".opencodereview/**",
+    ".agents/**",
+    ".claude/**",
+    "AGENTS.md",
+    "CLAUDE.md",
     ".gitlab-ci.yml",
     ".gitlab/**",
     ".github/**",
