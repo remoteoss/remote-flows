@@ -155,3 +155,4 @@ export {
   selectPreOnboardingRequirements,
   signPreOnboardingDocumentMutation,
 } from './api/onboardingPreOnboarding';
+export type { Step, StepState } from './steps/stepState';
