@@ -49,6 +49,8 @@ test.describe('Onboard Germany employee', () => {
       mobile_number_country: 'Germany +49',
       mobile_number: '15123456789',
       job_title: 'Software Engineer',
+      nationality: 'Portugal',
+      second_nationality: 'Spain',
       country_id: 'Portugal',
       tax_job_category: 'Finance',
       provisional_start_date: 'auto',
