@@ -228,6 +228,7 @@ export function injectPayrollAdminOnboarding({
       const data = await saveStep(submittedStep, values);
       onSuccess?.(data);
       goToNextStep(submittedStep);
+      return data;
     } catch (error) {
       failure.set({ error, form: submittedForm, schema: submittedSchema });
       if (submittedSchema === schema()) {
@@ -235,7 +236,9 @@ export function injectPayrollAdminOnboarding({
           toGPSubmitError(error, submittedForm).fieldErrors,
         );
       }
-      onError?.(toGPStepError(error, submittedForm));
+      const stepError = toGPStepError(error, submittedForm);
+      onError?.(stepError);
+      throw stepError;
     } finally {
       isValidating.set(false);
     }

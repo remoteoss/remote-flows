@@ -29,6 +29,7 @@ import {
 } from './invoice-schedule/inject-invoice-schedule';
 import { injectPayrollAdminOnboarding } from './payroll-admin-onboarding/inject-payroll-admin-onboarding';
 import { PayrollAdminOnboardingFlowComponent } from './payroll-admin-onboarding/payroll-admin-onboarding-flow';
+import { PayrollAdminOnboardingFormComponent } from './payroll-admin-onboarding/payroll-admin-onboarding-form';
 
 const basicInformationSchema = {
   type: 'object',
@@ -223,7 +224,7 @@ describe('Global Payroll submit errors', () => {
     const bag = createGPFlow();
     await ready(bag);
 
-    await bag.onSubmit();
+    await expect(bag.onSubmit()).rejects.toThrow();
 
     const name = controlOf(bag, 'name');
     expect(name.errors).toEqual({ server: 'is invalid' });
@@ -249,7 +250,7 @@ describe('Global Payroll submit errors', () => {
     const bag = createGPFlow();
     await ready(bag);
 
-    await bag.onSubmit();
+    await expect(bag.onSubmit()).rejects.toThrow();
 
     expect(bag.submitError()?.message).toBe('Some fields need a correction.');
   });
@@ -260,7 +261,7 @@ describe('Global Payroll submit errors', () => {
     });
     const bag = createGPFlow();
     await ready(bag);
-    await bag.onSubmit();
+    await expect(bag.onSubmit()).rejects.toThrow();
 
     controlOf(bag, 'name').setValue('Another name');
 
@@ -273,7 +274,7 @@ describe('Global Payroll submit errors', () => {
     const countryCode = signal('PRI');
     const bag = createGPFlow({ countryCode });
     await ready(bag);
-    await bag.onSubmit();
+    await expect(bag.onSubmit()).rejects.toThrow();
     const name = controlOf(bag, 'name');
     expect(name.errors).toEqual({ server: 'is invalid' });
 
@@ -288,7 +289,7 @@ describe('Global Payroll submit errors', () => {
     rejectEmployment({ basic_information: { name: ['is invalid'] } });
     const bag = createGPFlow();
     await ready(bag);
-    await bag.onSubmit();
+    await expect(bag.onSubmit()).rejects.toThrow();
     const name = controlOf(bag, 'name');
     const state = TestBed.runInInjectionContext(() =>
       controlState(signal(name)),
@@ -311,7 +312,7 @@ describe('Global Payroll submit errors', () => {
     const name = controlOf(bag, 'name');
     await vi.waitFor(() => expect(name.disabled).toBe(true));
 
-    await bag.onSubmit();
+    await expect(bag.onSubmit()).rejects.toThrow();
 
     expect(bag.submitError()?.message).toBe('name: is invalid');
     expect(name.errors).toBeNull();
@@ -321,7 +322,7 @@ describe('Global Payroll submit errors', () => {
     rejectEmployment({ basic_information: { name: ['is invalid'] } });
     const bag = createGPFlow();
     await ready(bag);
-    await bag.onSubmit();
+    await expect(bag.onSubmit()).rejects.toThrow();
     expect(bag.submitError()?.message).toBe('Some fields need a correction.');
 
     controlOf(bag, 'lock_name').setValue('yes');
@@ -335,7 +336,7 @@ describe('Global Payroll submit errors', () => {
     rejectEmployment({ basic_information: { note: ['is too short'] } });
     const bag = createGPFlow();
     await ready(bag);
-    await bag.onSubmit();
+    await expect(bag.onSubmit()).rejects.toThrow();
     expect(bag.submitError()?.message).toBe('Some fields need a correction.');
 
     controlOf(bag, 'show_note').setValue('no');
@@ -350,7 +351,7 @@ describe('Global Payroll submit errors', () => {
     const companyId = signal('company-1');
     const bag = createGPFlow({ companyId });
     await ready(bag);
-    await bag.onSubmit();
+    await expect(bag.onSubmit()).rejects.toThrow();
     const name = controlOf(bag, 'name');
     expect(name.errors).toEqual({ server: 'is invalid' });
 
@@ -373,7 +374,7 @@ describe('Global Payroll submit errors', () => {
     countryCode.set('USA');
     await ready(bag);
     pending.respond?.();
-    await submitting;
+    await expect(submitting).rejects.toThrow();
     TestBed.tick();
 
     expect(bag.submitError()?.message).toBe('name: is invalid');
@@ -391,7 +392,7 @@ describe('Global Payroll submit errors', () => {
     companyId.set('company-2');
     TestBed.tick();
     pending.respond?.();
-    await submitting;
+    await expect(submitting).rejects.toThrow();
     TestBed.tick();
 
     expect(bag.submitError()?.message).toBe('Some fields need a correction.');
@@ -413,7 +414,7 @@ describe('Global Payroll submit errors', () => {
 
     bag.next();
     pending.respond?.();
-    await submitting;
+    await expect(submitting).rejects.toThrow();
     TestBed.tick();
 
     expect(bag.step()).toBe('contract_details');
@@ -462,7 +463,7 @@ describe('Global Payroll step callbacks', () => {
     const bag = createGPFlow({ onError, onSuccess });
     await ready(bag);
 
-    await bag.onSubmit();
+    await expect(bag.onSubmit()).rejects.toThrow();
 
     expect(onSuccess).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledTimes(1);
@@ -488,7 +489,7 @@ describe('Global Payroll step callbacks', () => {
     countryCode.set('USA');
     await ready(bag);
     pending.respond?.();
-    await submitting;
+    await expect(submitting).rejects.toThrow();
 
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError.mock.calls[0][0].fieldErrors).toEqual([
@@ -605,7 +606,7 @@ describe('Global Payroll flow component outputs', () => {
     const { host, bag } = renderFlow();
     await ready(bag);
 
-    await bag.onSubmit();
+    await expect(bag.onSubmit()).rejects.toThrow();
 
     expect(host.succeeded).toEqual([]);
     expect(host.failed).toHaveLength(1);
@@ -613,6 +614,53 @@ describe('Global Payroll flow component outputs', () => {
     expect(host.failed[0].fieldErrors).toEqual([
       { field: 'name', messages: ['is invalid'], userFriendlyLabel: 'name' },
     ]);
+  });
+
+  @Component({
+    imports: [
+      PayrollAdminOnboardingFlowComponent,
+      PayrollAdminOnboardingFormComponent,
+    ],
+    template: `
+      <rf-payroll-admin-onboarding-flow
+        companyId="company-1"
+        countryCode="PRI"
+        legalEntityId="entity-1"
+        (error)="failed.push($event)"
+      >
+        <rf-payroll-admin-onboarding-form />
+      </rf-payroll-admin-onboarding-flow>
+    `,
+  })
+  class FormHostComponent {
+    readonly failed: GPStepError[] = [];
+  }
+
+  it('reports a step the form submits and the API rejects only through the error output', async () => {
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_basic_information',
+        () => HttpResponse.json({ data: { type: 'object', properties: {} } }),
+      ),
+    );
+    rejectEmployment({ provisional_start_date: ['must be in the future'] });
+    const fixture = TestBed.createComponent(FormHostComponent);
+    fixture.detectChanges();
+    const flow = fixture.debugElement.children[0]
+      .componentInstance as PayrollAdminOnboardingFlowComponent;
+    await ready(flow.bag);
+
+    fixture.nativeElement
+      .querySelector('form')
+      .dispatchEvent(new Event('submit', { cancelable: true }));
+
+    await vi.waitFor(() =>
+      expect(fixture.componentInstance.failed).toHaveLength(1),
+    );
+    await vi.waitFor(() => expect(flow.bag.isSubmitting()).toBe(false));
+    expect(flow.bag.submitError()?.message).toBe(
+      'provisional_start_date: must be in the future',
+    );
   });
 });
 
@@ -815,7 +863,7 @@ describe('Global Payroll basic information submitted again', () => {
     );
     const bag = await returnToBasicInformation();
 
-    await bag.onSubmit();
+    await expect(bag.onSubmit()).rejects.toThrow();
 
     expect(controlOf(bag, 'name').errors).toEqual({ server: 'is invalid' });
     expect(bag.submitError()?.message).toBe('Some fields need a correction.');

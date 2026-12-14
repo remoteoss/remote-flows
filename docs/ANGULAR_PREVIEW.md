@@ -96,6 +96,29 @@ Both emit before the flow moves on. `flow.bag.step()` is still the submitted ste
 </rf-payroll-admin-onboarding-flow>
 ```
 
+### Global Payroll submit
+
+`flow.bag.onSubmit()` resolves the API response of the saved step, like React's `usePayrollAdminOnboarding().onSubmit`. It resolves `undefined` when nothing was sent: the form has errors (shown under their fields), isn't loaded yet, or a submit is already running. When the API rejects the step, it rejects with the same `GPStepError` the `error` output emitted, after `submitError()` was set, so catch it when you await it from your own handler. `rf-payroll-admin-onboarding-form` already does.
+
+Calling `flow.bag.onSubmit()` straight from a template, as in `(click)="flow.bag.onSubmit()"` or `void flow.bag.onSubmit()`, leaves that rejection unhandled: catch it, or use `rf-payroll-admin-onboarding-form`, which does.
+
+`flow.bag.sendInvite()` resolves `undefined` and never rejects, like React's invitation step. Its errors reach the `error` output and `submitError()` only.
+
+Create invoice schedule's `onSubmit()` resolves a `{ status }` and never rejects, while Global Payroll's rejects: each follows its React flow.
+
+```ts
+protected async save(flow: PayrollAdminOnboardingFlowComponent) {
+  try {
+    const response = await flow.bag.onSubmit();
+    if (response) {
+      this.analytics.track('gp_step_saved');
+    }
+  } catch {
+    this.toast.show(flow.bag.submitError()?.message);
+  }
+}
+```
+
 ### Global Payroll steps
 
 `flow.bag.next()` moves to the step after the current one and `flow.bag.goToStep(step)` to the given step, like `next` and `goToStep` in React's admin bag. Neither saves the current form. The steps are `basic_information`, `contract_details`, `administrative_details`, `invite` and `done`. Only a sent invitation reaches `done`, if the flow is still on `invite` when the API accepts it, as in React: `next()` does nothing on `invite`, and `goToStep()` doesn't accept `done`. Submitting basic information again after `goToStep('basic_information')` updates the employment the flow created instead of creating a second one.
@@ -107,6 +130,7 @@ When the user moves while a step is still saving, the flow moves on from the sub
 - Global Payroll admin onboarding: `submitError()` was `string | null`. Replace `{{ error }}` with `{{ error.message }}`.
 - Create invoice schedule: `submitError()` was `Error | null`. `.message` still works, but it is no longer an `Error`, so `instanceof Error` and `.stack` don't.
 - Global Payroll admin onboarding: `skipToInvite()` is removed. Use `flow.bag.goToStep('invite')` or `flow.bag.next()`.
+- Global Payroll admin onboarding: `flow.bag.onSubmit()` resolved `undefined` and never rejected. It now resolves the step's API response and rejects with a `GPStepError`, the same object the `error` output emits, when the API rejects the step. Code that awaits it without a `catch` must now catch.
 
 ### Writing a field component
 
