@@ -9,8 +9,8 @@
  * example/e2e/helpers/onboarding.ts's Spain-specific helpers do. Instead it:
  *
  *   1. Fetches the real JSON Schema from GET /v1/countries/{country}/{form}
- *      (the same endpoint src/flows/Onboarding/api.ts's useJSONSchemaForm /
- *      useEngagementAgreementDetailsSchema call).
+ *      (the same endpoint src/flows/Onboarding/api.ts's useBasicInformationSchema,
+ *      useContractDetailsSchema and useEngagementAgreementDetailsSchema call).
  *   2. Runs it through createHeadlessForm() from
  *      @remoteoss/remote-json-schema-form-kit - the exact function the real
  *      form uses to compute which fields are `required`/`isVisible` given

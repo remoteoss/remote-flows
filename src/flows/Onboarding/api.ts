@@ -8,12 +8,7 @@ import {
   selectPreOnboardingRequirements,
   signPreOnboardingDocumentMutation,
 } from '@remoteoss/remote-flows-core';
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  UseQueryResult,
-} from '@tanstack/react-query';
+import { queryOptions, useMutation, useQuery } from '@tanstack/react-query';
 import { FieldValues } from 'react-hook-form';
 import {
   benefitOffersOptions,
@@ -63,7 +58,6 @@ import {
 } from '@/src/flows/Onboarding/types';
 import {
   JSONSchemaFormResultWithFieldsets,
-  JSONSchemaFormType,
   FlowOptions,
 } from '@/src/flows/types';
 import {
@@ -183,72 +177,6 @@ export const useCreateReserveInvoice = () => {
         client: client as Client,
         body: payload,
       });
-    },
-  });
-};
-
-/**
- * Use this hook to get the JSON schema form for the onboarding flow
- * @param param0
- * @returns
- */
-export const useJSONSchemaForm = ({
-  countryCode,
-  form,
-  fieldValues,
-  options,
-  query = {},
-  jsonSchemaVersion,
-}: {
-  countryCode: string;
-  form: JSONSchemaFormType;
-  fieldValues: FieldValues;
-  options?: FlowOptions & { queryOptions?: { enabled?: boolean } };
-  query?: Record<string, unknown>;
-  jsonSchemaVersion?: number | 'latest';
-}): UseQueryResult<JSONSchemaFormResultWithFieldsets> => {
-  const { client } = useClient();
-  const jsonSchemaQueryParam = jsonSchemaVersion
-    ? {
-        json_schema_version: jsonSchemaVersion,
-      }
-    : {};
-  return useQuery({
-    queryKey: [
-      'onboarding-json-schema-form',
-      countryCode,
-      form,
-      jsonSchemaVersion,
-    ],
-    retry: false,
-    queryFn: async () => {
-      const response = await getV1CountriesCountryCodeForm({
-        client: client as Client,
-        headers: {
-          Authorization: ``,
-        },
-        path: {
-          country_code: countryCode,
-          form: form,
-        },
-        query: {
-          skip_benefits: true,
-          ...query,
-          ...jsonSchemaQueryParam,
-        },
-      });
-
-      // If response status is 404 or other error, throw an error to trigger isError
-      if (response.error || !response.data) {
-        throw new Error('Failed to fetch onboarding schema');
-      }
-
-      return response;
-    },
-    enabled: options?.queryOptions?.enabled,
-    select: ({ data }) => {
-      const jsfSchema = data?.data || {};
-      return createHeadlessForm(jsfSchema, fieldValues, options);
     },
   });
 };

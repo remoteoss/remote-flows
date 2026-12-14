@@ -1,6 +1,6 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { useJSONSchemaForm } from '@/src/flows/Onboarding/api';
+import { useContractDetailsSchema } from '@/src/flows/Onboarding/api';
 import { contractDetailsSchemaV1Portugal } from '@/src/flows/Onboarding/tests/fixtures';
 import { server } from '@/src/tests/server';
 import { queryClient, TestProviders } from '@/src/tests/testHelpers';
@@ -13,7 +13,7 @@ const findField = (fields: $TSFixMe[] = [], name: string): $TSFixMe =>
     undefined,
   );
 
-describe('Onboarding useJSONSchemaForm money forced values', () => {
+describe('Onboarding useContractDetailsSchema money forced values', () => {
   beforeEach(() => {
     queryClient.clear();
 
@@ -35,11 +35,10 @@ describe('Onboarding useJSONSchemaForm money forced values', () => {
     async ({ maximumWorkingHoursRegime, allowanceInCents }) => {
       const { result } = renderHook(
         () =>
-          useJSONSchemaForm({
+          useContractDetailsSchema({
             countryCode: 'PRT',
-            form: 'contract_details',
-            fieldValues: {
-              annual_gross_salary: 71703.77,
+            initialValues: {
+              annual_gross_salary: 7170377,
               work_hours_per_week: 40,
               working_hours_exemption: 'yes',
               maximum_working_hours_regime: maximumWorkingHoursRegime,
@@ -51,6 +50,7 @@ describe('Onboarding useJSONSchemaForm money forced values', () => {
 
       await waitFor(() => {
         expect(result.current.data).toBeDefined();
+        expect(result.current.data).not.toBeNull();
       });
 
       const allowance = findField(

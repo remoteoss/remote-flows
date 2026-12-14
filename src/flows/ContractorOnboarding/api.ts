@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import {
   getV1ContractorsEmploymentsEmploymentIdContractorSubscriptions,
+  getV1CountriesCountryCodeForm,
   ManageContractorPlusSubscriptionOperationsParams,
   postV1ContractorsEmploymentsEmploymentIdContractorPlusSubscription,
   EligibilityQuestionnaireJsonSchemaResponse,
@@ -31,6 +32,7 @@ import { invoiceScheduleSchema } from '@/src/flows/ContractorOnboarding/json-sch
 import { selectContractorSubscriptionStepSchema } from '@/src/flows/ContractorOnboarding/json-schemas/selectContractorSubscriptionStep';
 import {
   JSONSchemaFormResultWithFieldsets,
+  JSONSchemaFormType,
   FlowOptions,
   JSFModify,
 } from '@/src/flows/types';
@@ -39,7 +41,7 @@ import { Client } from '@/src/client/client';
 import { createHeadlessForm } from '@/src/common/createHeadlessForm';
 import { useDeepStable } from '@/src/common/hooks';
 import { useHeadlessForm } from '@/src/common/useHeadlessForm';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, UseQueryResult } from '@tanstack/react-query';
 import { FieldValues } from 'react-hook-form';
 import {
   contractorPlusProductIdentifier,
@@ -67,6 +69,68 @@ import {
 } from '@/src/common/selectCountryStep';
 import { shouldIncludeProduct } from '@/src/flows/ContractorOnboarding/utils';
 import { useCompanyPricingPlans } from '@/src/common/api/companies';
+
+/** Fetch and build the country form schema for contractor onboarding. */
+export const useContractorFormSchema = ({
+  countryCode,
+  form,
+  fieldValues,
+  options,
+  query = {},
+  jsonSchemaVersion,
+}: {
+  countryCode: string;
+  form: JSONSchemaFormType;
+  fieldValues: FieldValues;
+  options?: FlowOptions & { queryOptions?: { enabled?: boolean } };
+  query?: Record<string, unknown>;
+  jsonSchemaVersion?: number | 'latest';
+}): UseQueryResult<JSONSchemaFormResultWithFieldsets> => {
+  const { client } = useClient();
+  const jsonSchemaQueryParam = jsonSchemaVersion
+    ? {
+        json_schema_version: jsonSchemaVersion,
+      }
+    : {};
+  return useQuery({
+    queryKey: [
+      'onboarding-json-schema-form',
+      countryCode,
+      form,
+      jsonSchemaVersion,
+    ],
+    retry: false,
+    queryFn: async () => {
+      const response = await getV1CountriesCountryCodeForm({
+        client: client as Client,
+        headers: {
+          Authorization: ``,
+        },
+        path: {
+          country_code: countryCode,
+          form: form,
+        },
+        query: {
+          skip_benefits: true,
+          ...query,
+          ...jsonSchemaQueryParam,
+        },
+      });
+
+      // If response status is 404 or other error, throw an error to trigger isError
+      if (response.error || !response.data) {
+        throw new Error('Failed to fetch onboarding schema');
+      }
+
+      return response;
+    },
+    enabled: options?.queryOptions?.enabled,
+    select: ({ data }) => {
+      const jsfSchema = data?.data || {};
+      return createHeadlessForm(jsfSchema, fieldValues, options);
+    },
+  });
+};
 
 /**
  * Get the contractor subscriptions for the given employment id
