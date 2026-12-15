@@ -2,10 +2,12 @@ import { createClient } from '../client/client';
 import { RequestError } from '../errors';
 import {
   createGPEmploymentMutation,
+  gpAdminCountriesOptions,
   gpFormSchemaOptions,
   gpOnboardingStepsOptions,
   gpLegalEntitiesOptions,
   selectDefaultGPLegalEntityId,
+  selectGPCountryOptions,
   selectGPFormSchema,
   selectGPLegalEntities,
   selectGPOnboardingSteps,
@@ -482,5 +484,48 @@ describe('toGPStepError', () => {
       rawError: { message: 'No legal entity with global payroll enabled.' },
       fieldErrors: [],
     });
+  });
+});
+
+describe('gpAdminCountriesOptions', () => {
+  it('asks for the list of countries', async () => {
+    const { client, requests } = fakeClient(200, { data: [] });
+
+    await gpAdminCountriesOptions(client).queryFn();
+
+    expect(requests[0].method).toBe('GET');
+    expect(requests[0].url.pathname).toBe('/v1/countries');
+  });
+
+  it('rejects with a RequestError that keeps the status when the API refuses', async () => {
+    const body = { message: 'Unauthorized' };
+    const { client } = fakeClient(401, body);
+
+    const error = await gpAdminCountriesOptions(client)
+      .queryFn()
+      .catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(RequestError);
+    expect(error).toMatchObject({ status: 401, body });
+  });
+});
+
+describe('selectGPCountryOptions', () => {
+  it('gives one option per country, labelled by name with its code as value', () => {
+    const response = {
+      data: { data: [{ name: 'Portugal', code: 'PRT' }] },
+    } as unknown as Parameters<typeof selectGPCountryOptions>[0];
+
+    expect(selectGPCountryOptions(response)).toEqual([
+      { label: 'Portugal', value: 'PRT' },
+    ]);
+  });
+
+  it('gives no option when the response has no countries', () => {
+    const response = { data: {} } as unknown as Parameters<
+      typeof selectGPCountryOptions
+    >[0];
+
+    expect(selectGPCountryOptions(response)).toEqual([]);
   });
 });
