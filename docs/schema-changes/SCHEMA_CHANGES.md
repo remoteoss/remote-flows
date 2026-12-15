@@ -10,7 +10,9 @@ This documentation tracks JSON schema version changes across the Remote Flows SD
 
 Schema versions for the Basic Information step in employee onboarding flows.
 
-- **[v6](./eor/basic-information/v6/v6.md)** - **Latest, recommended for all new integrations**
+- **[v7](./eor/basic-information/v7/v7.md)** - **Latest, recommended for all new integrations**
+  - Germany adds a required `nationality` and an optional `second_nationality`
+- [v6](./eor/basic-information/v6/v6.md) - Earlier version
   - `seniority_date` can be at most 5 years before `provisional_start_date`, and its date picker's `minDate` follows that limit
 - [v5](./eor/basic-information/v5/v5.md) - Earlier version
   - `tax_servicing_countries` accepts region, subregion and "Global" values; the default field lists regions, subregions and countries as plain options
@@ -22,13 +24,13 @@ Schema versions for the Basic Information step in employee onboarding flows.
   - Better seniority field coverage (KOR, BRA, JPN)
 - [v1](./basic-information/v1.md) (SDK 1.0.0+) - Legacy version, maintained for backward compatibility
 
-**Quick Start (v6):**
+**Quick Start (v7):**
 
 ```tsx
 <OnboardingFlow
   options={{
     jsonSchemaVersion: {
-      employment_basic_information: 6,
+      employment_basic_information: 7,
     },
   }}
 />
