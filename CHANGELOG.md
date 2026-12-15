@@ -1,5 +1,51 @@
 # @remoteoss/remote-flows
 
+## 1.75.0
+
+### Minor Changes
+
+#### Features
+
+- render single-value country fields as a select [86ab5c4](https://github.com/remoteoss/remote-flows/commit/86ab5c448d74d9758fee6b36c0f037e89bb6bb0d)
+- list the countries and build the country picker schema for Global Payroll admin onboarding [1562bf8](https://github.com/remoteoss/remote-flows/commit/1562bf8498e2b7e1676a674b3b64d9e4c1102562)
+- pick the Global Payroll legal entity by the same rule as React [b9b4528](https://github.com/remoteoss/remote-flows/commit/b9b45282fa2eeaf8650f89b27082495c7f4b3a16)
+- moving between steps as pure functions, like React [0e2ccfe](https://github.com/remoteoss/remote-flows/commit/0e2ccfe454413edfe0339fdf670b9323a8b2b6c3)
+- read the onboarding steps of a Global Payroll employment [c9f9140](https://github.com/remoteoss/remote-flows/commit/c9f9140fb49e014bcaca1d7c31993dfde6350bc6)
+- Global Payroll submit resolves the API response and rejects on failure, like React [f7fa9d5](https://github.com/remoteoss/remote-flows/commit/f7fa9d5add58c7f0f6f4187d18d0592cd4905880)
+- a form can start from different values each time it is built [13501b5](https://github.com/remoteoss/remote-flows/commit/13501b52f060025195d416684c77ec8d4f88a139)
+- send the partner's external id when a Global Payroll employment is created [dbbe2d5](https://github.com/remoteoss/remote-flows/commit/dbbe2d5d44b058d66f90f0b56fe14afe8e8b0400)
+- always report a late Global Payroll rejection, like React [b8703b6](https://github.com/remoteoss/remote-flows/commit/b8703b6e4165c5a07999f5aa07103e664f59f8d7)
+- a field is shown or hidden by the same rule as React [bea3fb7](https://github.com/remoteoss/remote-flows/commit/bea3fb734c700dac87a5544e827cf1cba80a7a7a)
+
+#### Fixes
+
+- don't throw when a radio or select has no options in the step summary [5b277c6](https://github.com/remoteoss/remote-flows/commit/5b277c60d2c3c4a5f38111361ccdfe06d2ffa6f1)
+- show the field error from a nested API error [803460a](https://github.com/remoteoss/remote-flows/commit/803460a66908fa241b13539b2e5a62d425615299)
+- fill single-value countries selects with a string [48c315b](https://github.com/remoteoss/remote-flows/commit/48c315b42ef81bb62d9b626ed8514b8189a01c21)
+- bump example vite to 8.3.7 and bind the example dev server to localhost (CVE-2026-140097) [b469b91](https://github.com/remoteoss/remote-flows/commit/b469b9139c4b5ebb9c8c95c8a6eccb716c5cf832)
+
+#### Docs
+
+- pin example to basic information v7 and document it [b9d2bac](https://github.com/remoteoss/remote-flows/commit/b9d2bac2e4684f781026c9dfdf416591975304bc)
+
+#### Chores
+
+- require human review for shared runtime paths in src [13b92b8](https://github.com/remoteoss/remote-flows/commit/13b92b80251db76f30d670e6ea94814a904f49f1)
+- form scenarios written as data, checked against the core form engine [2a5d4f0](https://github.com/remoteoss/remote-flows/commit/2a5d4f0cf1669f74d49df6a1dd66fee6b9641ddd)
+- extract group 4 API calls into core [45e4375](https://github.com/remoteoss/remote-flows/commit/45e437590f9ed599318abce3347c149e5cfbc52d)
+- move legacy form schema hook to contractor onboarding [b00014c](https://github.com/remoteoss/remote-flows/commit/b00014cc1c634b3132651caf7c4489663e31864b)
+- extract group 2 API calls into core [ed9ae36](https://github.com/remoteoss/remote-flows/commit/ed9ae364ce4ffd2ced852e7a8bcca4db54343c5e)
+- migrate schema comparison to dedicated onboarding hooks [82121ce](https://github.com/remoteoss/remote-flows/commit/82121ce15b1a087f9a8a206752a45d3180956390)
+- extract group 3 API calls into core [c62cdf6](https://github.com/remoteoss/remote-flows/commit/c62cdf605dc993d0210ab7d2f7199f3336ec95e3)
+- extract group 1 API calls into core [6953963](https://github.com/remoteoss/remote-flows/commit/6953963398562242a2dedb2229901fa224ce87a9)
+- require human review for agent rules and config [5807eda](https://github.com/remoteoss/remote-flows/commit/5807edae2bf32ee064120fe430c6ea0508269528)
+- guide tests away from thin API wrapper mirror tests [390bf4b](https://github.com/remoteoss/remote-flows/commit/390bf4b0a1441cb8f818a4a2ba5c737ea483baee)
+- require human review for e2e tests [ddc64c6](https://github.com/remoteoss/remote-flows/commit/ddc64c625f87b406d51cf2f525f591003359e454)
+- refresh NLD v8 contract_details baseline [dfabace](https://github.com/remoteoss/remote-flows/commit/dfabace2fe4d7f18762c5e64523b8ee746f334e2)
+- skip schema-blocked start dates in onboarding specs [bf5239c](https://github.com/remoteoss/remote-flows/commit/bf5239c1341593380758fcb30c12685eef5da350)
+- add CZE cze_tea v1 contract_details baseline [a33a362](https://github.com/remoteoss/remote-flows/commit/a33a3625f708893b4e6b0865b0ad1c2ef7b0ec3c)
+- move the value path helper, field tree and form engine from Angular to core [2f7de02](https://github.com/remoteoss/remote-flows/commit/2f7de022ee1197b6180478d7d7507c6808abef7e)
+
 ## 1.74.0
 
 ### Minor Changes
