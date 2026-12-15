@@ -64,6 +64,9 @@ interface fillOnboardingStep2FormOptions {
   provisional_start_date?: string;
   excluded_start_dates?: string[];
   has_seniority_date?: string;
+  /** Basic information v7, Germany only. Leave undefined for countries without the field. */
+  nationality?: string;
+  second_nationality?: string;
 }
 
 export async function fillOnboardingStep2Form(
@@ -92,6 +95,24 @@ export async function fillOnboardingStep2Form(
       optional: true,
     },
     { type: 'textField', value: options.job_title, name: 'job_title' },
+    ...(options.nationality
+      ? [
+          {
+            type: 'comboBox' as const,
+            value: options.nationality,
+            name: 'nationality',
+          },
+        ]
+      : []),
+    ...(options.second_nationality
+      ? [
+          {
+            type: 'comboBox' as const,
+            value: options.second_nationality,
+            name: 'second_nationality',
+          },
+        ]
+      : []),
     {
       type: 'comboBox',
       value: options.country_id,
