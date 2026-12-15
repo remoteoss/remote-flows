@@ -215,6 +215,12 @@ export const Countries = ({
   const hasError = !!fieldState.error;
 
   const { onChange, value, ...fieldProps } = field;
+  const isMultiple =
+    fieldData.multiple === true ||
+    (Array.isArray(fieldData.jsonType)
+      ? fieldData.jsonType.includes('array')
+      : fieldData.jsonType === 'array');
+  const selectedValue = Array.isArray(value) ? value[0] : value;
 
   return (
     <div className='input-container'>
@@ -224,8 +230,10 @@ export const Countries = ({
         <select
           id={field.name}
           className='select'
-          value={value || ''}
-          onChange={(e) => onChange([e.target.value])}
+          value={selectedValue || ''}
+          onChange={(e) =>
+            onChange(isMultiple ? [e.target.value] : e.target.value)
+          }
           {...fieldProps}
         >
           <option value='' disabled>

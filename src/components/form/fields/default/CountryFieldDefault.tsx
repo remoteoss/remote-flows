@@ -8,6 +8,7 @@ import {
 
 import { FormItem } from '@/src/components/ui/form';
 import { MultiSelect } from '@/src/components/ui/multi-select';
+import { ClearableSelect } from '@/src/components/shared/clearable-select/ClearableSelect';
 import { $TSFixMe } from '@/src/types/remoteFlows';
 import { CountryComponentProps } from '@/src/types/fields';
 import { HelpCenter } from '@/src/components/shared/zendesk-drawer/HelpCenter';
@@ -85,15 +86,28 @@ export function CountryFieldDefault({
       <FormLabel className='RemoteFlows__CountryField__Label'>
         {fieldData.label}
       </FormLabel>
-      <FormControl>
-        <MultiSelect
-          options={countryOptions}
-          selected={selected}
-          onChange={handleChange}
-          multiple={isMultiple}
+      {isMultiple ? (
+        <FormControl>
+          <MultiSelect
+            options={countryOptions}
+            selected={selected}
+            onChange={handleChange}
+            multiple
+            disabled={fieldData.disabled}
+          />
+        </FormControl>
+      ) : (
+        <ClearableSelect
+          classPrefix='RemoteFlows__CountryField'
+          label={fieldData.label}
+          value={typeof field.value === 'string' ? field.value : ''}
+          onChange={field.onChange}
+          options={fieldData.options}
+          required={fieldData.required}
           disabled={fieldData.disabled}
+          invalid={Boolean(fieldState.error)}
         />
-      </FormControl>
+      )}
       {fieldData.description && (
         <FormDescription>
           {fieldData.description}{' '}

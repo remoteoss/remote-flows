@@ -375,6 +375,54 @@ type ButtonComponentProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 ```
 
+### CountryComponentProps
+
+For the `countries` component. The same component renders both single-value fields (such as nationality) and multi-value ones (such as tax servicing countries), so it has to return the right shape for each:
+
+- A field is multi-value when `fieldData.multiple` is `true`, or when `fieldData.jsonType` is `'array'` (or a list that includes `'array'`). Call `field.onChange` with a **list** of country values.
+- Any other field is single-value. Call `field.onChange` with **one** country value, not a list. The API rejects a list for these fields. Clear it with `''`.
+- `fieldData.$meta.regions` and `fieldData.$meta.subregions` are shortcuts that select several countries at once. They only make sense for multi-value fields.
+
+```tsx
+import { CountryComponentProps } from '@remoteoss/remote-flows';
+
+const CustomCountries = ({
+  field,
+  fieldData,
+  fieldState,
+}: CountryComponentProps) => {
+  const isMultiple =
+    fieldData.multiple === true ||
+    (Array.isArray(fieldData.jsonType)
+      ? fieldData.jsonType.includes('array')
+      : fieldData.jsonType === 'array');
+
+  return (
+    <label>
+      {fieldData.label}
+      <select
+        multiple={isMultiple}
+        value={field.value ?? (isMultiple ? [] : '')}
+        onChange={(event) => {
+          const selected = Array.from(
+            event.target.selectedOptions,
+            (option) => option.value,
+          );
+          field.onChange(isMultiple ? selected : (selected[0] ?? ''));
+        }}
+      >
+        {fieldData.options?.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      {fieldState.error ? <p role='alert'>{fieldState.error.message}</p> : null}
+    </label>
+  );
+};
+```
+
 ### JSFCustomComponentProps
 
 For components used with `jsfModify`

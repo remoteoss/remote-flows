@@ -127,6 +127,15 @@ describe('SelectField Component', () => {
 
     expect(screen.queryByLabelText('Clear Test Field')).not.toBeInTheDocument();
     expect(mockOnChange).toHaveBeenLastCalledWith('');
+    expect(screen.getByRole('combobox')).toHaveFocus();
+  });
+
+  it('ties the label to the select trigger', () => {
+    renderWithFormContext(defaultProps);
+
+    expect(
+      screen.getByText('Test Field', { selector: 'label' }),
+    ).toHaveAttribute('for', screen.getByRole('combobox').id);
   });
 
   it('clears an optional select that was prefilled from saved values', () => {
