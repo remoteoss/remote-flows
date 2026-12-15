@@ -41,7 +41,16 @@
     "example/vercel.json",
     "src/flows/**",
     "src/components/**",
-    "src/common/**"
+    "src/common/**",
+    "src/lib/**",
+    "src/types/**",
+    "src/client/**",
+    "src/styles/**",
+    "src/theme.tsx",
+    "src/context.ts",
+    "src/queryConfig.ts",
+    "src/lazy-default-components.ts",
+    "scripts/**"
   ],
   "ai_checks": [
     "The change adds no hard-coded secrets, API keys, tokens, passwords or credentials, including in example apps, fixtures and scripts.",
