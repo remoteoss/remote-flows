@@ -69,6 +69,37 @@ export interface ErrorResponse<E> {
 
 type PromiseResult<D, E> = SuccessResponse<D> | ErrorResponse<E>;
 
+const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again later.';
+
+function readNestedMessage(
+  errorData: $TSFixMe,
+): { message: string; param?: string } | undefined {
+  const nested = errorData?.message;
+  if (
+    nested === null ||
+    typeof nested !== 'object' ||
+    typeof nested.message !== 'string' ||
+    !nested.message
+  ) {
+    return undefined;
+  }
+  return {
+    message: nested.message,
+    param:
+      typeof nested.param === 'string' && nested.param
+        ? nested.param
+        : undefined,
+  };
+}
+
+function readErrorMessage(errorData: $TSFixMe): string {
+  if (typeof errorData?.message === 'string') {
+    return errorData.message;
+  }
+  const nested = readNestedMessage(errorData);
+  return nested && !nested.param ? nested.message : GENERIC_ERROR_MESSAGE;
+}
+
 /**
  * Extracts field errors from error response into a structured format
  * @param error - The error response object
@@ -77,7 +108,10 @@ type PromiseResult<D, E> = SuccessResponse<D> | ErrorResponse<E>;
 export function extractFieldErrors(error: $TSFixMe): FieldError[] {
   const errors = error.error || error;
   if (!errors || !errors.errors || typeof errors.errors !== 'object') {
-    return [];
+    const detail = readNestedMessage(errors);
+    return detail?.param
+      ? [{ field: detail.param, messages: [detail.message] }]
+      : [];
   }
 
   const fieldErrors: FieldError[] = [];
@@ -142,10 +176,7 @@ export function mutationToPromise<
               const fieldErrors = extractFieldErrors(response.error);
               const errorData = response.error.error || response.error;
               const { response: httpResponse } = response;
-              const errorMessage =
-                typeof errorData?.message === 'string'
-                  ? errorData.message
-                  : 'Something went wrong. Please try again later.';
+              const errorMessage = readErrorMessage(errorData);
               reject({
                 error: new Error(errorMessage),
                 rawError: response.error,
@@ -185,10 +216,7 @@ export function mutationToPromise<
               const fieldErrors = extractFieldErrors(response.error);
               // Unwrap the error if it is an object with an error property
               const errorData = response.error.error || response.error;
-              const errorMessage =
-                typeof errorData?.message === 'string'
-                  ? errorData.message
-                  : 'Something went wrong. Please try again later.';
+              const errorMessage = readErrorMessage(errorData);
               resolve({
                 data: null,
                 error: new Error(errorMessage) as unknown as Error,

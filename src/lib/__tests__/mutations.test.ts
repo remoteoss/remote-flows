@@ -92,6 +92,33 @@ describe('extractFieldErrors', () => {
     ).toEqual<FieldError[]>([{ field: 'name', messages: ['is required'] }]);
   });
 
+  it('should turn a structured message with a param into a field error', () => {
+    expect(
+      extractFieldErrors({
+        error: {
+          message: {
+            code: 'parameter_value_invalid',
+            message: 'Your company name is mentioned in the role description',
+            param: 'role_description',
+          },
+        },
+      }),
+    ).toEqual<FieldError[]>([
+      {
+        field: 'role_description',
+        messages: ['Your company name is mentioned in the role description'],
+      },
+    ]);
+  });
+
+  it('should not emit a field error for a structured message without a param', () => {
+    expect(
+      extractFieldErrors({
+        error: { message: { code: 'conflict', message: 'Already exists' } },
+      }),
+    ).toEqual([]);
+  });
+
   it('should return an empty array when there are no errors', () => {
     expect(extractFieldErrors({})).toEqual([]);
     expect(extractFieldErrors({ errors: null })).toEqual([]);
@@ -211,6 +238,41 @@ describe('mutationToPromise', () => {
       );
     });
 
+    it('should keep the generic message and surface the field error for a structured message with a param', async () => {
+      const structured = {
+        error: {
+          message: {
+            code: 'parameter_value_invalid',
+            message: 'Your company name is mentioned in the role description',
+            param: 'role_description',
+          },
+        },
+      };
+      const mockMutation = {
+        mutate: vi.fn((_, { onSuccess }) => {
+          onSuccess({ data: null, error: structured });
+        }),
+      };
+
+      const result = await mutationToPromise(
+        mockMutation as $TSFixMe,
+        // oxlint-disable-next-line typescript/no-deprecated
+      ).mutateAsync({});
+      expect(result).toEqual({
+        data: null,
+        error: new Error('Something went wrong. Please try again later.'),
+        rawError: structured,
+        fieldErrors: [
+          {
+            field: 'role_description',
+            messages: [
+              'Your company name is mentioned in the role description',
+            ],
+          },
+        ],
+      });
+    });
+
     it('should handle flat error structure (only error exists)', async () => {
       const mockMutation = {
         mutate: vi.fn((_, { onSuccess }) => {
@@ -269,6 +331,82 @@ describe('mutationToPromise', () => {
         normalizedErrors: {},
         fieldErrors: [],
         response: undefined,
+      });
+    });
+
+    it('should keep the generic message and surface the field error for a structured message with a param', async () => {
+      const structured = {
+        error: {
+          message: {
+            code: 'parameter_value_invalid',
+            message: 'Your company name is mentioned in the role description',
+            param: 'role_description',
+          },
+        },
+      };
+      const mockMutation = {
+        mutate: vi.fn((_, { onSuccess }) => {
+          onSuccess({ data: null, error: structured, response: undefined });
+        }),
+      };
+
+      await expect(
+        mutationToPromise(mockMutation as $TSFixMe).mutateAsyncOrThrow({}),
+      ).rejects.toEqual({
+        error: new Error('Something went wrong. Please try again later.'),
+        rawError: structured,
+        normalizedErrors: {},
+        fieldErrors: [
+          {
+            field: 'role_description',
+            messages: [
+              'Your company name is mentioned in the role description',
+            ],
+          },
+        ],
+        response: undefined,
+      });
+    });
+
+    it('should use a structured message without a param as the error message', async () => {
+      const mockMutation = {
+        mutate: vi.fn((_, { onSuccess }) => {
+          onSuccess({
+            data: null,
+            error: {
+              error: {
+                message: { code: 'conflict', message: 'Already exists' },
+              },
+            },
+            response: undefined,
+          });
+        }),
+      };
+
+      await expect(
+        mutationToPromise(mockMutation as $TSFixMe).mutateAsyncOrThrow({}),
+      ).rejects.toMatchObject({
+        error: new Error('Already exists'),
+        fieldErrors: [],
+      });
+    });
+
+    it('should fall back to the generic message when the structured message has no text', async () => {
+      const mockMutation = {
+        mutate: vi.fn((_, { onSuccess }) => {
+          onSuccess({
+            data: null,
+            error: { error: { message: { code: 'boom' } } },
+            response: undefined,
+          });
+        }),
+      };
+
+      await expect(
+        mutationToPromise(mockMutation as $TSFixMe).mutateAsyncOrThrow({}),
+      ).rejects.toMatchObject({
+        error: new Error('Something went wrong. Please try again later.'),
+        fieldErrors: [],
       });
     });
 
