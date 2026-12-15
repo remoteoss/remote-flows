@@ -277,6 +277,32 @@ describe('utils lib', () => {
       });
     });
 
+    it('skips a radio field that has no options inside a fieldset', () => {
+      const values = {
+        carryover_details: { can_expire: 'yes', expiry_months: 12 },
+      };
+      const fields: JSFFields = [
+        {
+          name: 'carryover_details',
+          type: 'fieldset',
+          label: 'Carryover details',
+          fields: [
+            { name: 'can_expire', type: 'radio', label: 'Can expire?' },
+            { name: 'expiry_months', type: 'number', label: 'Expiry months' },
+          ],
+        },
+      ];
+      expect(prettifyFormValues(values, fields)).toEqual({
+        carryover_details: {
+          expiry_months: {
+            prettyValue: 12,
+            label: 'Expiry months',
+            inputType: 'number',
+          },
+        },
+      });
+    });
+
     it('handles nested fieldsets', () => {
       const values = {
         contact: {
