@@ -151,7 +151,14 @@ export function fakeValueFor(field: SeedField, retry = false): unknown {
       const option = options.find((o) => o.meta?.countryCode) || options[0];
       return `+${option.meta?.countryCode}${faker.string.numeric(9)}`;
     }
-    if (inputType === 'countries' || multiple || acceptsType(field, 'array')) {
+    const isCountrySelectWithSingleValue =
+      inputType === 'countries' &&
+      field.jsonType !== undefined &&
+      !acceptsType(field, 'array');
+    if (
+      !isCountrySelectWithSingleValue &&
+      (inputType === 'countries' || multiple || acceptsType(field, 'array'))
+    ) {
       return [pick.value];
     }
     return pick.value;

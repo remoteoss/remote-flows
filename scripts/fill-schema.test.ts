@@ -118,6 +118,26 @@ describe('fillSchema', () => {
     expect(values.tax_servicing_countries).toEqual(['Portugal']);
   });
 
+  it('fills a countries select that takes a single value with a string', () => {
+    const { values, errors } = fillSchema({
+      type: 'object',
+      properties: {
+        nationality: {
+          type: 'string',
+          title: 'Nationality',
+          'x-jsf-presentation': {
+            inputType: 'countries',
+            options: [{ value: 'Portugal', label: 'Portugal' }],
+          },
+        },
+      },
+      required: ['nationality'],
+    });
+
+    expect(errors).toEqual({});
+    expect(values.nationality).toBe('Portugal');
+  });
+
   it('fills the fields inside a fieldset', () => {
     const { values, errors } = fillSchema({
       type: 'object',
