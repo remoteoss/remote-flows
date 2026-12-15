@@ -379,48 +379,37 @@ describe('CountryField Component', () => {
       schema: string(),
     };
 
-    const openAndPick = async (label: string) => {
+    const openAndPick = (label: string) => {
       fireEvent.click(screen.getByRole('combobox'));
-      await waitFor(() => {
-        expect(screen.getByRole('listbox')).toBeInTheDocument();
-      });
       fireEvent.click(screen.getByRole('option', { name: label }));
     };
 
-    it('emits the selected country as a string', async () => {
+    it('emits the selected country as a string', () => {
       renderWithFormContext({ ...singleProps, onChange: mockOnChange });
 
-      await openAndPick('United States');
+      openAndPick('United States');
 
-      await waitFor(() => {
-        expect(mockOnChange).toHaveBeenCalledWith('US');
-      });
+      expect(mockOnChange).toHaveBeenCalledWith('US');
     });
 
-    it('replaces the previous selection instead of accumulating', async () => {
+    it('replaces the previous selection and shows it as plain text', () => {
       renderWithFormContext({ ...singleProps, onChange: mockOnChange });
 
-      await openAndPick('United States');
-      await openAndPick('Canada');
+      openAndPick('United States');
+      openAndPick('Canada');
 
-      await waitFor(() => {
-        expect(mockOnChange).toHaveBeenLastCalledWith('CA');
-      });
-      expect(
-        screen.getByRole('button', { name: /remove Canada/i }),
-      ).toBeInTheDocument();
-      expect(
-        screen.queryByRole('button', { name: /remove United States/i }),
-      ).not.toBeInTheDocument();
+      expect(mockOnChange).toHaveBeenLastCalledWith('CA');
+      expect(screen.getByRole('combobox')).toHaveTextContent('Canada');
+      expect(screen.getByRole('combobox')).not.toHaveTextContent(
+        'United States',
+      );
+      expect(screen.queryByRole('button', { name: /remove/i })).toBeNull();
     });
 
-    it('does not offer region shortcuts', async () => {
+    it('does not offer region shortcuts', () => {
       renderWithFormContext(singleProps);
 
       fireEvent.click(screen.getByRole('combobox'));
-      await waitFor(() => {
-        expect(screen.getByRole('listbox')).toBeInTheDocument();
-      });
 
       expect(
         screen.queryByRole('option', { name: 'North America' }),
@@ -433,20 +422,36 @@ describe('CountryField Component', () => {
       ).toBeInTheDocument();
     });
 
-    it('shows a string default value and clears it to an empty string', async () => {
+    it('clears an optional country back to an empty string', () => {
       renderWithFormContext(
-        { ...singleProps, onChange: mockOnChange },
+        { ...singleProps, required: false, onChange: mockOnChange },
         { testField: 'CA' },
       );
 
-      const removeButton = await screen.findByRole('button', {
-        name: /remove Canada/i,
-      });
-      fireEvent.click(removeButton);
+      expect(screen.getByRole('combobox')).toHaveTextContent('Canada');
 
-      await waitFor(() => {
-        expect(mockOnChange).toHaveBeenCalledWith('');
-      });
+      fireEvent.click(screen.getByLabelText('Clear Test Field'));
+
+      expect(mockOnChange).toHaveBeenCalledWith('');
+      expect(screen.getByRole('combobox')).toHaveFocus();
+    });
+
+    it('ties the label to the select trigger', () => {
+      renderWithFormContext(singleProps);
+
+      const trigger = screen.getByRole('combobox');
+
+      expect(
+        screen.getByText('Test Field', { selector: 'label' }),
+      ).toHaveAttribute('for', trigger.id);
+    });
+
+    it('does not offer to clear a required country', () => {
+      renderWithFormContext(singleProps, { testField: 'CA' });
+
+      expect(
+        screen.queryByLabelText('Clear Test Field'),
+      ).not.toBeInTheDocument();
     });
   });
 });
