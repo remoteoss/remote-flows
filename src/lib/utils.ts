@@ -156,8 +156,8 @@ export function prettifyFormValues(
 
         if (field?.type === 'radio' || field?.type === 'select') {
           const option = (
-            field.options as Array<{ value: string; label: string }>
-          ).find((option) => option.value === value);
+            field.options as Array<{ value: string; label: string }> | undefined
+          )?.find((option) => option.value === value);
 
           if (option) {
             return [
