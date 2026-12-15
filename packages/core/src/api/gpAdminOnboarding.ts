@@ -1,5 +1,6 @@
 import {
   getV1CompaniesCompanyIdLegalEntities,
+  getV1Countries,
   getV1CountriesCountryCodeForm,
   getV1EmploymentsEmploymentIdOnboardingSteps,
   postV1Employments,
@@ -276,3 +277,25 @@ export const inviteGPEmployeeMutation = (client: Client) => ({
       }),
     ),
 });
+
+export const gpAdminCountriesOptions = (client: Client) => ({
+  queryKey: ['countries', 'gp-admin'] as const,
+  retry: false as const,
+  queryFn: () =>
+    unwrapOrThrow(
+      getV1Countries({
+        client,
+        headers: { Authorization: `` },
+      }),
+    ),
+});
+
+type CountriesResponse = Awaited<
+  ReturnType<ReturnType<typeof gpAdminCountriesOptions>['queryFn']>
+>;
+
+export const selectGPCountryOptions = (response: CountriesResponse) =>
+  (response.data?.data ?? []).map((country) => ({
+    label: country.name,
+    value: country.code,
+  }));
