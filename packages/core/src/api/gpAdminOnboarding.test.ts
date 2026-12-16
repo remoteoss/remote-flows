@@ -353,7 +353,7 @@ describe('a response that is not JSON', () => {
       expect(
         toGPSubmitError(error, 'global_payroll_basic_information'),
       ).toEqual({
-        message: 'Something went wrong. Please try again.',
+        message: 'Something went wrong. Please try again later.',
         fieldErrors: [],
       });
     },
@@ -455,24 +455,186 @@ describe('toGPSubmitError', () => {
         new RequestError(500, { errors: { name: [{ nested: {} }] } }),
         'global_payroll_basic_information',
       ).message,
-    ).toBe('Something went wrong. Please try again.');
+    ).toBe('Something went wrong. Please try again later.');
+  });
+
+  it('shows a nested API message with a param as the error of that field', () => {
+    const nested = new RequestError(422, {
+      error: {
+        message: {
+          code: 'parameter_value_invalid',
+          message: 'Your company name is mentioned in the role description',
+          param: 'role_description',
+        },
+      },
+    });
+
+    expect(toGPSubmitError(nested, 'global_payroll_contract_details')).toEqual({
+      message:
+        'role_description: Your company name is mentioned in the role description',
+      fieldErrors: [
+        {
+          field: 'role_description',
+          messages: ['Your company name is mentioned in the role description'],
+          userFriendlyLabel: 'role_description',
+        },
+      ],
+    });
+    expect(
+      toGPSubmitError(
+        nested,
+        'global_payroll_contract_details',
+        ({ field }) => field === 'role_description',
+      ).message,
+    ).toBe('Some fields need a correction.');
+  });
+
+  it('uses a nested API message without a param as the message', () => {
+    expect(
+      toGPSubmitError(
+        new RequestError(409, {
+          error: { message: { code: 'conflict', message: 'Already exists' } },
+        }),
+        'global_payroll_basic_information',
+      ),
+    ).toEqual({ message: 'Already exists', fieldErrors: [] });
   });
 });
 
 describe('toGPStepError', () => {
-  it('keeps the error, the API body and the field errors of the submitted form', () => {
+  const genericMessage = 'Something went wrong. Please try again later.';
+  const roleDescriptionError = {
+    code: 'parameter_value_invalid',
+    message: 'Your company name is mentioned in the role description',
+    param: 'role_description',
+  };
+
+  it('keeps the status, the API body and the field errors of the submitted form', () => {
     const body = {
       message: 'Unprocessable Entity',
       errors: { basic_information: { name: ['is required'] } },
     };
-    const error = new RequestError(422, body);
 
-    expect(toGPStepError(error, 'global_payroll_basic_information')).toEqual({
-      error,
+    const stepError = toGPStepError(
+      new RequestError(422, body),
+      'global_payroll_basic_information',
+    );
+
+    expect(stepError).toEqual({
+      error: expect.any(RequestError),
       rawError: body,
       fieldErrors: [
         { field: 'name', messages: ['is required'], userFriendlyLabel: 'name' },
       ],
+    });
+    expect(stepError.error).toMatchObject({
+      message: 'Unprocessable Entity',
+      status: 422,
+      body,
+    });
+  });
+
+  it.each([
+    [
+      'a nested message with a param',
+      { error: { message: roleDescriptionError } },
+      genericMessage,
+    ],
+    [
+      'a nested message without a param',
+      { error: { message: { code: 'conflict', message: 'Already exists' } } },
+      'Already exists',
+    ],
+    [
+      'a nested message with no text',
+      { error: { message: { code: 'boom' } } },
+      genericMessage,
+    ],
+    [
+      'an errors map with a message',
+      { message: 'Validation error', errors: { name: ['Name is required'] } },
+      'Validation error',
+    ],
+    [
+      'an errors map with no message',
+      { errors: { name: ['Name is required'] } },
+      genericMessage,
+    ],
+    [
+      'a nested message without a param next to an errors map',
+      {
+        error: {
+          message: { code: 'conflict', message: 'Already exists' },
+          errors: { name: ['is required'] },
+        },
+      },
+      'Already exists',
+    ],
+    [
+      'a top-level message next to an envelope with a nested message',
+      {
+        message: 'Outer summary',
+        error: { message: { message: 'Already exists' } },
+      },
+      'Already exists',
+    ],
+    [
+      'an errors map outside the envelope of a nested message with a param',
+      { errors: {}, error: { message: roleDescriptionError } },
+      genericMessage,
+    ],
+    ['an error given as a string', { error: 'Not allowed' }, genericMessage],
+    [
+      'a code and a message inside the errors map',
+      { errors: { code: 'not_found', message: 'Company not found' } },
+      genericMessage,
+    ],
+    [
+      'an HTML body',
+      '<html><body><h1>502 Bad Gateway</h1></body></html>',
+      genericMessage,
+    ],
+    ['a plain-text body', 'Service Unavailable', genericMessage],
+    ['an empty body', {}, genericMessage],
+  ])(
+    'gives the error the message React gives onError for %s',
+    (_, body, message) => {
+      const stepError = toGPStepError(new RequestError(422, body));
+
+      expect(stepError.error).toBeInstanceOf(RequestError);
+      expect(stepError.error).toMatchObject({ message, status: 422, body });
+    },
+  );
+
+  it('keeps the field error of a nested API message the API refused the step with', async () => {
+    const body = { error: { message: roleDescriptionError } };
+    const { client } = fakeClient(422, body);
+
+    const error = await createGPEmploymentMutation(client)
+      .mutationFn({
+        countryCode: 'PRI',
+        legalEntityId: 'pri',
+        basicInformation: { name: 'Ana' },
+      })
+      .catch((thrown: unknown) => thrown);
+
+    const stepError = toGPStepError(error, 'global_payroll_basic_information');
+
+    expect(stepError).toEqual({
+      error: expect.any(RequestError),
+      rawError: body,
+      fieldErrors: [
+        {
+          field: 'role_description',
+          messages: ['Your company name is mentioned in the role description'],
+          userFriendlyLabel: 'role_description',
+        },
+      ],
+    });
+    expect(stepError.error).toMatchObject({
+      message: genericMessage,
+      status: 422,
+      body,
     });
   });
 

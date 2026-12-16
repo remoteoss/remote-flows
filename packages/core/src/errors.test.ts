@@ -1,6 +1,7 @@
 import {
   extractFieldErrors,
   normalizeFieldErrors,
+  readableErrorMessage,
   RequestError,
   toFieldPath,
   toSubmitError,
@@ -122,6 +123,131 @@ describe('extractFieldErrors', () => {
   });
 });
 
+describe('nested API messages', () => {
+  const withParam = {
+    error: {
+      message: {
+        code: 'parameter_value_invalid',
+        message: 'Your company name is mentioned in the role description',
+        param: 'role_description',
+      },
+    },
+  };
+  const roleDescriptionError = {
+    field: 'role_description',
+    messages: ['Your company name is mentioned in the role description'],
+  };
+  const withoutParam = {
+    error: { message: { code: 'conflict', message: 'Already exists' } },
+  };
+
+  it('turns a param into a field error, with or without the error envelope', () => {
+    expect(extractFieldErrors(withParam)).toEqual([roleDescriptionError]);
+    expect(extractFieldErrors(withParam.error)).toEqual([roleDescriptionError]);
+  });
+
+  it('keeps the field error of a param in a RequestError and its .errors', () => {
+    const error = new RequestError(422, withParam);
+
+    expect(error.errors).toEqual({
+      role_description: [
+        'Your company name is mentioned in the role description',
+      ],
+    });
+    expect(extractFieldErrors(error)).toEqual([roleDescriptionError]);
+  });
+
+  it('leaves the message of a param to its field', () => {
+    const error = new RequestError(422, withParam);
+
+    expect(error.message).toBe('Request failed with status 422');
+    expect(readableErrorMessage(withParam)).toBeUndefined();
+    expect(toSubmitError(error)).toEqual({
+      message:
+        'role_description: Your company name is mentioned in the role description',
+      fieldErrors: [
+        { ...roleDescriptionError, userFriendlyLabel: 'role_description' },
+      ],
+    });
+  });
+
+  it('uses the message without a param as the readable message, with no field error', () => {
+    const error = new RequestError(409, withoutParam);
+
+    expect(error.message).toBe('Already exists');
+    expect(new RequestError(409, withoutParam.error).message).toBe(
+      'Already exists',
+    );
+    expect(error.errors).toEqual({});
+    expect(readableErrorMessage(withoutParam)).toBe('Already exists');
+    expect(toSubmitError(error)).toEqual({
+      message: 'Already exists',
+      fieldErrors: [],
+    });
+  });
+
+  it('falls back to the generic sentence when the nested message has no text', () => {
+    const error = new RequestError(500, {
+      error: { message: { code: 'boom' } },
+    });
+
+    expect(error.message).toBe('Request failed with status 500');
+    expect(toSubmitError(error)).toEqual({
+      message: 'Something went wrong. Please try again later.',
+      fieldErrors: [],
+    });
+  });
+
+  it('reads the field errors from an errors map, even an empty one, rather than from a param', () => {
+    const withErrors = {
+      error: { ...withParam.error, errors: { name: ['is required'] } },
+    };
+
+    expect(extractFieldErrors(withErrors)).toEqual([
+      { field: 'name', messages: ['is required'] },
+    ]);
+    expect(
+      extractFieldErrors({ error: { ...withParam.error, errors: {} } }),
+    ).toEqual([]);
+  });
+
+  it('uses a nested message without a param next to an errors map as the message, like React', () => {
+    const error = new RequestError(422, {
+      error: { ...withoutParam.error, errors: { name: ['is required'] } },
+    });
+
+    expect(error.message).toBe('Already exists');
+    expect(toSubmitError(error)).toEqual({
+      message: 'Already exists; name: is required',
+      fieldErrors: [
+        { field: 'name', messages: ['is required'], userFriendlyLabel: 'name' },
+      ],
+    });
+    expect(
+      new RequestError(422, {
+        error: { ...withoutParam.error, errors: {} },
+      }).message,
+    ).toBe('Already exists');
+  });
+
+  it('reads only inside the error envelope when there is one, like React', () => {
+    const outsideMap = { ...withParam, errors: { name: ['is required'] } };
+
+    expect(extractFieldErrors(outsideMap)).toEqual([roleDescriptionError]);
+    expect(new RequestError(422, outsideMap).errors).toEqual({
+      role_description: [
+        'Your company name is mentioned in the role description',
+      ],
+    });
+    expect(
+      extractFieldErrors({
+        errors: { name: ['is required'] },
+        error: { errors: { email: ['is invalid'] } },
+      }),
+    ).toEqual([{ field: 'email', messages: ['is invalid'] }]);
+  });
+});
+
 describe('normalizeFieldErrors', () => {
   it('uses the canonical path as the field and its label', () => {
     expect(
@@ -198,10 +324,10 @@ describe('toSubmitError', () => {
       fieldErrors: [],
     });
     expect(toSubmitError(unreadable).message).toBe(
-      'Something went wrong. Please try again.',
+      'Something went wrong. Please try again later.',
     );
     expect(toSubmitError({ message: '[object Object]' }).message).toBe(
-      'Something went wrong. Please try again.',
+      'Something went wrong. Please try again later.',
     );
   });
 
@@ -214,11 +340,11 @@ describe('toSubmitError', () => {
         ),
       ),
     ).toEqual({
-      message: 'Something went wrong. Please try again.',
+      message: 'Something went wrong. Please try again later.',
       fieldErrors: [],
     });
     expect(
       toSubmitError(new RequestError(503, 'Service Unavailable')).message,
-    ).toBe('Something went wrong. Please try again.');
+    ).toBe('Something went wrong. Please try again later.');
   });
 });

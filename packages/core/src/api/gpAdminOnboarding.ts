@@ -19,6 +19,7 @@ import {
   normalizeFieldErrors,
   readableErrorMessage,
   RequestError,
+  stepErrorMessage,
   type SubmitError,
   unwrapOrThrow,
 } from '../errors';
@@ -84,7 +85,12 @@ export function toGPStepError(
   submittedForm?: GPAdminForm,
 ): GPStepError {
   const { message, fieldErrors } = toGPSubmitError(error, submittedForm);
-  const stepError = error instanceof Error ? error : new Error(message);
+  const stepError =
+    error instanceof RequestError
+      ? new RequestError(error.status, error.body, stepErrorMessage(error.body))
+      : error instanceof Error
+        ? error
+        : new Error(message);
   const body = error instanceof RequestError ? asRecord(error.body) : undefined;
   return {
     error: stepError,

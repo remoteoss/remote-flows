@@ -82,7 +82,7 @@ In create invoice schedule, `fieldErrors` is always empty for now.
 - `success` emits the API response of each step the API accepts, the invitation included.
 - `error` emits a `GPStepError` (exported by the package) each time the API rejects a step or the invitation: `{ error, rawError, fieldErrors }`, the same shape React's `onError` receives. It also emits for a rejection that arrives after the form changed.
 
-Both emit before the flow moves on. `flow.bag.step()` is still the submitted step only if nothing called `next()` or `goToStep()` while the step was saving, so don't use it to tell which step a response or a rejection belongs to. `flow.bag.submitError()` works as before, so use the outputs for side effects such as analytics or a toast.
+Both emit before the flow moves on. `flow.bag.step()` is still the submitted step only if nothing called `next()` or `goToStep()` while the step was saving, so don't use it to tell which step a response or a rejection belongs to. To show the failure to the user, use `flow.bag.submitError().message`: it can be more detailed than the `error` output's message. Use the outputs for side effects such as analytics.
 
 ```html
 <rf-payroll-admin-onboarding-flow
@@ -131,6 +131,10 @@ When the user moves while a step is still saving, the flow moves on from the sub
 - Create invoice schedule: `submitError()` was `Error | null`. `.message` still works, but it is no longer an `Error`, so `instanceof Error` and `.stack` don't.
 - Global Payroll admin onboarding: `skipToInvite()` is removed. Use `flow.bag.goToStep('invite')` or `flow.bag.next()`.
 - Global Payroll admin onboarding: `flow.bag.onSubmit()` resolved `undefined` and never rejected. It now resolves the step's API response and rejects with a `GPStepError`, the same object the `error` output emits, when the API rejects the step. Code that awaits it without a `catch` must now catch.
+- Global Payroll admin onboarding: errors are read inside the API's `error` envelope when there is one, otherwise from the body, as in React. An `errors` map outside the envelope is ignored, and a message without a field next to an `errors` map is now shown. The generic sentence is now React's "Something went wrong. Please try again later." (it ended with "Please try again.").
+- Global Payroll admin onboarding: the message of a `GPStepError` (`error.message`, sent to `onError`, the `error` output and the `flow.bag.onSubmit()` rejection) is now exactly React's `onError` message. API texts React doesn't read there give React's generic sentence, or the envelope's message, instead: an `error` string such as 'Not allowed', a `message` inside `errors` such as 'Company not found', a top-level `message` next to an `error` envelope.
+- Global Payroll admin onboarding: `submitError()` keeps a wider reading, so for the same failure it can show a more detailed text than the `GPStepError` message, for example 'Not allowed' where the `GPStepError` has the generic sentence. React has no form-level message to match. `submitError().message` is the text meant for the form.
+- Global Payroll admin onboarding: `loadError()` now shows a nested message, so `{ error: { message: { message: 'x' } } }` gives 'x' instead of "Request failed with status N".
 
 ### Writing a field component
 
