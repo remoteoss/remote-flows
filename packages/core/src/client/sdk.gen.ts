@@ -447,14 +447,26 @@ import type {
   GetV1SandboxCompaniesCompanyIdFeatureFlagsData,
   GetV1SandboxCompaniesCompanyIdFeatureFlagsErrors,
   GetV1SandboxCompaniesCompanyIdFeatureFlagsResponses,
+  GetV1ScimV2GroupsByEmploymentTypeData,
+  GetV1ScimV2GroupsByEmploymentTypeErrors,
+  GetV1ScimV2GroupsByEmploymentTypeResponses,
   GetV1ScimV2GroupsData,
   GetV1ScimV2GroupsErrors,
+  GetV1ScimV2GroupsIdByEmploymentTypeData,
+  GetV1ScimV2GroupsIdByEmploymentTypeErrors,
+  GetV1ScimV2GroupsIdByEmploymentTypeResponses,
   GetV1ScimV2GroupsIdData,
   GetV1ScimV2GroupsIdErrors,
   GetV1ScimV2GroupsIdResponses,
   GetV1ScimV2GroupsResponses,
+  GetV1ScimV2UsersByEmploymentTypeData,
+  GetV1ScimV2UsersByEmploymentTypeErrors,
+  GetV1ScimV2UsersByEmploymentTypeResponses,
   GetV1ScimV2UsersData,
   GetV1ScimV2UsersErrors,
+  GetV1ScimV2UsersIdByEmploymentTypeData,
+  GetV1ScimV2UsersIdByEmploymentTypeErrors,
+  GetV1ScimV2UsersIdByEmploymentTypeResponses,
   GetV1ScimV2UsersIdData,
   GetV1ScimV2UsersIdErrors,
   GetV1ScimV2UsersIdResponses,
@@ -539,6 +551,12 @@ import type {
   PatchV1CustomFieldsCustomFieldIdValuesEmploymentIdData,
   PatchV1CustomFieldsCustomFieldIdValuesEmploymentIdErrors,
   PatchV1CustomFieldsCustomFieldIdValuesEmploymentIdResponses,
+  PatchV1DirectOffboardingsId2Data,
+  PatchV1DirectOffboardingsId2Errors,
+  PatchV1DirectOffboardingsId2Responses,
+  PatchV1DirectOffboardingsIdData,
+  PatchV1DirectOffboardingsIdErrors,
+  PatchV1DirectOffboardingsIdResponses,
   PatchV1EmployeeTimeoffId2Data,
   PatchV1EmployeeTimeoffId2Errors,
   PatchV1EmployeeTimeoffId2Responses,
@@ -1025,6 +1043,8 @@ export const getV1Offboardings = <ThrowOnError extends boolean = false>(
  *
  * Creates an Offboarding request
  *
+ * Returns 403 when Remote has frozen the employee's data.
+ *
  * ## Authentication
  *
  * This endpoint accepts any one of the following token types:
@@ -1141,6 +1161,10 @@ export const getV2Offboardings = <ThrowOnError extends boolean = false>(
  *
  * Updates the pricing plan for an employment. The frequency determines how often Remote bills the
  * employer for management fees. Annual billing typically offers a discount.
+ *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
+ * Returns 403 while the employee's data is frozen. API callers have no freeze bypass.
  *
  * ## Authentication
  *
@@ -1265,7 +1289,7 @@ export const getV1TimesheetsId = <ThrowOnError extends boolean = false>(
  *
  * Requirements for the cancellation to succeed:
  *
- * * Employment has to be in `invited`, `created`, `created_awaiting_reserve`, `created_reserve_paid`, `pre_hire` status
+ * * Employment has to be in `invited`, `created`, `created_awaiting_reserve`, `created_reserve_paid`, `pre_hire`, `job_title_review` or `eligibility_check` status
  * * Employee must not have signed the employment contract
  *
  * ## Authentication
@@ -1523,6 +1547,9 @@ export const getV2OffboardingsId = <ThrowOnError extends boolean = false>(
  * Update address details
  *
  * Updates employment's address details.
+ *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
  *
  * The address is replaced: optional fields that aren't sent are cleared.
  *
@@ -2559,6 +2586,10 @@ export const getV2EmploymentsEmploymentIdEngagementAgreementDetails = <
  * Upsert engagement agreement details
  *
  * Creates or updates the engagement agreement details for an employment.
+ *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
+ * Returns 403 while the employee's data is frozen. API callers have no freeze bypass.
  *
  * In some countries the details apply only to some contracts, depending on the contract's hiring
  * model. For a contract they don't apply to, this returns 404 "Engagement agreement details form not
@@ -4699,7 +4730,7 @@ export const getV1Expenses = <ThrowOnError extends boolean = false>(
 /**
  * Create expense
  *
- * Creates an **approved** expense
+ * Creates an **approved** expense. Set `template` to `per_diem` and send the `per_diem` object to create a per diem expense.
  *
  * ## Authentication
  *
@@ -5346,12 +5377,62 @@ export const postV1WebhookEventsReplay = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * List users via SCIM v2.0
+ *
+ * Retrieves a list of users for the authenticated company following SCIM 2.0 standard. When your integration enforces role data scopes, it lists and counts only the users inside the data scope of the roles the token acts with.
+ *
+ * ## Authentication
+ *
+ * This endpoint accepts any one of the following token types:
+ *
+ * - **Company-scoped access token** (`OAuth2AuthorizationCode`) — obtained by a company manager through the Authorization Code flow or the Refresh Token flow. See [Authentication for partners](https://developer.remote.com/docs/authentication-for-partners).
+ * - **Company-scoped access token (assertion)** (`OAuth2CompanyManagerAssertion`) — obtained through the `urn:ietf:params:oauth:grant-type:jwt-bearer` grant for a company manager. See [OAuth Assertion](https://developer.remote.com/docs/authorization-method-oauth-assertion).
+ * - **Customer API token** (`CustomerAPIToken`) — generated by the customer on their Integration Settings page, with the scopes they choose there. See [Authorization for customers](https://developer.remote.com/docs/authorization-for-customers).
+ */
+export const getV1ScimV2UsersByEmploymentType = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<GetV1ScimV2UsersByEmploymentTypeData, ThrowOnError>,
+): RequestResult<
+  GetV1ScimV2UsersByEmploymentTypeResponses,
+  GetV1ScimV2UsersByEmploymentTypeErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    GetV1ScimV2UsersByEmploymentTypeResponses,
+    GetV1ScimV2UsersByEmploymentTypeErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        key: 'OAuth2AuthorizationCode',
+        scheme: 'bearer',
+        type: 'http',
+      },
+      {
+        key: 'OAuth2CompanyManagerAssertion',
+        scheme: 'bearer',
+        type: 'http',
+      },
+      {
+        key: 'CustomerAPIToken',
+        scheme: 'bearer',
+        type: 'http',
+      },
+    ],
+    url: '/v1/scim/v2/employment_type/{employment_type}/Users',
+    ...options,
+  });
+
+/**
  * Create a contractor of record (COR) termination request
  *
  * Initiates a termination request for a Contractor of Record employment.
  * When a termination request is sent, a stop work order is issued and the contractor remains active until a final invoice is paid or waived.
  * With a `termination_date` after today, the request is scheduled instead (status `scheduled`): the stop work order is issued on that date.
  * Currently, only Contractor of Record employments can be terminated.
+ * The user the token acts for must have one role that can end Contractor of Record engagements and covers the contractor,
+ * otherwise the request gets a 403.
  *
  * ## Authentication
  *
@@ -6289,6 +6370,54 @@ export const getV1OnboardingEmploymentsEmploymentIdPreOnboardingDocumentRequirem
     });
 
 /**
+ * Get user by ID via SCIM v2.0
+ *
+ * Retrieves a single user for the authenticated company by user ID. When your integration enforces role data scopes, a user outside the data scope of the roles the token acts with answers 404.
+ *
+ * ## Authentication
+ *
+ * This endpoint accepts any one of the following token types:
+ *
+ * - **Company-scoped access token** (`OAuth2AuthorizationCode`) — obtained by a company manager through the Authorization Code flow or the Refresh Token flow. See [Authentication for partners](https://developer.remote.com/docs/authentication-for-partners).
+ * - **Company-scoped access token (assertion)** (`OAuth2CompanyManagerAssertion`) — obtained through the `urn:ietf:params:oauth:grant-type:jwt-bearer` grant for a company manager. See [OAuth Assertion](https://developer.remote.com/docs/authorization-method-oauth-assertion).
+ * - **Customer API token** (`CustomerAPIToken`) — generated by the customer on their Integration Settings page, with the scopes they choose there. See [Authorization for customers](https://developer.remote.com/docs/authorization-for-customers).
+ */
+export const getV1ScimV2UsersIdByEmploymentType = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<GetV1ScimV2UsersIdByEmploymentTypeData, ThrowOnError>,
+): RequestResult<
+  GetV1ScimV2UsersIdByEmploymentTypeResponses,
+  GetV1ScimV2UsersIdByEmploymentTypeErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    GetV1ScimV2UsersIdByEmploymentTypeResponses,
+    GetV1ScimV2UsersIdByEmploymentTypeErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        key: 'OAuth2AuthorizationCode',
+        scheme: 'bearer',
+        type: 'http',
+      },
+      {
+        key: 'OAuth2CompanyManagerAssertion',
+        scheme: 'bearer',
+        type: 'http',
+      },
+      {
+        key: 'CustomerAPIToken',
+        scheme: 'bearer',
+        type: 'http',
+      },
+    ],
+    url: '/v1/scim/v2/employment_type/{employment_type}/Users/{id}',
+    ...options,
+  });
+
+/**
  * Show a GL report
  *
  * Returns the current status of a GL report. Poll until `status` is `completed`, then call `download`.
@@ -6928,6 +7057,9 @@ export const getV1EmployeeLeavePoliciesSummary = <
  * Update federal taxes
  *
  * Updates employment's federal taxes.
+ *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
  *
  * Requirements to update federal taxes successfully:
  * * Employment should be Global Payroll
@@ -7769,7 +7901,13 @@ export const getV2EmploymentsEmploymentIdBasicInformation = <
  *
  * Updates employment's basic information.
  *
- * Supported employment statuses: `created`, `job_title_review`, `created_reserve_paid`, `created_awaiting_reserve`.
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
+ *
+ * Supported employment statuses: `created`, `job_title_review`, `eligibility_check`, `created_reserve_paid`, `created_awaiting_reserve`.
+ * Frozen employee data remains editable in these statuses. Other frozen statuses return 403 before status validation.
+ *
+ * A `person_slug` that names nobody is refused: the request answers 422 with a message-only error body, and nothing is changed.
  *
  * This endpoint requires and returns country-specific data. The exact required and returned fields will
  * vary depending on which country the employment is in. To see the list of parameters for each country,
@@ -7851,6 +7989,9 @@ export const putV2EmploymentsEmploymentIdBasicInformation = <
  * Update federal taxes
  *
  * Updates employment's federal taxes.
+ *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
  *
  * Requirements to update federal taxes successfully:
  * * Employment should be Global Payroll
@@ -7993,6 +8134,24 @@ export const getV1ContractAmendments = <ThrowOnError extends boolean = false>(
  * Create Contract Amendment
  *
  * Creates a Contract Amendment request.
+ *
+ * What happens next depends on the employment's product:
+ *
+ * - **Employer of Record:** Remote reviews the request before the contract changes.
+ * - **Global Payroll:** Remote doesn't review it. The amendment follows the company's approval rules, as in
+ *   the Remote app: it is `submitted` while it waits for approval and `done` once created or approved. It
+ *   applies on its `effective_date`, straight away when that date is today or in the past. Send only the
+ *   fields that change: the other fields of the amendment form keep their current values, and stored
+ *   contract details the form doesn't have aren't carried over, as in the Remote app. The employment must be active, and
+ *   `amendment_contract_id` must be its active contract. Only one pending amendment is allowed per
+ *   employment. The latest Global Payroll form is always used, whatever `json_schema_version` says. The
+ *   user needs the `employment-requests` create permission and the `people-contracts` create and update permissions, with
+ *   access to the employee. Fields the form marks hidden, such as `gross_recurring_salary`, can't be sent:
+ *   Remote works them out, as in the Remote app. The returned `id` can't be read back through this API yet,
+ *   and Global Payroll amendments aren't listed: follow the change with the
+ *   `employment_contract.active_contract_updated` webhook, sent when the new contract becomes active.
+ *
+ * Returns 403 when Remote has frozen the employee's data. Contact Remote support if you think the freeze is an error.
  *
  * This endpoint requires and returns country-specific data. The exact required and returned fields will
  * vary depending on which country the employment is in. To see the list of parameters for each country,
@@ -8798,6 +8957,15 @@ export const postV1EmployeeTimeoffIdCancel = <
  * `people-sensitive-details` read permissions (otherwise 403) whose data scope covers the
  * employment (otherwise 404). Saving the details takes `employee-administrative-details` update
  * instead, so a role may save them without being able to read this tailored schema.
+ *
+ * The `global_payroll_administrative_details` form also takes an optional `employment_id`.
+ * With it, customer-locked fields return the employment's saved administrative details as
+ * read-only constants instead of null. The caller needs both `people-employment` and
+ * `people-sensitive-details` read permissions on the same active role (otherwise 403), and
+ * that role's data scope must cover the employment in the caller's company (otherwise 404).
+ * These checks apply even when the integration's permission and data-scope enforcement settings
+ * are off. Without `employment_id`, the country-level schema is unchanged and needs no
+ * saved-details read permissions.
  *
  * The `global_payroll_offboarding_country_details` form returns the country-specific questions
  * for offboarding a Global Payroll employee: the same questions the Remote employer offboarding
@@ -9884,6 +10052,9 @@ export const getV1CompaniesCompanyIdLegalEntitiesLegalEntityIdPayCodes = <
  *
  * Updates the employment's emergency contact details.
  *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
+ *
  * This endpoint requires country-specific data. Query the **Show form schema** endpoint
  * passing the country code and `emergency_contact_details` as path parameters to see
  * the required fields for a given country.
@@ -10306,6 +10477,54 @@ export const getV1EmployeeExpenseCategories = <
   });
 
 /**
+ * List groups via SCIM v2.0
+ *
+ * Retrieves a list of groups (departments) for the authenticated company following SCIM 2.0 standard. When your integration enforces role data scopes, it lists only the groups the roles the token acts with can see (all of them, unless a role is scoped by department), each with only the members inside that scope.
+ *
+ * ## Authentication
+ *
+ * This endpoint accepts any one of the following token types:
+ *
+ * - **Company-scoped access token** (`OAuth2AuthorizationCode`) — obtained by a company manager through the Authorization Code flow or the Refresh Token flow. See [Authentication for partners](https://developer.remote.com/docs/authentication-for-partners).
+ * - **Company-scoped access token (assertion)** (`OAuth2CompanyManagerAssertion`) — obtained through the `urn:ietf:params:oauth:grant-type:jwt-bearer` grant for a company manager. See [OAuth Assertion](https://developer.remote.com/docs/authorization-method-oauth-assertion).
+ * - **Customer API token** (`CustomerAPIToken`) — generated by the customer on their Integration Settings page, with the scopes they choose there. See [Authorization for customers](https://developer.remote.com/docs/authorization-for-customers).
+ */
+export const getV1ScimV2GroupsByEmploymentType = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<GetV1ScimV2GroupsByEmploymentTypeData, ThrowOnError>,
+): RequestResult<
+  GetV1ScimV2GroupsByEmploymentTypeResponses,
+  GetV1ScimV2GroupsByEmploymentTypeErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    GetV1ScimV2GroupsByEmploymentTypeResponses,
+    GetV1ScimV2GroupsByEmploymentTypeErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        key: 'OAuth2AuthorizationCode',
+        scheme: 'bearer',
+        type: 'http',
+      },
+      {
+        key: 'OAuth2CompanyManagerAssertion',
+        scheme: 'bearer',
+        type: 'http',
+      },
+      {
+        key: 'CustomerAPIToken',
+        scheme: 'bearer',
+        type: 'http',
+      },
+    ],
+    url: '/v1/scim/v2/employment_type/{employment_type}/Groups',
+    ...options,
+  });
+
+/**
  * List Company Departments
  *
  * Lists all departments for the authorized company specified in the request.
@@ -10549,7 +10768,11 @@ export const postV1TimeoffTimeoffIdCancelRequestDecline = <
  *
  * Updates employment's basic information.
  *
- * Supported employment statuses: `created`, `job_title_review`, `created_reserve_paid`, `created_awaiting_reserve`.
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
+ *
+ * Supported employment statuses: `created`, `job_title_review`, `eligibility_check`, `created_reserve_paid`, `created_awaiting_reserve`.
+ * Frozen employee data remains editable in these statuses. Other frozen statuses return 403 before status validation.
  *
  * This endpoint requires and returns country-specific data. The exact required and returned fields will
  * vary depending on which country the employment is in. To see the list of parameters for each country,
@@ -11191,6 +11414,9 @@ export const getV1EmploymentsEmploymentId = <
  *
  * Updates an employment.
  *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
+ *
  * **For `created` employments:** You can change all basic params and onboarding tasks or perform a per onboarding task update. You can also update basic_information.
  *
  * **For `active` employments:** You can update the manager (`manager_id` field), emergency_contact_details, address_details and work_email.
@@ -11200,7 +11426,11 @@ export const getV1EmploymentsEmploymentId = <
  * After onboarding, only a limited set of employment data will be available for updates, such as `emergency_contact_details`.
  * If you want to provide additional information for an employment, please make sure to do so **before** the employee is invited.
  * We block updates to some employment data because employees need to agree to amendments in certain cases, such as when there are changes to their contract_details.
- * Currently, these amendments can only be done through the Remote UI.
+ * To change those, request a contract amendment with
+ * [Create Contract Amendment](#tag/Contracts/operation/post_v1_contract-amendments).
+ *
+ * To change an active employee's bank details, including Global Payroll employees, use
+ * [Update bank account details](#tag/Employments/operation/put_v2_employments_employment_id_bank-account-details).
  *
  * It is possible to update the `external_id` of the employment for all employment statuses.
  *
@@ -11210,6 +11440,8 @@ export const getV1EmploymentsEmploymentId = <
  * Returns 403, and changes nothing, when Remote has frozen the employee's data and the request carries `address_details`,
  * `emergency_contact_details`, `personal_details`, `administrative_details`, `bank_account_details` or
  * `billing_address_details`. Contact Remote support if you think the freeze is an error.
+ *
+ * A `person_slug` that names nobody is refused: the request answers 422 with a message-only error body, and nothing is changed.
  *
  * ## Global Payroll Employees
  *
@@ -11302,6 +11534,9 @@ export const patchV1EmploymentsEmploymentId2 = <
  *
  * Updates an employment.
  *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
+ *
  * **For `created` employments:** You can change all basic params and onboarding tasks or perform a per onboarding task update. You can also update basic_information.
  *
  * **For `active` employments:** You can update the manager (`manager_id` field), emergency_contact_details, address_details and work_email.
@@ -11311,7 +11546,11 @@ export const patchV1EmploymentsEmploymentId2 = <
  * After onboarding, only a limited set of employment data will be available for updates, such as `emergency_contact_details`.
  * If you want to provide additional information for an employment, please make sure to do so **before** the employee is invited.
  * We block updates to some employment data because employees need to agree to amendments in certain cases, such as when there are changes to their contract_details.
- * Currently, these amendments can only be done through the Remote UI.
+ * To change those, request a contract amendment with
+ * [Create Contract Amendment](#tag/Contracts/operation/post_v1_contract-amendments).
+ *
+ * To change an active employee's bank details, including Global Payroll employees, use
+ * [Update bank account details](#tag/Employments/operation/put_v2_employments_employment_id_bank-account-details).
  *
  * It is possible to update the `external_id` of the employment for all employment statuses.
  *
@@ -11321,6 +11560,8 @@ export const patchV1EmploymentsEmploymentId2 = <
  * Returns 403, and changes nothing, when Remote has frozen the employee's data and the request carries `address_details`,
  * `emergency_contact_details`, `personal_details`, `administrative_details`, `bank_account_details` or
  * `billing_address_details`. Contact Remote support if you think the freeze is an error.
+ *
+ * A `person_slug` that names nobody is refused: the request answers 422 with a message-only error body, and nothing is changed.
  *
  * ## Global Payroll Employees
  *
@@ -12325,6 +12566,10 @@ export const getV1Countries = <ThrowOnError extends boolean = false>(
  *
  * Updates employment's contract details.
  *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
+ * Returns 403 while the employee's data is frozen, before job-title checks or any writes. API callers have no freeze bypass.
+ *
  * A job title eligibility check verdict is required before contract details can be
  * submitted. Run `POST /api/eor/v2/employments/{employment_id}/job-title-eligibility-check`
  * first and send the `check_id` it returns as `additional_job_title_eligibility_check_slug`.
@@ -12460,6 +12705,9 @@ export const getV1EmployeePayslipFiles = <ThrowOnError extends boolean = false>(
  * Create a new token for a company
  *
  * Creates new tokens for a given company, on behalf of the company owner.
+ *
+ * Requests are rejected with `401 Unauthorized` if the company owner's user profile is inactive
+ * or any login on their account is blocked.
  *
  * Only available to integrations that Remote has allowed to act on behalf of users.
  * Other integrations get a 403.
@@ -13783,6 +14031,12 @@ export const postV1TimeoffTimeoffIdDecline = <
  * If the contract amendment request is automatable, then after submission, it will instantly amend the employee's contract
  * and send them an updated document.
  *
+ * Global Payroll amendments are never reviewed by Remote, so the answer is always `true` once the user can
+ * amend the employment. It doesn't check the values or whether an amendment is already pending: the create
+ * endpoint does.
+ *
+ * Returns 403 when Remote has frozen the employee's data. Contact Remote support if you think the freeze is an error.
+ *
  * This endpoint requires and returns country-specific data. The exact required and returned fields will
  * vary depending on which country the employment is in. To see the list of parameters for each country,
  * see the **Show form schema** endpoint under the [Contract Amendments](#tag/Contract-Amendments) category.
@@ -14782,11 +15036,34 @@ export const patchV1ExpensesId = <ThrowOnError extends boolean = false>(
 /**
  * Update bank account details
  *
- * Updates employment's bank account details.
+ * Sets the employee's default bank account. Use it for active employees too, including Global Payroll
+ * employees: it is how you change an active employee's bank details through the API.
  *
- * Returns 403 when the user the token acts for isn't allowed to manage this employee, or when
- * Remote has frozen the employee's data. Contact Remote support if you think
- * the freeze is an error.
+ * **Which fields to send.** Fetch the fields for the employee's country from the
+ * [Show form schema](#tag/Countries/operation/get_v1_countries_country_code_form) endpoint. Pass the form
+ * `bank_account_details` for EOR employees and `global_payroll_bank_account_details` for Global Payroll
+ * employees.
+ *
+ * **The call replaces the bank details as a whole.** It sets the bank details of the employee's default
+ * bank account to exactly what you send. Bank details you leave out are cleared, so send every field each
+ * time, not only the ones that changed. Other bank accounts the employee has are not changed.
+ *
+ * If the employee has no bank account yet, the call creates one and makes it the default. If the employee
+ * has bank accounts but none of them is the default, the call adds a new account that is not the default.
+ *
+ * **When a new account waits for approval.** When Remote pays the employee's salary itself (Remote
+ * Payment Service, or US Global Payroll paid by Remote), a bank account created through this endpoint
+ * waits until a customer admin approves it in Remote. Changing an existing account keeps its approval
+ * status, except a US dollar account of an EOR employee in Colombia, which goes back to Remote for a check.
+ *
+ * **Errors you can get:**
+ * - 422 when the employee's bank account is under compliance review. Try again once the review is done.
+ * - 422 when the account holder doesn't match the employee's legal name. Remote checks this for some
+ *   Global Payroll employees and contractors, depending on how they're paid.
+ * - 422 when the fields don't pass the country's form, with the fields that failed.
+ * - 422 for a contractor who has no billing address yet.
+ * - 403 when the user the token acts for isn't allowed to manage this employee, or when Remote has frozen
+ *   the employee's data. Nothing changes. Contact Remote support if you think the freeze is an error.
  *
  * This endpoint requires and returns country-specific data. The exact required and returned fields will
  * vary depending on which country the employment is in. To see the list of parameters for each country,
@@ -15588,6 +15865,54 @@ export const getV1CompaniesCompanyIdLegalEntitiesLegalEntityIdContractorEligibil
     });
 
 /**
+ * Get group by ID via SCIM v2.0
+ *
+ * Retrieves a single group (department) for the authenticated company by group ID. When your integration enforces role data scopes, a group outside the data scope of the roles the token acts with answers 404, and the group lists only the members inside that scope.
+ *
+ * ## Authentication
+ *
+ * This endpoint accepts any one of the following token types:
+ *
+ * - **Company-scoped access token** (`OAuth2AuthorizationCode`) — obtained by a company manager through the Authorization Code flow or the Refresh Token flow. See [Authentication for partners](https://developer.remote.com/docs/authentication-for-partners).
+ * - **Company-scoped access token (assertion)** (`OAuth2CompanyManagerAssertion`) — obtained through the `urn:ietf:params:oauth:grant-type:jwt-bearer` grant for a company manager. See [OAuth Assertion](https://developer.remote.com/docs/authorization-method-oauth-assertion).
+ * - **Customer API token** (`CustomerAPIToken`) — generated by the customer on their Integration Settings page, with the scopes they choose there. See [Authorization for customers](https://developer.remote.com/docs/authorization-for-customers).
+ */
+export const getV1ScimV2GroupsIdByEmploymentType = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<GetV1ScimV2GroupsIdByEmploymentTypeData, ThrowOnError>,
+): RequestResult<
+  GetV1ScimV2GroupsIdByEmploymentTypeResponses,
+  GetV1ScimV2GroupsIdByEmploymentTypeErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    GetV1ScimV2GroupsIdByEmploymentTypeResponses,
+    GetV1ScimV2GroupsIdByEmploymentTypeErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        key: 'OAuth2AuthorizationCode',
+        scheme: 'bearer',
+        type: 'http',
+      },
+      {
+        key: 'OAuth2CompanyManagerAssertion',
+        scheme: 'bearer',
+        type: 'http',
+      },
+      {
+        key: 'CustomerAPIToken',
+        scheme: 'bearer',
+        type: 'http',
+      },
+    ],
+    url: '/v1/scim/v2/employment_type/{employment_type}/Groups/{id}',
+    ...options,
+  });
+
+/**
  * Show a custom field value
  *
  * Returns a custom field value for a given employment
@@ -15846,6 +16171,8 @@ export const getV1ContractorsEmploymentsEmploymentIdCorTerminationRequestsTermin
  * Initiates a termination request for a Contractor of Record employment.
  * When a termination request is sent, a stop work order is issued and the contractor remains active until a final invoice is paid or waived.
  * Currently, only Contractor of Record employments can be terminated.
+ * The user the token acts for must have one role that can end Contractor of Record engagements and covers the contractor,
+ * otherwise the request gets a 403.
  *
  * ## Authentication
  *
@@ -16890,6 +17217,11 @@ export const postV1EmployeeTimeoff = <ThrowOnError extends boolean = false>(
 /**
  * Update employment
  *
+ * Updates the allowed employment fields. Contract details are not accepted by this endpoint.
+ *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
+ *
  * ## Authentication
  *
  * This endpoint accepts any one of the following token types:
@@ -16949,6 +17281,11 @@ export const patchV2EmploymentsEmploymentId2 = <
 
 /**
  * Update employment
+ *
+ * Updates the allowed employment fields. Contract details are not accepted by this endpoint.
+ *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
  *
  * ## Authentication
  *
@@ -17011,6 +17348,9 @@ export const patchV2EmploymentsEmploymentId = <
  * Update personal details
  *
  * Updates employment's personal details.
+ *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
  *
  * Returns 403 when Remote has frozen the employee's data.
  * Contact Remote support if you think the freeze is an error.
@@ -17215,6 +17555,146 @@ export const getV1DirectOffboardingsId = <ThrowOnError extends boolean = false>(
     ],
     url: '/v1/direct-offboardings/{id}',
     ...options,
+  });
+
+/**
+ * Update Direct Offboarding
+ *
+ * Changes an open offboarding of a Global Payroll employee, as editing it in Remote does. The request replaces the
+ * offboarding's details: optional fields you leave out are cleared. Country-specific and final payment answers
+ * stored in Remote are kept. Remote's payroll team is told about the change, and the payroll gets the new dates.
+ * Companies on the manager approval flow follow that flow's rules instead: there, a change is saved without a
+ * cut-off check, and the payroll team isn't told. Changing a rejected offboarding sends it back for review.
+ *
+ * Answers 422 when the offboarding is completed, when it can't be changed any more (read `changeable_until`), when
+ * a changed date is in the past, when the request sends a field that isn't supported yet, or when the company
+ * isn't set up to change Global Payroll offboardings.
+ *
+ * ## Authentication
+ *
+ * This endpoint accepts any one of the following token types:
+ *
+ * - **Company-scoped access token** (`OAuth2AuthorizationCode`) — obtained by a company manager through the Authorization Code flow or the Refresh Token flow. See [Authentication for partners](https://developer.remote.com/docs/authentication-for-partners).
+ * - **Company-scoped access token (assertion)** (`OAuth2CompanyManagerAssertion`) — obtained through the `urn:ietf:params:oauth:grant-type:jwt-bearer` grant for a company manager. See [OAuth Assertion](https://developer.remote.com/docs/authorization-method-oauth-assertion).
+ * - **Customer API token** (`CustomerAPIToken`) — generated by the customer on their Integration Settings page, with the scopes they choose there. See [Authorization for customers](https://developer.remote.com/docs/authorization-for-customers).
+ *
+ * ## Scopes
+ *
+ * Any one of the scopes in a token type's row is enough. `all:write` works too.
+ *
+ * | Token type | Category | Read only Scope | Write only Scope (read access implicit) |
+ * |---|---|---|---|
+ * | Company-scoped access token | Manage employments (`employments`) | - | Manage offboarding (`offboarding:write`) |
+ * | Company-scoped access token (assertion) | Manage employments (`employments`) | - | Manage offboarding (`offboarding:write`) |
+ * | Customer API token | Manage employments (`employments`) | - | Manage offboarding (`offboarding:write`) |
+ */
+export const patchV1DirectOffboardingsId2 = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<PatchV1DirectOffboardingsId2Data, ThrowOnError>,
+): RequestResult<
+  PatchV1DirectOffboardingsId2Responses,
+  PatchV1DirectOffboardingsId2Errors,
+  ThrowOnError
+> =>
+  (options.client ?? client).patch<
+    PatchV1DirectOffboardingsId2Responses,
+    PatchV1DirectOffboardingsId2Errors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        key: 'OAuth2AuthorizationCode',
+        scheme: 'bearer',
+        type: 'http',
+      },
+      {
+        key: 'OAuth2CompanyManagerAssertion',
+        scheme: 'bearer',
+        type: 'http',
+      },
+      {
+        key: 'CustomerAPIToken',
+        scheme: 'bearer',
+        type: 'http',
+      },
+    ],
+    url: '/v1/direct-offboardings/{id}',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Update Direct Offboarding
+ *
+ * Changes an open offboarding of a Global Payroll employee, as editing it in Remote does. The request replaces the
+ * offboarding's details: optional fields you leave out are cleared. Country-specific and final payment answers
+ * stored in Remote are kept. Remote's payroll team is told about the change, and the payroll gets the new dates.
+ * Companies on the manager approval flow follow that flow's rules instead: there, a change is saved without a
+ * cut-off check, and the payroll team isn't told. Changing a rejected offboarding sends it back for review.
+ *
+ * Answers 422 when the offboarding is completed, when it can't be changed any more (read `changeable_until`), when
+ * a changed date is in the past, when the request sends a field that isn't supported yet, or when the company
+ * isn't set up to change Global Payroll offboardings.
+ *
+ * ## Authentication
+ *
+ * This endpoint accepts any one of the following token types:
+ *
+ * - **Company-scoped access token** (`OAuth2AuthorizationCode`) — obtained by a company manager through the Authorization Code flow or the Refresh Token flow. See [Authentication for partners](https://developer.remote.com/docs/authentication-for-partners).
+ * - **Company-scoped access token (assertion)** (`OAuth2CompanyManagerAssertion`) — obtained through the `urn:ietf:params:oauth:grant-type:jwt-bearer` grant for a company manager. See [OAuth Assertion](https://developer.remote.com/docs/authorization-method-oauth-assertion).
+ * - **Customer API token** (`CustomerAPIToken`) — generated by the customer on their Integration Settings page, with the scopes they choose there. See [Authorization for customers](https://developer.remote.com/docs/authorization-for-customers).
+ *
+ * ## Scopes
+ *
+ * Any one of the scopes in a token type's row is enough. `all:write` works too.
+ *
+ * | Token type | Category | Read only Scope | Write only Scope (read access implicit) |
+ * |---|---|---|---|
+ * | Company-scoped access token | Manage employments (`employments`) | - | Manage offboarding (`offboarding:write`) |
+ * | Company-scoped access token (assertion) | Manage employments (`employments`) | - | Manage offboarding (`offboarding:write`) |
+ * | Customer API token | Manage employments (`employments`) | - | Manage offboarding (`offboarding:write`) |
+ */
+export const patchV1DirectOffboardingsId = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<PatchV1DirectOffboardingsIdData, ThrowOnError>,
+): RequestResult<
+  PatchV1DirectOffboardingsIdResponses,
+  PatchV1DirectOffboardingsIdErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).put<
+    PatchV1DirectOffboardingsIdResponses,
+    PatchV1DirectOffboardingsIdErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        key: 'OAuth2AuthorizationCode',
+        scheme: 'bearer',
+        type: 'http',
+      },
+      {
+        key: 'OAuth2CompanyManagerAssertion',
+        scheme: 'bearer',
+        type: 'http',
+      },
+      {
+        key: 'CustomerAPIToken',
+        scheme: 'bearer',
+        type: 'http',
+      },
+    ],
+    url: '/v1/direct-offboardings/{id}',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
   });
 
 /**
@@ -17534,6 +18014,9 @@ export const getV1ExpensesExpenseIdReceiptsReceiptId = <
  *
  * Endpoint to exchange tokens in the Authorization Code, Assertion Flow, Client Credentials and Refresh Token flows.
  *
+ * If any login on the authorizing user's account is blocked, `authorization_code` exchange returns
+ * `400` with `invalid_grant`, and `refresh_token` grants return `400` with `invalid_refresh_token`.
+ *
  * For backward compatibility, this endpoint returns `400` with `invalid_grant` in some cases where
  * RFC 6749 would use `invalid_client` (invalid client credentials) or `unauthorized_client`
  * (the integration is not allowed to use the grant type). Use `error_description` to tell these
@@ -17817,7 +18300,7 @@ export const postV1Timeoff = <ThrowOnError extends boolean = false>(
 /**
  * List Company Payroll Runs
  *
- * Lists all payroll runs for a company
+ * Lists all payroll runs for a company. A test payroll that a payroll specialist checks is listed once it is sent to the company. While it waits for a Remote specialist, it is not listed, and `total_count` and `total_pages` do not count it.
  *
  * ## Authentication
  *
@@ -19069,6 +19552,9 @@ export const patchV1CompanyManagersUserId = <
  *
  * Updates employment's personal details.
  *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
+ *
  * Returns 403 when Remote has frozen the employee's data.
  * Contact Remote support if you think the freeze is an error.
  *
@@ -19748,6 +20234,10 @@ export const getV1EmploymentsEmploymentIdEngagementAgreementDetails = <
  *
  * Creates or updates the engagement agreement details for an employment.
  *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
+ * Returns 403 while the employee's data is frozen. API callers have no freeze bypass.
+ *
  * In some countries the details apply only to some contracts, depending on the contract's hiring
  * model. For a contract they don't apply to, this returns 404 "Engagement agreement details form not
  * found for this employment's contract."
@@ -20006,6 +20496,9 @@ export const getV1ProjectEligibleLeads = <ThrowOnError extends boolean = false>(
  * Update administrative details
  *
  * Updates employment's administrative details.
+ *
+ * Returns 403 unless one active role both permits managing this employee and covers their data scope.
+ * Existing onboarding access is preserved for incomplete employments.
  *
  * Returns 403 when Remote has frozen the employee's data.
  * Contact Remote support if you think the freeze is an error.

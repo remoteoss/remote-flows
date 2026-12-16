@@ -6,6 +6,7 @@ export const preOnboardingRequirementsMock: IndexPreOnboardingRequirementsRespon
       {
         name: 'Individual Labor Agreement',
         status: 'awaiting',
+        sub_status: null,
         type: 'document',
         description:
           'Individual Labor Agreement required for each German AUG employment',
@@ -18,6 +19,7 @@ export const preOnboardingRequirementsMock: IndexPreOnboardingRequirementsRespon
       {
         name: 'Master Service Agreement',
         status: 'finished',
+        sub_status: null,
         type: 'document',
         description:
           'Master Service Agreement required for the first hire on this German legal entity',

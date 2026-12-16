@@ -42,6 +42,7 @@ describe('preOnboardingRequirementsOptions', () => {
         redlining_help_email: null,
         slug: 'requirement-1',
         status: 'awaiting',
+        sub_status: null,
         supports_redlining: null,
         type: 'acknowledgement',
       },
