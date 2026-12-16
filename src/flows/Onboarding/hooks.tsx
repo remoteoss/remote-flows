@@ -1,6 +1,5 @@
 import { ValidationResult } from '@remoteoss/remote-json-schema-form-kit';
 import { EmploymentCreateParams, EmploymentFullParams } from '@/src/client';
-import { NestedMeta } from '@/src/types/remoteFlows';
 import { useStepState, Step } from '@/src/flows/useStepState';
 import { getDefaultHiringModel } from '@/src/flows/Onboarding/hiringModels';
 import {
@@ -35,6 +34,10 @@ import { useContractDetailsJsfModify } from '@/src/flows/Onboarding/hooks/useCon
 import { useEngagementAgreementDetails } from '@/src/flows/Onboarding/hooks/useEngagementAgreementDetails';
 import { useJobTitleEligibilityCheck } from '@/src/flows/Onboarding/hooks/useJobTitleEligibilityCheck';
 import { usePreOnboardingRequirementsState } from '@/src/flows/Onboarding/hooks/usePreOnboardingRequirementsState';
+import {
+  OnboardingFieldsMeta,
+  useReviewResume,
+} from '@/src/flows/Onboarding/hooks/useReviewResume';
 import {
   buildStepInitialValues,
   buildStepMetadata,
@@ -152,14 +155,7 @@ export const useOnboarding = ({
     setStepValues,
   } = useStepState(getLatestSteps, onStepChange);
 
-  const fieldsMetaRef = useRef<{
-    select_country: NestedMeta;
-    basic_information: NestedMeta;
-    contract_details: NestedMeta;
-    benefits: NestedMeta;
-    engagement_agreement_details: NestedMeta;
-    employment_agreement_preview: NestedMeta;
-  }>({
+  const fieldsMetaRef = useRef<OnboardingFieldsMeta>({
     select_country: {},
     basic_information: {},
     contract_details: {},
@@ -520,64 +516,18 @@ export const useOnboarding = ({
       ],
     );
 
-  useEffect(() => {
-    if (isNavigatingToReview) {
-      fieldsMetaRef.current = {
-        select_country: prettifyFormValues(
-          selectCountryInitialValues,
-          stepFields.select_country,
-          { skipMoneyConversion: true },
-        ),
-        basic_information: prettifyFormValues(
-          basicInformationInitialValues,
-          stepFields.basic_information,
-          { skipMoneyConversion: true },
-        ),
-        engagement_agreement_details: prettifyFormValues(
-          engagementAgreementDetailsInitialValues,
-          stepFields.engagement_agreement_details,
-          { skipMoneyConversion: true },
-        ),
-        contract_details: prettifyFormValues(
-          contractDetailsInitialValues,
-          stepFields.contract_details,
-          { skipMoneyConversion: true },
-        ),
-        benefits: prettifyFormValues(
-          benefitsInitialValues,
-          stepFields.benefits,
-          { skipMoneyConversion: true },
-        ),
-        employment_agreement_preview: {},
-      };
-
-      setStepValues({
-        select_country: selectCountryInitialValues,
-        basic_information: basicInformationInitialValues,
-        contract_details: contractDetailsInitialValues,
-        benefits: benefitsInitialValues,
-        engagement_agreement_details: engagementAgreementDetailsInitialValues,
-        employment_agreement_preview: {},
-        review: {},
-      });
-
-      goToStep('review');
-    }
-  }, [
-    basicInformationInitialValues,
-    benefitsInitialValues,
-    contractDetailsInitialValues,
-    engagementAgreementDetailsInitialValues,
-    goToStep,
+  useReviewResume({
     isNavigatingToReview,
+    fieldsMetaRef,
+    stepFields,
     selectCountryInitialValues,
+    basicInformationInitialValues,
+    engagementAgreementDetailsInitialValues,
+    contractDetailsInitialValues,
+    benefitsInitialValues,
     setStepValues,
-    stepFields.basic_information,
-    stepFields.benefits,
-    stepFields.contract_details,
-    stepFields.select_country,
-    stepFields.engagement_agreement_details,
-  ]);
+    goToStep,
+  });
 
   const parseFormValues = async (values: FieldValues) => {
     if (selectCountryForm && stepState.currentStep.name === 'select_country') {
