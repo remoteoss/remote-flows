@@ -181,7 +181,7 @@ export const ONBOARDING_JSON_SCHEMA_VERSION_BY_COUNTRY = {
   },
   JPN: {
     // Japan
-    contract_details: 5,
+    contract_details: 6,
   },
   KEN: {
     // Kenya
@@ -353,7 +353,7 @@ export const ONBOARDING_JSON_SCHEMA_VERSION_BY_COUNTRY = {
   },
   USA: {
     // United States
-    contract_details: 9,
+    contract_details: 10,
   },
   VNM: {
     // Vietnam

@@ -403,6 +403,7 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<string, VersionOption[]> = {
     { value: 3, label: 'v3' },
     { value: 4, label: 'v4' },
     { value: 5, label: 'v5' },
+    { value: 6, label: 'v6' },
   ],
   KEN: [
     { value: 1, label: 'v1' },
@@ -761,6 +762,7 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<string, VersionOption[]> = {
     { value: 7, label: 'v7' },
     { value: 8, label: 'v8' },
     { value: 9, label: 'v9' },
+    { value: 10, label: 'v10' },
   ],
   VNM: [
     { value: 1, label: 'v1' },
