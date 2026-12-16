@@ -21,11 +21,8 @@ import { mutationToPromise } from '@/src/lib/mutations';
 import { FieldValues } from 'react-hook-form';
 import { OnboardingFlowProps } from '@/src/flows/Onboarding/types';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import mergeWith from 'lodash.mergewith';
 import {
   useBasicInformationSchema,
-  useBenefitOffers,
-  useBenefitOffersSchema,
   useCompany,
   useContractDetailsSchema,
   useCountriesSchemaField,
@@ -42,6 +39,7 @@ import { JSFModify } from '@/src/flows/types';
 import { JSFFieldset } from '@/src/types/remoteFlows';
 import { useErrorReporting } from '@/src/components/error-handling/useErrorReporting';
 import { useEmploymentQuery } from '@/src/common/api/employment';
+import { useBenefitsStep } from '@/src/flows/Onboarding/hooks/useBenefitsStep';
 import { useContractDetailsJsfModify } from '@/src/flows/Onboarding/hooks/useContractDetailsJsfModify';
 import { useEngagementAgreementDetails } from '@/src/flows/Onboarding/hooks/useEngagementAgreementDetails';
 import { useJobTitleEligibilityCheck } from '@/src/flows/Onboarding/hooks/useJobTitleEligibilityCheck';
@@ -299,9 +297,6 @@ export const useOnboarding = ({
     setInternalCountryCode(employment.country.code);
   }
 
-  const { data: benefitOffers, isLoading: isLoadingBenefitOffers } =
-    useBenefitOffers(internalEmploymentId);
-
   const {
     data: company,
     isLoading: isLoadingCompany,
@@ -521,41 +516,22 @@ export const useOnboarding = ({
     jsfModify: contractDetailsJsfModify,
   });
 
-  const benefitsSavedValues = useMemo(
-    () => ({
-      ...onboardingInitialValues,
-      ...benefitOffers,
-    }),
-    [onboardingInitialValues, benefitOffers],
-  );
-
   const {
-    data: benefitOffersSchema,
-    isLoading: isLoadingBenefitsOffersSchema,
+    schema: benefitOffersSchema,
+    isLoadingOffers: isLoadingBenefitOffers,
+    isLoadingSchema: isLoadingBenefitsOffersSchema,
+    initialValues: benefitsInitialValues,
     handleValidation: handleBenefitsValidation,
     onValuesChange: onBenefitsValuesChange,
     parseFormValues: parseBenefitsValues,
-  } = useBenefitOffersSchema(
-    internalEmploymentId as string,
-    benefitsSavedValues,
-    options,
-  );
-
-  const initialValuesBenefitOffers = useMemo(() => {
-    if (stepState.currentStep.name === 'benefits') {
-      const benefitsFormValues = {
-        ...stepState.values?.[stepState.currentStep.name as StepKeys], // Restore values for the current step
-        ...fieldValues,
-      };
-      return mergeWith({}, benefitOffers, benefitsFormValues);
-    }
-    return {};
-  }, [
-    stepState.currentStep.name,
-    benefitOffers,
-    stepState.values,
+  } = useBenefitsStep({
+    employmentId: internalEmploymentId,
+    currentStepName: stepState.currentStep.name,
+    stepValues: stepState.values,
     fieldValues,
-  ]);
+    onboardingInitialValues,
+    options,
+  });
 
   const stepFields: Record<StepKeys, JSFFields> = useMemo(
     () => ({
@@ -660,19 +636,6 @@ export const useOnboarding = ({
       getInitialValues(stepFields.contract_details, contractDetailsSavedValues),
     [stepFields.contract_details, contractDetailsSavedValues],
   );
-
-  const benefitsInitialValues = useMemo(() => {
-    const initialValues = {
-      ...onboardingInitialValues,
-      ...initialValuesBenefitOffers,
-    };
-
-    return getInitialValues(stepFields.benefits, initialValues);
-  }, [
-    stepFields.benefits,
-    initialValuesBenefitOffers,
-    onboardingInitialValues,
-  ]);
 
   const initialValues = useMemo(() => {
     if (employment) {
