@@ -20,26 +20,49 @@ import {
   useContractDetailsSchema,
 } from '@/src/flows/Onboarding/api';
 import { SchemaFormComparison } from './SchemaFormComparison';
-import {
-  BASIC_INFO_VERSIONS,
-  COUNTRY_CONTRACT_VERSIONS,
-  COUNTRY_CONTRACT_VERSIONS_WITH_MULTIPLE_VERSIONS,
-  FORM_TYPES,
-  type FormType,
-  type SchemaVersion,
-} from './schemaVersions';
 import { countriesOptions } from '@/src/common/api/countries';
 import { useClient } from '@/src/context';
 import type { Client } from '@/src/client/client';
 import { JSFField } from '@/src/types/remoteFlows';
 
-export const JsonSchemaComparison = () => {
+export type SchemaComparisonVersion = number | 'latest';
+
+export interface SchemaComparisonVersionOption {
+  value: SchemaComparisonVersion;
+  label: string;
+}
+
+export interface JsonSchemaComparisonProps {
+  basicInformationVersions: SchemaComparisonVersionOption[];
+  contractVersionsByCountry: Record<string, SchemaComparisonVersionOption[]>;
+}
+
+const FORM_TYPES = [
+  { value: 'employment_basic_information', label: 'Basic Information' },
+  { value: 'contract_details', label: 'Contract Details' },
+] as const;
+
+type FormType = (typeof FORM_TYPES)[number]['value'];
+
+const DEFAULT_BASIC_INFORMATION_COUNTRY = 'ARE';
+
+const FALLBACK_VERSIONS: SchemaComparisonVersionOption[] = [
+  { value: 'latest', label: 'Latest' },
+];
+
+export const JsonSchemaComparison = ({
+  basicInformationVersions,
+  contractVersionsByCountry,
+}: JsonSchemaComparisonProps) => {
   const [formType, setFormType] = useState<FormType>(
     'employment_basic_information',
   );
-  const [topVersion, setTopVersion] = useState<SchemaVersion>(1);
-  const [bottomVersion, setBottomVersion] = useState<SchemaVersion>(1);
-  const [countryCode, setCountryCode] = useState<string>('ARE');
+  const initialVersion = basicInformationVersions[0]?.value ?? 'latest';
+  const [topVersion, setTopVersion] =
+    useState<SchemaComparisonVersion>(initialVersion);
+  const [bottomVersion, setBottomVersion] =
+    useState<SchemaComparisonVersion>(initialVersion);
+  const [selectedCountry, setSelectedCountry] = useState('');
 
   const { client } = useClient();
 
@@ -50,10 +73,9 @@ export const JsonSchemaComparison = () => {
         ?.filter(
           (country: { eor_onboarding?: boolean }) => country.eor_onboarding,
         )
-        .filter((country: { code: string }) =>
-          Object.keys(
-            COUNTRY_CONTRACT_VERSIONS_WITH_MULTIPLE_VERSIONS,
-          ).includes(country.code),
+        .filter(
+          (country: { code: string }) =>
+            (contractVersionsByCountry[country.code]?.length ?? 0) > 1,
         )
         .map((country: { name: string; code: string }) => ({
           label: country.name,
@@ -63,42 +85,71 @@ export const JsonSchemaComparison = () => {
 
   const isContractDetails = formType === 'contract_details';
 
+  const contractCountry = countriesData?.some(
+    (country: { value: string }) => country.value === selectedCountry,
+  )
+    ? selectedCountry
+    : (countriesData?.find(
+        (country: { value: string }) =>
+          country.value === DEFAULT_BASIC_INFORMATION_COUNTRY,
+      )?.value ??
+      countriesData?.[0]?.value ??
+      '');
+  const basicInformationCountry =
+    selectedCountry || DEFAULT_BASIC_INFORMATION_COUNTRY;
+
+  const countryVersions = contractVersionsByCountry[contractCountry];
+  const hasCountryMapping = countryVersions !== undefined;
+
+  const versionOptions = useMemo(() => {
+    const configured =
+      formType === 'employment_basic_information'
+        ? basicInformationVersions
+        : countryVersions;
+    return configured?.length ? configured : FALLBACK_VERSIONS;
+  }, [formType, countryVersions, basicInformationVersions]);
+
+  const hasValidSelection = (version: SchemaComparisonVersion) =>
+    versionOptions.some((option) => option.value === version);
+  const topIsValid = hasValidSelection(topVersion);
+  const bottomIsValid = hasValidSelection(bottomVersion);
+
   const topBasicInformation = useBasicInformationSchema({
-    countryCode,
+    countryCode: basicInformationCountry,
     jsonSchemaVersion: topVersion,
     options: {
       queryOptions: {
-        enabled: formType === 'employment_basic_information',
+        enabled: formType === 'employment_basic_information' && topIsValid,
       },
     },
   });
 
   const bottomBasicInformation = useBasicInformationSchema({
-    countryCode,
+    countryCode: basicInformationCountry,
     jsonSchemaVersion: bottomVersion,
     options: {
       queryOptions: {
-        enabled: formType === 'employment_basic_information',
+        enabled: formType === 'employment_basic_information' && bottomIsValid,
       },
     },
   });
 
   const topContractDetails = useContractDetailsSchema({
-    countryCode,
+    countryCode: contractCountry,
     jsonSchemaVersion: topVersion,
     options: {
       queryOptions: {
-        enabled: isContractDetails,
+        enabled: isContractDetails && topIsValid && contractCountry !== '',
       },
     },
   });
 
   const bottomContractDetails = useContractDetailsSchema({
-    countryCode,
+    countryCode: contractCountry,
     jsonSchemaVersion: bottomVersion,
     options: {
       queryOptions: {
-        enabled: isContractDetails,
+        enabled: isContractDetails && bottomIsValid && contractCountry !== '',
       },
     },
   });
@@ -111,15 +162,6 @@ export const JsonSchemaComparison = () => {
     : bottomBasicInformation;
   const isLoading = isLoadingTop || isLoadingBottom;
 
-  const countryVersions = COUNTRY_CONTRACT_VERSIONS[countryCode];
-  const hasCountryMapping = countryVersions !== undefined;
-
-  const versionOptions = useMemo(() => {
-    return formType === 'employment_basic_information'
-      ? BASIC_INFO_VERSIONS
-      : countryVersions || [{ value: 'latest', label: 'Latest' }];
-  }, [formType, countryVersions]);
-
   useEffect(() => {
     const availableVersionValues = versionOptions.map((v) => v.value);
 
@@ -131,7 +173,7 @@ export const JsonSchemaComparison = () => {
     if (!availableVersionValues.includes(bottomVersion)) {
       setBottomVersion(versionOptions[0].value);
     }
-  }, [formType, countryCode, versionOptions, topVersion, bottomVersion]);
+  }, [formType, contractCountry, versionOptions, topVersion, bottomVersion]);
 
   return (
     <div className='space-y-6'>
@@ -179,9 +221,9 @@ export const JsonSchemaComparison = () => {
                   <div className='mt-2 text-sm text-yellow-700'>
                     <p>
                       Country{' '}
-                      <span className='font-semibold'>{countryCode}</span> is
-                      not configured in COUNTRY_CONTRACT_VERSIONS. Using default
-                      (latest only).
+                      <span className='font-semibold'>{contractCountry}</span>{' '}
+                      is not configured in contractVersionsByCountry. Using
+                      default (latest only).
                     </p>
                   </div>
                 </div>
@@ -194,7 +236,10 @@ export const JsonSchemaComparison = () => {
               <Label htmlFor='country-select' className='mb-2 block'>
                 Country
               </Label>
-              <Select value={countryCode} onValueChange={setCountryCode}>
+              <Select
+                value={contractCountry}
+                onValueChange={setSelectedCountry}
+              >
                 <SelectTrigger id='country-select'>
                   <SelectValue placeholder='Select a country' />
                 </SelectTrigger>

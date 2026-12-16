@@ -1,19 +1,19 @@
-export type SchemaVersion = number | 'latest';
+import type { SchemaComparisonVersionOption } from '@remoteoss/remote-flows/internals';
 
-export interface VersionOption {
-  value: SchemaVersion;
-  label: string;
-}
-
-export const BASIC_INFO_VERSIONS: VersionOption[] = [
+export const BASIC_INFO_VERSIONS: SchemaComparisonVersionOption[] = [
   { value: 1, label: 'v1' },
   { value: 3, label: 'v3' },
-  { value: 4, label: 'v4 (Recommended)' },
+  { value: 4, label: 'v4' },
+  { value: 5, label: 'v5' },
+  { value: 6, label: 'v6 (Recommended)' },
 ];
 
 // AI generated from tiger
 // Last updated: 2026-11-16
-export const COUNTRY_CONTRACT_VERSIONS: Record<string, VersionOption[]> = {
+export const COUNTRY_CONTRACT_VERSIONS: Record<
+  string,
+  SchemaComparisonVersionOption[]
+> = {
   ALB: [
     { value: 1, label: 'v1' },
     { value: 2, label: 'v2' },
@@ -794,17 +794,3 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<string, VersionOption[]> = {
     { value: 6, label: 'v6' },
   ],
 };
-
-export const COUNTRY_CONTRACT_VERSIONS_WITH_MULTIPLE_VERSIONS =
-  Object.fromEntries(
-    Object.entries(COUNTRY_CONTRACT_VERSIONS).filter(
-      ([, versions]) => versions.length > 1,
-    ),
-  ) as Record<string, VersionOption[]>;
-
-export const FORM_TYPES = [
-  { value: 'employment_basic_information', label: 'Basic Information' },
-  { value: 'contract_details', label: 'Contract Details' },
-] as const;
-
-export type FormType = (typeof FORM_TYPES)[number]['value'];
