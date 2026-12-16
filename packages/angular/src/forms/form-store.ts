@@ -222,7 +222,7 @@ export function createFormStore({
     return nodes.flatMap((node): FieldView[] => {
       const meta = node.meta(values);
       // Hidden fields keep their control and value but never reach a partner's components, as in React.
-      if (!node.isVisible(values) || meta.inputType === 'hidden') {
+      if (!node.isVisible(values) || meta.type === 'hidden') {
         return [];
       }
       const key = base ? `${base}.${node.name}` : node.name;

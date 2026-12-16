@@ -8,6 +8,12 @@ npm install @remoteoss/remote-flows-angular@alpha
 
 Create invoice schedule and Global Payroll admin onboarding are covered today. See `apps/angular` for a working example.
 
+## Field components
+
+`provideRemoteFlows({ fields })` takes one component per field type. The keys are the field types, as in React: `text`, `email`, `number`, `money`, `date`, `time`, `tel`, `textarea`, `select`, `multi-select`, `radio`, `checkbox`, `countries`, `file`, `work-schedule`, `statement`, `fieldset` and `group-array`. A select that takes several values has the type `multi-select`; every other field keeps its own type. A field component reads it from `meta().type`. A flow throws if it meets a type with no component. Hidden fields never reach your components.
+
+Global Payroll admin onboarding needs `text`, `email`, `number`, `money`, `date`, `tel`, `textarea`, `select`, `multi-select`, `countries`, `radio`, `checkbox`, `fieldset` and `group-array` (checked on every Global Payroll country for basic and administrative details, and on France, Germany and the United States for contract details); the demo's `material-fields.ts` covers all of them. A `multi-select` value is `''` until the user picks something: treat `''`, `null` and `undefined` as no selection and always write an array. No field component can fill a `countries` field that takes several countries until `FieldMeta` has `multiple`, which is tracked separately: `meta()` doesn't say which `countries` fields take several. See the [Angular preview guide](../../docs/ANGULAR_PREVIEW.md#writing-a-field-component).
+
 ## Submission errors
 
 `submitError()` on both flow bags is a `SubmitError | null`: a readable `message` and the API's `fieldErrors`. In Global Payroll admin onboarding, errors that match a field also show under that field. In create invoice schedule, `fieldErrors` is always empty for now. See the [Angular preview guide](../../docs/ANGULAR_PREVIEW.md#submission-errors).
@@ -47,6 +53,7 @@ Breaking changes during the alpha:
 - Global Payroll admin onboarding: the message of a `GPStepError` (`error.message`, sent to `onError`, the `error` output and the `onSubmit()` rejection) is now exactly React's `onError` message. API texts React doesn't read there give React's generic sentence, or the envelope's message, instead: an `error` string such as 'Not allowed', a `message` inside `errors` such as 'Company not found', a top-level `message` next to an `error` envelope.
 - Global Payroll admin onboarding: `submitError()` keeps a wider reading, so for the same failure it can show a more detailed text than the `GPStepError` message, for example 'Not allowed' where the `GPStepError` has the generic sentence. React has no form-level message to match. `submitError().message` is the text meant for the form.
 - Global Payroll admin onboarding: `loadError()` now shows a nested message, so `{ error: { message: { message: 'x' } } }` gives 'x' instead of "Request failed with status N".
+- Field components: the `fields` map is keyed by the field's `type` and `meta().inputType` is renamed `meta().type`. A select that takes several values needs a `multi-select` component.
 
 ## TanStack Query
 

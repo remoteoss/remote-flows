@@ -16,10 +16,10 @@ export class FieldOutlet {
 
   protected readonly component = computed(() => {
     const { key, meta } = this.view();
-    const component = this.components[meta.inputType];
+    const component = this.components[meta.type];
     if (!component) {
       throw new Error(
-        `Component not found for inputType "${meta.inputType}" on field ${key}`,
+        `Component not found for type "${meta.type}" on field ${key}`,
       );
     }
     return component;
