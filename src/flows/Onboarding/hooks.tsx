@@ -29,7 +29,6 @@ import {
   useCreateEmployment,
   useEmploymentAgreementPreview,
   useEmploymentOnboardingReservesStatus,
-  useGetPreOnboardingRequirements,
   useUpdateBenefitsOffers,
   useUpdateEmployment,
   useUpdateEmploymentEngagementAgreementDetails,
@@ -43,6 +42,7 @@ import { useBenefitsStep } from '@/src/flows/Onboarding/hooks/useBenefitsStep';
 import { useContractDetailsJsfModify } from '@/src/flows/Onboarding/hooks/useContractDetailsJsfModify';
 import { useEngagementAgreementDetails } from '@/src/flows/Onboarding/hooks/useEngagementAgreementDetails';
 import { useJobTitleEligibilityCheck } from '@/src/flows/Onboarding/hooks/useJobTitleEligibilityCheck';
+import { usePreOnboardingRequirementsState } from '@/src/flows/Onboarding/hooks/usePreOnboardingRequirementsState';
 
 type OnboardingHookProps = Omit<OnboardingFlowProps, 'render'>;
 
@@ -317,37 +317,14 @@ export const useOnboarding = ({
     isOnboardingReservesEnabled,
   );
 
-  const isPreOnboardingRequirementsEnabled = Boolean(
-    options?.features?.includes('pre_onboarding_requirements') &&
-    !!internalEmploymentId,
-  );
-
-  const { data: requirements, isLoading: isLoadingPreOnboardingRequirements } =
-    useGetPreOnboardingRequirements(internalEmploymentId as string, {
-      queryOptions: {
-        enabled: isPreOnboardingRequirementsEnabled,
-      },
-    });
-
-  const shouldFreezeEmploymentData = Boolean(
-    requirements?.some((requirement) => requirement.freeze_employment_data),
-  );
-
-  const arePreOnboardingRequirementsFulfilled = useMemo(() => {
-    // While loading, block the invite
-    if (isLoadingPreOnboardingRequirements) {
-      return false;
-    }
-    // If no requirements data at all, allow invite (don't block the flow)
-    if (!requirements || requirements.length === 0) {
-      return true;
-    }
-
-    // Check if all requirements are finished (even if there's an error, check cached data)
-    return requirements.every(
-      (requirement) => requirement.status === 'finished',
-    );
-  }, [requirements, isLoadingPreOnboardingRequirements]);
+  const {
+    isLoading: isLoadingPreOnboardingRequirements,
+    shouldFreezeEmploymentData,
+    areFulfilled: arePreOnboardingRequirementsFulfilled,
+  } = usePreOnboardingRequirementsState({
+    employmentId: internalEmploymentId,
+    options,
+  });
 
   const isSelectCountryEnabled = useMemo(() => {
     return (
