@@ -119,6 +119,7 @@ export {
 } from './api/gpAdminOnboarding';
 export type { GPAdminForm, GPStepError } from './api/gpAdminOnboarding';
 export type { GPOnboardingStep } from './api/gpAdminOnboarding';
+export type { GPAdminStepName } from './domains/gp-admin-onboarding/steps';
 export {
   buildCreateInvoiceSchedulePayload,
   createInvoiceScheduleMutation,
