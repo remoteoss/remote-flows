@@ -455,6 +455,98 @@ describe('Global Payroll submit errors', () => {
   });
 });
 
+describe('Global Payroll nested API errors', () => {
+  function rejectEmploymentWith(body: Record<string, unknown>) {
+    server.use(
+      http.post('https://gateway.test/v1/employments', () =>
+        HttpResponse.json(body, { status: 422 }),
+      ),
+    );
+  }
+
+  it('shows a nested message with a param under that field and reports it in fieldErrors', async () => {
+    const body = {
+      error: {
+        message: {
+          code: 'parameter_value_invalid',
+          message: 'Your company name is mentioned in the name',
+          param: 'name',
+        },
+      },
+    };
+    rejectEmploymentWith(body);
+    const onError = vi.fn();
+    const bag = createGPFlow({ onError });
+    await ready(bag);
+
+    await expect(bag.onSubmit()).rejects.toThrow();
+
+    expect(controlOf(bag, 'name').errors).toEqual({
+      server: 'Your company name is mentioned in the name',
+    });
+    expect(bag.submitError()?.message).toBe('Some fields need a correction.');
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0][0]).toEqual({
+      error: expect.any(Error),
+      rawError: body,
+      fieldErrors: [
+        {
+          field: 'name',
+          messages: ['Your company name is mentioned in the name'],
+          userFriendlyLabel: 'name',
+        },
+      ],
+    });
+    expect(onError.mock.calls[0][0].error.message).toBe(
+      'Something went wrong. Please try again later.',
+    );
+  });
+
+  it('uses a nested message without a param as the submit error message', async () => {
+    const body = {
+      error: { message: { code: 'conflict', message: 'Already exists' } },
+    };
+    rejectEmploymentWith(body);
+    const onError = vi.fn();
+    const bag = createGPFlow({ onError });
+    await ready(bag);
+
+    await expect(bag.onSubmit()).rejects.toThrow();
+
+    expect(bag.submitError()).toEqual({
+      message: 'Already exists',
+      fieldErrors: [],
+    });
+    expect(controlOf(bag, 'name').errors).toBeNull();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0][0]).toEqual({
+      error: expect.objectContaining({ message: 'Already exists' }),
+      rawError: body,
+      fieldErrors: [],
+    });
+  });
+
+  it('keeps the top-level message in the submit error while onError gets the message React reads', async () => {
+    const body = {
+      message: 'Outer summary',
+      error: { message: { message: 'Already exists' } },
+    };
+    rejectEmploymentWith(body);
+    const onError = vi.fn();
+    const bag = createGPFlow({ onError });
+    await ready(bag);
+
+    await expect(bag.onSubmit()).rejects.toThrow();
+
+    expect(bag.submitError()).toEqual({
+      message: 'Outer summary',
+      fieldErrors: [],
+    });
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0][0].error.message).toBe('Already exists');
+  });
+});
+
 describe('Global Payroll step callbacks', () => {
   it('reports a rejected step once, in the shape of the React onError', async () => {
     rejectEmployment({ basic_information: { name: ['is invalid'] } });
@@ -469,6 +561,7 @@ describe('Global Payroll step callbacks', () => {
     expect(onError).toHaveBeenCalledTimes(1);
     const [{ error, rawError, fieldErrors }] = onError.mock.calls[0];
     expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe('Something went wrong. Please try again later.');
     expect(rawError).toEqual({
       errors: { basic_information: { name: ['is invalid'] } },
     });

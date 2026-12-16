@@ -10,7 +10,7 @@ export type SubmitError = {
 
 type ErrorRecord = Record<string, unknown>;
 
-const GENERIC_MESSAGE = 'Something went wrong. Please try again.';
+const GENERIC_MESSAGE = 'Something went wrong. Please try again later.';
 const FIELDS_NEED_CORRECTION = 'Some fields need a correction.';
 const DESCRIPTOR_KEYS = [
   'code',
@@ -49,11 +49,36 @@ function readable(value: unknown): string | undefined {
     : undefined;
 }
 
-function keyedErrors(value: unknown): ErrorRecord {
+function errorLevel(value: unknown): ErrorRecord | undefined {
   const record = asRecord(value);
-  return (
-    asRecord(record?.errors) ?? asRecord(asRecord(record?.error)?.errors) ?? {}
-  );
+  return record?.error ? asRecord(record.error) : record;
+}
+
+function nestedMessage(
+  level: ErrorRecord | undefined,
+): { message: string; param?: string } | undefined {
+  const detail = asRecord(level?.message);
+  const message = readable(detail?.message);
+  if (!message) {
+    return undefined;
+  }
+  const param = readable(detail?.param);
+  return param ? { message, param } : { message };
+}
+
+function messageWithoutField(level: ErrorRecord | undefined) {
+  const detail = nestedMessage(level);
+  return detail && !detail.param ? detail.message : undefined;
+}
+
+function keyedErrors(value: unknown): ErrorRecord {
+  const level = errorLevel(value);
+  const errors = level?.errors;
+  if (errors !== null && typeof errors === 'object') {
+    return asRecord(errors) ?? {};
+  }
+  const detail = nestedMessage(level);
+  return detail?.param ? { [detail.param]: [detail.message] } : {};
 }
 
 function isGenericError(errors: ErrorRecord) {
@@ -71,9 +96,17 @@ function apiMessage(body: unknown): string | undefined {
   const errors = keyedErrors(record);
   return (
     readable(record.message) ??
+    messageWithoutField(errorLevel(record)) ??
     (isGenericError(errors) ? readable(errors.message) : undefined) ??
     readable(record.error) ??
     apiMessage(record.error)
+  );
+}
+
+export function stepErrorMessage(body: unknown): string {
+  const level = errorLevel(body);
+  return (
+    readable(level?.message) ?? messageWithoutField(level) ?? GENERIC_MESSAGE
   );
 }
 
@@ -83,10 +116,10 @@ export class RequestError extends Error {
   constructor(
     readonly status: number | undefined,
     readonly body: unknown,
+    message = apiMessage(body) ??
+      `Request failed with status ${status ?? 'unknown'}`,
   ) {
-    super(
-      apiMessage(body) ?? `Request failed with status ${status ?? 'unknown'}`,
-    );
+    super(message);
     this.name = 'RequestError';
     this.errors = keyedErrors(body);
   }
