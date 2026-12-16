@@ -28,7 +28,6 @@ import {
   useUpdateEmploymentEngagementAgreementDetails,
   useUpsertContractEligibility,
 } from '@/src/flows/Onboarding/api';
-import { JSFModify } from '@/src/flows/types';
 import { useErrorReporting } from '@/src/components/error-handling/useErrorReporting';
 import { useEmploymentQuery } from '@/src/common/api/employment';
 import { useBenefitsStep } from '@/src/flows/Onboarding/hooks/useBenefitsStep';
@@ -43,37 +42,6 @@ import {
 } from '@/src/flows/Onboarding/stepState';
 
 type OnboardingHookProps = Omit<OnboardingFlowProps, 'render'>;
-
-const useJsfV1ContractDetails = ({
-  countryCode,
-  initialValues,
-  query,
-  enabled,
-  jsonSchemaVersion,
-  jsfModify,
-}: {
-  countryCode: string;
-  initialValues: FieldValues;
-  query: Record<string, string>;
-  enabled: boolean;
-  jsonSchemaVersion: number | 'latest';
-  jsfModify?: JSFModify;
-}) => {
-  const {
-    data: form,
-    isLoading,
-    handleValidation,
-    parseFormValues,
-  } = useContractDetailsSchema({
-    countryCode,
-    initialValues,
-    query,
-    options: { queryOptions: { enabled }, jsfModify },
-    jsonSchemaVersion,
-  });
-
-  return { form, isLoading, handleValidation, parseFormValues };
-};
 
 export const useOnboarding = ({
   employmentId,
@@ -387,19 +355,21 @@ export const useOnboarding = ({
   );
 
   const {
-    form: contractDetailsForm,
+    data: contractDetailsForm,
     isLoading: isLoadingContractDetailsForm,
     handleValidation: handleContractDetailsValidation,
     parseFormValues: parseContractDetailsValues,
-  } = useJsfV1ContractDetails({
+  } = useContractDetailsSchema({
     countryCode: internalCountryCode as string,
     initialValues: contractDetailsSavedValues,
     query: {
       employment_id: internalEmploymentId as string,
     },
-    enabled: isContractDetailsEnabled,
+    options: {
+      queryOptions: { enabled: isContractDetailsEnabled },
+      jsfModify: contractDetailsJsfModify,
+    },
     jsonSchemaVersion: effectiveContractDetailsJsonSchemaVersion,
-    jsfModify: contractDetailsJsfModify,
   });
 
   const {
