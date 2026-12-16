@@ -1,6 +1,7 @@
 import { Component, computed } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatRadioModule } from '@angular/material/radio';
@@ -42,17 +43,18 @@ export class InputField extends FieldComponent {
   protected readonly label = computed(
     () => this.meta().label + (this.meta().required ? ' *' : ''),
   );
-  protected readonly htmlType = computed(() =>
-    this.meta().inputType === 'date' ? 'date' : 'text',
-  );
+  protected readonly htmlType = computed(() => {
+    const { type } = this.meta();
+    return type === 'date' || type === 'tel' ? type : 'text';
+  });
   protected readonly minDate = computed(() =>
-    this.meta().inputType === 'date' ? this.meta().minDate : null,
+    this.meta().type === 'date' ? this.meta().minDate : null,
   );
   protected readonly inputMode = computed(() =>
-    ['money', 'number'].includes(this.meta().inputType) ? 'decimal' : null,
+    ['money', 'number'].includes(this.meta().type) ? 'decimal' : null,
   );
   protected readonly currency = computed(() =>
-    this.meta().inputType === 'money'
+    this.meta().type === 'money'
       ? ((this.meta().additionalProps['currency'] as string | null) ?? null)
       : null,
   );
@@ -121,6 +123,40 @@ export class SelectField extends FieldComponent {
   );
 }
 
+@Component({
+  selector: 'app-multi-select-field',
+  imports: [ReactiveFormsModule, MatFormFieldModule, MatSelectModule],
+  template: `
+    <mat-form-field appearance="outline" class="rf-full">
+      <mat-label>{{ label() }}</mat-label>
+      <mat-select
+        multiple
+        [attr.aria-required]="meta().required"
+        [formControl]="formControl()"
+      >
+        @for (option of meta().options; track option.value) {
+          <mat-option
+            [value]="option.value"
+            [disabled]="option.disabled === true"
+            >{{ option.label }}</mat-option
+          >
+        }
+      </mat-select>
+      @if (meta().description; as description) {
+        <mat-hint [innerHTML]="description"></mat-hint>
+      }
+      @if (visibleError(); as error) {
+        <mat-error>{{ error }}</mat-error>
+      }
+    </mat-form-field>
+  `,
+})
+export class MultiSelectField extends FieldComponent {
+  protected readonly label = computed(
+    () => this.meta().label + (this.meta().required ? ' *' : ''),
+  );
+}
+
 let radioCount = 0;
 
 @Component({
@@ -149,6 +185,31 @@ let radioCount = 0;
 })
 export class RadioField extends FieldComponent {
   protected readonly labelId = `rf-radio-label-${radioCount++}`;
+  protected readonly label = computed(
+    () => this.meta().label + (this.meta().required ? ' *' : ''),
+  );
+}
+
+@Component({
+  selector: 'app-checkbox-field',
+  imports: [ReactiveFormsModule, MatCheckboxModule],
+  template: `
+    <div class="rf-checkbox">
+      <mat-checkbox
+        [formControl]="formControl()"
+        (change)="formControl().markAsTouched()"
+        >{{ label() }}</mat-checkbox
+      >
+      @if (meta().description; as description) {
+        <p class="rf-hint" [innerHTML]="description"></p>
+      }
+      @if (visibleError(); as error) {
+        <p class="rf-error" role="alert">{{ error }}</p>
+      }
+    </div>
+  `,
+})
+export class CheckboxField extends FieldComponent {
   protected readonly label = computed(
     () => this.meta().label + (this.meta().required ? ' *' : ''),
   );
@@ -237,9 +298,13 @@ export const MATERIAL_FIELD_COMPONENTS: FieldComponents = {
   number: InputField,
   money: InputField,
   date: InputField,
+  tel: InputField,
   textarea: TextareaField,
   select: SelectField,
+  'multi-select': MultiSelectField,
+  countries: SelectField,
   radio: RadioField,
+  checkbox: CheckboxField,
   statement: StatementField,
   fieldset: FieldsetField,
   'group-array': GroupArrayField,

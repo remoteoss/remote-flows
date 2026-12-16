@@ -135,12 +135,13 @@ When the user moves while a step is still saving, the flow moves on from the sub
 - Global Payroll admin onboarding: the message of a `GPStepError` (`error.message`, sent to `onError`, the `error` output and the `flow.bag.onSubmit()` rejection) is now exactly React's `onError` message. API texts React doesn't read there give React's generic sentence, or the envelope's message, instead: an `error` string such as 'Not allowed', a `message` inside `errors` such as 'Company not found', a top-level `message` next to an `error` envelope.
 - Global Payroll admin onboarding: `submitError()` keeps a wider reading, so for the same failure it can show a more detailed text than the `GPStepError` message, for example 'Not allowed' where the `GPStepError` has the generic sentence. React has no form-level message to match. `submitError().message` is the text meant for the form.
 - Global Payroll admin onboarding: `loadError()` now shows a nested message, so `{ error: { message: { message: 'x' } } }` gives 'x' instead of "Request failed with status N".
+- Field components: the `fields` map is keyed by the field's `type`, as in React, and `meta().inputType` is renamed `meta().type`. A select that takes several values now needs a `multi-select` component.
 
 ### Writing a field component
 
 Extend `FieldComponent` and render the field with your own markup. It gives you:
 
-- `meta()`: the field's `label`, `description`, `required`, `disabled`, `options` (for selects and radios), `inputType` and `additionalProps` (for example the `currency` of a money field).
+- `meta()`: the field's `label`, `description`, `required`, `disabled`, `options` (for selects, multi-selects, countries, radios and tel fields), `type` and `additionalProps` (for example the `currency` of a money field).
 - `formControl()`: the control to bind with `[formControl]`.
 - `visibleError()`: the error message once the field has been touched or the form submitted, otherwise `null`.
 
@@ -177,7 +178,14 @@ export const MY_FIELD_COMPONENTS: FieldComponents = {
 };
 ```
 
-The map is keyed by the field's `inputType`. A flow throws if it meets a type with no component, so cover the types your flows use. The demo's [`material-fields.ts`](../apps/angular/src/app/fields/material-fields.ts) covers `text`, `email`, `number`, `money`, `date`, `textarea`, `select`, `radio`, `statement`, `fieldset` and `group-array`. Hidden fields are handled by the flow itself: their values are sent, but they never reach your components. Fieldsets and lists receive `children()` and `array()` and render each child with `<rf-field [view]="child" />`; see `FieldsetField` and `GroupArrayField` there.
+The map is keyed by the field's type, the same keys as React's field components: `text`, `email`, `number`, `money`, `date`, `time`, `tel`, `textarea`, `select`, `multi-select`, `radio`, `checkbox`, `countries`, `file`, `work-schedule`, `statement`, `fieldset` and `group-array`. A select that takes several values has the type `multi-select`; every other field keeps its own type (`countries` with several values stays `countries`). A flow throws if it meets a type with no component, so cover the types your flows use. The demo's [`material-fields.ts`](../apps/angular/src/app/fields/material-fields.ts) covers `text`, `email`, `number`, `money`, `date`, `tel`, `textarea`, `select`, `multi-select`, `countries`, `radio`, `checkbox`, `statement`, `fieldset` and `group-array`. Hidden fields are handled by the flow itself: their values are sent, but they never reach your components. Fieldsets and lists receive `children()` and `array()` and render each child with `<rf-field [view]="child" />`; see `FieldsetField` and `GroupArrayField` there.
+
+Global Payroll admin onboarding needs a component for `text`, `email`, `number`, `money`, `date`, `tel`, `textarea`, `select`, `multi-select`, `countries`, `radio`, `checkbox`, `fieldset` and `group-array`. This list comes from the sandbox schemas of every Global Payroll country for basic and administrative details; contract details could only be checked for France, Germany and the United States. What each new one holds, as in React:
+
+- `multi-select`: an array of option values. Its value is `''` until the user picks something, so treat `''`, `null` and `undefined` as no selection, and always write an array. Angular Material's `mat-select multiple` does both. A multi-select the user never touched is left out of the request, as in React.
+- `countries`: the chosen option's `value`, a country name. Some `countries` fields take several countries, but `meta()` doesn't say which yet, so the demo shows every `countries` field as a single choice. No field component can fill a field that takes several countries until `FieldMeta` has `multiple`, which is tracked separately.
+- `checkbox`: `true` or `false`.
+- `tel`: the full international number, for example `+61412345678`. The demo uses a plain `type="tel"` input.
 
 ### Authentication
 

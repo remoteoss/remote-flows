@@ -32,7 +32,30 @@ describe('toFieldNodes', () => {
     const [node] = toFieldNodes(() => fields);
 
     expect(node.kind).toBe('statement');
-    expect(node.meta({}).inputType).toBe('statement');
+    expect(node.meta({}).type).toBe('statement');
+  });
+
+  it('gives the multi-select type for a select that takes several values', () => {
+    const fields = [
+      {
+        name: 'citizenship',
+        type: 'select',
+        inputType: 'select',
+        multiple: true,
+      },
+    ];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.meta({}).type).toBe('multi-select');
+  });
+
+  it('gives the field type, not its input type', () => {
+    const fields = [{ name: 'salary', type: 'text', inputType: 'money' }];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.meta({}).type).toBe('text');
   });
 
   it('gives a control node with the field label, required flag and description', () => {

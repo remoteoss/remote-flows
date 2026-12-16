@@ -1,5 +1,6 @@
 import {
   getBlankRowValues,
+  getFieldRenderType,
   isFieldSkipped,
   resolveFieldDynamicProperties,
 } from './fieldHelpers';
@@ -20,7 +21,7 @@ export type FieldMeta = {
   label: string;
   hideLabel: boolean;
   description: string | null;
-  inputType: string;
+  type: string;
   required: boolean;
   disabled: boolean;
   minDate: string | null;
@@ -89,7 +90,7 @@ function toMeta(
     label: field.label ?? field.name,
     hideLabel: field.hideLabel === true,
     description: field.description ?? null,
-    inputType: isStatement ? 'statement' : field.inputType,
+    type: isStatement ? 'statement' : getFieldRenderType(field),
     required: field.required === true,
     disabled: isLocked(field),
     minDate: field.minDate ?? null,
