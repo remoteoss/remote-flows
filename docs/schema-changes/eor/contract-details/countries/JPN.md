@@ -4,11 +4,34 @@ Schema versions for employee onboarding in Japan.
 
 ## Current Version
 
-**Contract Details:** v5
+**Contract Details:** v6
 
 ## Contract Details
 
-### v5 - Current
+### v6 - Current
+
+**Type of change:** product
+
+**What changed:**
+
+- Adds `notice_period_choice` (`recommended` or `custom`), shown as a radio group, and makes the employer notice period editable. With `recommended`, `notice_period_days` is fixed at 30 and hidden. With `custom`, `notice_period_days` becomes a required whole number of at least 30, and a warning says a longer notice period can require a reserve payment
+- `notice_period_days` is now an integer with a minimum of 30. The employee notice period stays fixed at two weeks
+
+**Migration:**
+
+```tsx
+<OnboardingFlow
+  options={{
+    jsonSchemaVersionByCountry: {
+      JPN: { contract_details: 6 },
+    },
+  }}
+/>
+```
+
+---
+
+### v5
 
 **Type of change:** compliance
 
