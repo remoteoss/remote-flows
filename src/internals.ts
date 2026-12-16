@@ -81,6 +81,11 @@ export { BasicTooltip } from './components/ui/basic-tooltip';
 
 // JSON Schema Comparison Tool
 export { JsonSchemaComparison } from './components/JsonSchemaComparison';
+export type {
+  JsonSchemaComparisonProps,
+  SchemaComparisonVersion,
+  SchemaComparisonVersionOption,
+} from './components/JsonSchemaComparison';
 
 // JSON Schema Playground
 export {
