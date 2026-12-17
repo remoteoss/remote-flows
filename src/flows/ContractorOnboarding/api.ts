@@ -63,10 +63,8 @@ import {
 } from '@/src/common/api/files';
 import { convertFromCents } from '@/src/components/form/utils';
 import { countriesOptions } from '@/src/common/api/countries';
-import {
-  buildSelectCountryJsfModify,
-  selectCountryStepSchema,
-} from '@/src/common/selectCountryStep';
+import { selectCountryStepSchema } from '@/src/common/selectCountryStep';
+import { toOneOf } from '@/src/common/headlessForm';
 import { shouldIncludeProduct } from '@/src/flows/ContractorOnboarding/utils';
 import { useCompanyPricingPlans } from '@/src/common/api/companies';
 
@@ -748,21 +746,37 @@ export const useCountriesSchemaField = (
     enabled: options?.queryOptions?.enabled,
   });
 
-  const selectCountryForm = useMemo(
-    () =>
-      createHeadlessForm(
-        selectCountryStepSchema.data.schema,
-        {},
-        {
-          jsfModify: buildSelectCountryJsfModify(countries, options?.jsfModify),
+  const schema = useMemo(() => {
+    const baseSchema = selectCountryStepSchema.data.schema;
+    return {
+      ...baseSchema,
+      properties: {
+        ...baseSchema.properties,
+        country: {
+          ...baseSchema.properties.country,
+          oneOf: toOneOf(countries),
         },
-      ),
-    [countries, options?.jsfModify],
-  );
+      },
+    };
+  }, [countries]);
+
+  const {
+    form: selectCountryForm,
+    handleValidation,
+    onValuesChange,
+    parseFormValues,
+  } = useHeadlessForm({
+    schema,
+    options: { jsfModify: options?.jsfModify },
+    strategy: 'buildOnce',
+  });
 
   return {
     isLoading,
     selectCountryForm,
     countries,
+    handleValidation,
+    onValuesChange,
+    parseFormValues,
   };
 };

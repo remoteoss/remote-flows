@@ -390,6 +390,9 @@ export const useContractorOnboarding = ({
     selectCountryForm,
     isLoading: isLoadingCountries,
     countries,
+    handleValidation: handleSelectCountryValidation,
+    onValuesChange: onSelectCountryValuesChange,
+    parseFormValues: parseSelectCountryValues,
   } = useCountriesSchemaField({
     jsfModify: options?.jsfModify?.select_country,
   });
@@ -1251,9 +1254,7 @@ export const useContractorOnboarding = ({
 
   const parseFormValues = async (values: FieldValues) => {
     if (selectCountryForm && stepState.currentStep.name === 'select_country') {
-      return await parseJSFToValidate(values, selectCountryForm.fields, {
-        isPartialValidation: false,
-      });
+      return await parseSelectCountryValues(values);
     }
 
     if (
@@ -1847,14 +1848,11 @@ export const useContractorOnboarding = ({
 
   const handleValidation = useCallback(
     async (values: FieldValues): Promise<ValidationResult | null> => {
-      if (stepState.currentStep.name === 'select_country') {
-        const parsedValues = await parseJSFToValidate(
-          values,
-          selectCountryForm.fields,
-          { isPartialValidation: false },
-        );
-
-        return selectCountryForm.handleValidation(parsedValues);
+      if (
+        selectCountryForm &&
+        stepState.currentStep.name === 'select_country'
+      ) {
+        return handleSelectCountryValidation(values);
       }
 
       if (
@@ -1948,6 +1946,7 @@ export const useContractorOnboarding = ({
     [
       stepState.currentStep.name,
       selectCountryForm,
+      handleSelectCountryValidation,
       basicInformationForm,
       contractorOnboardingDetailsForm,
       signatureSchemaForm,
@@ -1964,6 +1963,9 @@ export const useContractorOnboarding = ({
   const checkFieldUpdates = useCallback(
     async (values: FieldValues) => {
       setFieldValues(values);
+      if (stepState.currentStep.name === 'select_country') {
+        await onSelectCountryValuesChange(values);
+      }
       if (stepState.currentStep.name === 'pricing_plan') {
         await onSubscriptionValuesChange(values);
       }
@@ -1992,6 +1994,7 @@ export const useContractorOnboarding = ({
       includeInvoiceSchedule,
       stepState,
       handleValidation,
+      onSelectCountryValuesChange,
       onSubscriptionValuesChange,
       updateCreateInvoiceScheduleVisibility,
     ],
