@@ -53,6 +53,10 @@ Breaking changes during the alpha:
 - Global Payroll admin onboarding: the message of a `GPStepError` (`error.message`, sent to `onError`, the `error` output and the `onSubmit()` rejection) is now exactly React's `onError` message. API texts React doesn't read there give React's generic sentence, or the envelope's message, instead: an `error` string such as 'Not allowed', a `message` inside `errors` such as 'Company not found', a top-level `message` next to an `error` envelope.
 - Global Payroll admin onboarding: `submitError()` keeps a wider reading, so for the same failure it can show a more detailed text than the `GPStepError` message, for example 'Not allowed' where the `GPStepError` has the generic sentence. React has no form-level message to match. `submitError().message` is the text meant for the form.
 - Global Payroll admin onboarding: `loadError()` now shows a nested message, so `{ error: { message: { message: 'x' } } }` gives 'x' instead of "Request failed with status N".
+- Global Payroll admin onboarding: without `legalEntityId`, the flow used the company's legal entity with Global Payroll enabled in the employment's country. It now uses the first one, whatever its country, like React. Pass `legalEntityId` to pick another one.
+- Global Payroll admin onboarding: `loadError()` no longer reports a company without a legal entity with Global Payroll enabled, nor a failed legal entity list, so the flow opens. Check `legalEntities()` and `isErrorLegalEntities()`.
+- Global Payroll admin onboarding: creating the employment without a legal entity now fails with `No GP-enabled legal entity available. Cannot create an employment.` instead of `No legal entity with global payroll enabled.`
+- Global Payroll admin onboarding: the flow now always calls `GET /v1/companies/{company_id}/legal-entities`, also with `legalEntityId`, and `isLoading()` waits for it. A proxy that allow-lists routes must forward it.
 - Field components: the `fields` map is keyed by the field's `type` and `meta().inputType` is renamed `meta().type`. A select that takes several values needs a `multi-select` component.
 
 ## TanStack Query

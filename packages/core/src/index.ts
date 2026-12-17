@@ -109,6 +109,7 @@ export {
   gpFormSchemaOptions,
   gpLegalEntitiesOptions,
   inviteGPEmployeeMutation,
+  selectDefaultGPLegalEntityId,
   selectGPFormSchema,
   selectGPLegalEntities,
   toGPStepError,

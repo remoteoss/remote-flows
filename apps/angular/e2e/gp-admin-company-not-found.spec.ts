@@ -7,5 +7,7 @@ test('shows an error for an unknown company on the global payroll flow', async (
     '/?flow=gp-admin&companyId=00000000-0000-0000-0000-000000000000',
   );
 
-  await expect(page.getByRole('alert')).toContainText('Company not found');
+  await expect(page.getByRole('alert')).toContainText(
+    'Could not load the legal entities',
+  );
 });
