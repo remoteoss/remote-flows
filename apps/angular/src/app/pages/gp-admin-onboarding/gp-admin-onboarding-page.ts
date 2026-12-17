@@ -38,6 +38,15 @@ const STEP_TITLES: Record<string, string> = {
           </app-alert>
         } @else if (flow.bag.isLoading()) {
           <mat-spinner diameter="32" />
+        } @else if (flow.bag.isErrorLegalEntities()) {
+          <app-alert severity="error">
+            Could not load the legal entities of company {{ companyId }}.
+          </app-alert>
+        } @else if (flow.bag.legalEntities().length === 0) {
+          <app-alert severity="error">
+            Company {{ companyId }} has no legal entity with Global Payroll
+            enabled.
+          </app-alert>
         } @else {
           @switch (flow.bag.step()) {
             @case ('invite') {

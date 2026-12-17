@@ -10,6 +10,7 @@ import {
   type GPStepError,
   gpLegalEntitiesOptions,
   inviteGPEmployeeMutation,
+  selectDefaultGPLegalEntityId,
   selectGPFormSchema,
   selectGPLegalEntities,
   type SubmitError,
@@ -64,18 +65,19 @@ export function injectPayrollAdminOnboarding({
   const employmentId = signal<string | null>(null);
   const isValidating = signal(false);
 
-  const legalEntities = injectQuery(() => ({
+  const legalEntitiesQuery = injectQuery(() => ({
     ...gpLegalEntitiesOptions(client, companyId()),
-    enabled: Boolean(companyId()) && !legalEntityId(),
+    enabled: Boolean(companyId()),
+    refetchOnWindowFocus: false,
     select: selectGPLegalEntities,
   }));
 
-  const resolvedLegalEntityId = computed(
-    () =>
-      legalEntityId() ??
-      legalEntities
-        .data()
-        ?.find((legalEntity) => legalEntity.country_code === countryCode())?.id,
+  const legalEntities = computed(() => legalEntitiesQuery.data() ?? []);
+
+  const isErrorLegalEntities = computed(() => legalEntitiesQuery.isError());
+
+  const resolvedLegalEntityId = computed(() =>
+    selectDefaultGPLegalEntityId(legalEntities(), legalEntityId()),
   );
 
   const currentForm = computed(() => FORM_BY_STEP[step()]);
@@ -148,21 +150,12 @@ export function injectPayrollAdminOnboarding({
       invite.isPending(),
   );
 
-  const loadError = computed(() => {
-    if (!legalEntityId() && legalEntities.isSuccess()) {
-      if (!resolvedLegalEntityId()) {
-        return new Error(
-          `The company has no legal entity in ${countryCode()} with global payroll enabled.`,
-        );
-      }
-    }
-    return legalEntities.error() ?? schemaQuery.error() ?? null;
-  });
+  const loadError = computed(() => schemaQuery.error() ?? null);
 
   const isLoading = computed(
     () =>
       !companyId() ||
-      (!legalEntityId() && legalEntities.isPending()) ||
+      legalEntitiesQuery.isPending() ||
       (Boolean(currentForm()) && !schema() && !schemaQuery.error()),
   );
 
@@ -182,7 +175,9 @@ export function injectPayrollAdminOnboarding({
         }
         const legalEntity = resolvedLegalEntityId();
         if (!legalEntity) {
-          throw new Error('No legal entity with global payroll enabled.');
+          throw new Error(
+            'No GP-enabled legal entity available. Cannot create an employment.',
+          );
         }
         const created = await createEmployment.mutateAsync({
           countryCode: countryCode(),
@@ -281,6 +276,8 @@ export function injectPayrollAdminOnboarding({
     step: step.asReadonly(),
     employmentId: employmentId.asReadonly(),
     legalEntityId: resolvedLegalEntityId,
+    legalEntities,
+    isErrorLegalEntities,
     fields: store.fields,
     isLoading,
     loadError,

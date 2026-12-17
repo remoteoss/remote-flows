@@ -20,8 +20,8 @@ Not shared yet:
 - Angular wrote its own layer for what core doesn't cover yet (about 1,500 lines in `packages/angular/src`). Its decisions about which fields to show and how (hidden fields, forced values, flat fieldsets, the component for each field) differ from React's, and it does not convert files before sending them.
 - Global Payroll exists twice. Core has a Global Payroll API that only Angular uses, and React keeps its own copy (`src/flows/PayrollAdminOnboarding/api.ts`, `src/common/api/gpOnboarding.ts`).
 - Global Payroll also behaves differently in the two packages:
-  - **Legal entity.** When `legalEntityId` is not given, React takes the company's first legal entity with Global Payroll enabled, as its prop documentation says (`src/flows/PayrollAdminOnboarding/hooks.tsx`). Angular takes the one in the chosen country (`inject-payroll-admin-onboarding.ts`). React always fetches the list, so it can expose `legalEntities` and `isErrorLegalEntities`. Angular skips the fetch when `legalEntityId` is given.
-  - **Refetch on window focus.** React's `QueryClient` turns `refetchOnWindowFocus` off (`src/queryConfig.ts`). Angular's `provideRemoteFlows` creates `new QueryClient()` with TanStack's defaults, so its queries refetch when the window regains focus.
+  - **Legal entity.** Now the same in both. The `legalEntityId` given by the partner wins, otherwise the company's first legal entity with Global Payroll enabled (`src/flows/PayrollAdminOnboarding/hooks.tsx`, core's `selectDefaultGPLegalEntityId` in Angular). The employment's country plays no part. Both always fetch the list and expose `legalEntities` and `isErrorLegalEntities`.
+  - **Refetch on window focus.** React's `QueryClient` turns `refetchOnWindowFocus` off (`src/queryConfig.ts`). Angular's `provideRemoteFlows` creates `new QueryClient()` with TanStack's defaults, so its queries refetch when the window regains focus. The Global Payroll legal entity list is the exception: Angular turns it off for that query only.
   - **Step navigation.** Both bags have `next()` and `goToStep(step)`, which move without saving. Angular's `skipToInvite()` was removed in favour of them. React also has `back()`; Angular doesn't yet. Angular's steps start at basic information instead of `select_country` and end with a `done` step that React doesn't have.
   - **Error reporting.** React reports errors with the flow and step (`useErrorReporting`). Angular reports none.
 - Core's API calls report errors in three different ways, and per-field server errors exist only in React.
@@ -117,7 +117,7 @@ These are known issues, handled outside this project:
 ## Risks
 
 - **React adopting core's Global Payroll calls before C1.** Those calls throw an error that keeps the server's response in a `body` property, while React's mutation helper looks for `errors` on the error, so React would lose its per-field errors.
-- **Same cache key, different data.** `['gp-legal-entities', companyId]` caches the response body in React and the full client result in core. Keys and cached shapes must match before both share a `QueryClient`.
+- **Legal entities are cached twice.** React caches the response body under `['gp-legal-entities', companyId]`, core caches the full client result under `['gp-admin', 'legal-entities', companyId]`. The keys differ, so neither reads the other's data, but a `QueryClient` shared by both fetches the list twice until React uses core's query (C3b).
 - **Angular owns its `QueryClient`.** `provideRemoteFlows` registers its own client through `provideTanStackQuery` and accepts none. A partner app that also calls `provideTanStackQuery` in the same injector gets only one of the two clients (`packages/angular/README.md`). It matters more once Global Payroll leaves alpha.
 - **The field contract is hard to change once Angular leaves alpha.** C2 settles which fields render and which component types partners implement.
 - **Legacy forms block a port.** A flow can only be ported to Angular once its React forms build once. Otherwise validation and payloads can differ, as they do for Global Payroll today. C2b is therefore required before Global Payroll's C4 parity sign-off and before leaving alpha; the remaining flows follow in C6.
@@ -142,10 +142,10 @@ Decided for this project:
 - Global Payroll first. Other flows follow one at a time, each with its own migration.
 - Core only gains new code while flows migrate (see Migration rules).
 - Which fields to show and how moves into core (C2). This answers the first plan's open question about the neutral parts of the Angular form store.
+- When `legalEntityId` is not given, Global Payroll uses the company's first legal entity with Global Payroll enabled, in React and Angular. The employment's country is not used to pick it.
 
 ## Open questions
 
 - Do the Global Payroll schemas have file fields or multi-selects? That decides how urgent the Angular file converter is.
 - React picks a field's component by `field.type`, not `inputType`, because conditionals once misbehaved. Is that still needed with the current form engine?
 - The Angular package has no `auth` or `credentials` options, only the proxy. Is that intended?
-- Which legal entity should Global Payroll use when `legalEntityId` is not given: the company's first one with Global Payroll enabled (React), or the one in the chosen country (Angular)? This is a product decision, needed before C3 adds country selection.

@@ -6,10 +6,16 @@ import {
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
 import {
+  focusManager,
   provideTanStackQuery,
+  type Query,
   QueryClient,
 } from '@tanstack/angular-query-experimental';
 import { http, HttpResponse } from 'msw';
+import {
+  gpFormSchemaOptions,
+  gpLegalEntitiesOptions,
+} from '@remoteoss/remote-flows-core';
 import { createClient } from '@remoteoss/remote-flows-core/client/client';
 import { server } from '@/src/tests/server';
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
@@ -27,6 +33,7 @@ const basicInformationSchema = {
 let queryClient: QueryClient;
 
 function createGPFlow({
+  legalEntityId = signal('entity-1'),
   onSuccess,
   onError,
 }: Partial<Parameters<typeof injectPayrollAdminOnboarding>[0]> = {}) {
@@ -34,7 +41,7 @@ function createGPFlow({
     injectPayrollAdminOnboarding({
       companyId: signal('company-1'),
       countryCode: signal('PRI'),
-      legalEntityId: signal('entity-1'),
+      legalEntityId,
       onSuccess,
       onError,
     }),
@@ -54,6 +61,28 @@ function fillName(bag: ReturnType<typeof createGPFlow>) {
     .find((field) => field.key === 'name')!
     .control!.setValue('Example');
 }
+
+function respondWithLegalEntities(
+  legalEntities: { id: string; country_code: string }[],
+) {
+  server.use(
+    http.get(
+      'https://gateway.test/v1/companies/:companyId/legal-entities',
+      () =>
+        HttpResponse.json({
+          data: {
+            legal_entities: legalEntities.map((legalEntity) => ({
+              ...legalEntity,
+              global_payroll_enabled: true,
+            })),
+          },
+        }),
+    ),
+  );
+}
+
+const noLegalEntityMessage =
+  'No GP-enabled legal entity available. Cannot create an employment.';
 
 const employmentResponse = { data: { employment: { id: 'employment-1' } } };
 
@@ -94,6 +123,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  focusManager.setFocused(undefined);
   TestBed.resetTestingModule();
   queryClient.clear();
 });
@@ -231,5 +261,154 @@ describe('Global Payroll submit', () => {
     expect(await bag.sendInvite()).toBeUndefined();
     expect(onSuccess).toHaveBeenLastCalledWith({ status: 'invited' });
     expect(bag.step()).toBe('done');
+  });
+});
+
+describe('Global Payroll legal entity', () => {
+  it('creates the employment under the first legal entity with global payroll enabled', async () => {
+    respondWithLegalEntities([
+      { id: 'entity-usa', country_code: 'USA' },
+      { id: 'entity-pri', country_code: 'PRI' },
+    ]);
+    const requests = acceptEmployment();
+    const bag = createGPFlow({ legalEntityId: signal(undefined) });
+    await ready(bag);
+    fillName(bag);
+    await bag.onSubmit();
+
+    expect(bag.legalEntityId()).toBe('entity-usa');
+    expect(bag.legalEntities().map((legalEntity) => legalEntity.id)).toEqual([
+      'entity-usa',
+      'entity-pri',
+    ]);
+    expect(requests).toEqual([
+      {
+        type: 'global_payroll_employee',
+        country_code: 'PRI',
+        engaged_by_entity_slug: 'entity-usa',
+        basic_information: { name: 'Example' },
+      },
+    ]);
+  });
+
+  it('uses the legal entity passed by the partner over the list', async () => {
+    respondWithLegalEntities([{ id: 'entity-usa', country_code: 'USA' }]);
+    const bag = createGPFlow({ legalEntityId: signal('entity-partner') });
+    await ready(bag);
+
+    expect(bag.legalEntityId()).toBe('entity-partner');
+    expect(bag.loadError()).toBeNull();
+  });
+
+  it('opens the flow and refuses to create the employment when the company has no legal entity with global payroll enabled', async () => {
+    respondWithLegalEntities([]);
+    const requests = acceptEmployment();
+    const bag = createGPFlow({ legalEntityId: signal(undefined) });
+    await ready(bag);
+
+    expect(bag.loadError()).toBeNull();
+    expect(bag.legalEntities()).toEqual([]);
+    expect(bag.legalEntityId()).toBeUndefined();
+
+    fillName(bag);
+    const rejection = await bag.onSubmit().catch((error: unknown) => error);
+
+    expect(rejection).toMatchObject({
+      error: { message: noLegalEntityMessage },
+    });
+    expect(bag.submitError()?.message).toBe(noLegalEntityMessage);
+    expect(requests).toHaveLength(0);
+  });
+
+  it('opens the flow and refuses to create the employment when the list fails to load and no legal entity is passed', async () => {
+    server.use(
+      http.get(
+        'https://gateway.test/v1/companies/:companyId/legal-entities',
+        () => HttpResponse.json({ message: 'Unavailable' }, { status: 500 }),
+      ),
+    );
+    const requests = acceptEmployment();
+    const bag = createGPFlow({ legalEntityId: signal(undefined) });
+    await ready(bag);
+
+    expect(bag.loadError()).toBeNull();
+    expect(bag.isErrorLegalEntities()).toBe(true);
+
+    fillName(bag);
+    const rejection = await bag.onSubmit().catch((error: unknown) => error);
+
+    expect(rejection).toMatchObject({
+      error: { message: noLegalEntityMessage },
+    });
+    expect(requests).toHaveLength(0);
+  });
+
+  it('keeps the flow usable with a partner legal entity when the list fails to load', async () => {
+    server.use(
+      http.get(
+        'https://gateway.test/v1/companies/:companyId/legal-entities',
+        () => HttpResponse.json({ message: 'Unavailable' }, { status: 500 }),
+      ),
+    );
+    const requests = acceptEmployment();
+    const bag = createGPFlow({ legalEntityId: signal('entity-partner') });
+    await ready(bag);
+    fillName(bag);
+    await bag.onSubmit();
+
+    expect(bag.loadError()).toBeNull();
+    expect(bag.isErrorLegalEntities()).toBe(true);
+    expect(bag.legalEntities()).toEqual([]);
+    expect(requests).toEqual([
+      {
+        type: 'global_payroll_employee',
+        country_code: 'PRI',
+        engaged_by_entity_slug: 'entity-partner',
+        basic_information: { name: 'Example' },
+      },
+    ]);
+  });
+
+  it('does not fetch the list again when the window regains focus', async () => {
+    let listRequests = 0;
+    server.use(
+      http.get(
+        'https://gateway.test/v1/companies/:companyId/legal-entities',
+        () => {
+          listRequests += 1;
+          return HttpResponse.json({ data: { legal_entities: [] } });
+        },
+      ),
+    );
+    const bag = createGPFlow();
+    await ready(bag);
+    const client = TestBed.inject(REMOTE_CLIENT);
+    const fetchedQueries: Query[] = [];
+    const focus: { handled?: () => void } = {};
+    const focusHandled = new Promise<void>((resolve) => {
+      focus.handled = resolve;
+    });
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'fetch') {
+        fetchedQueries.push(event.query);
+        focus.handled?.();
+      }
+    });
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await focusHandled;
+    unsubscribe();
+    await Promise.all(fetchedQueries.map((query) => query.promise));
+
+    const fetchedKeys = fetchedQueries.map((query) => query.queryKey);
+    expect(fetchedKeys).toContainEqual(
+      gpFormSchemaOptions(client, 'PRI', 'global_payroll_basic_information')
+        .queryKey,
+    );
+    expect(fetchedKeys).not.toContainEqual(
+      gpLegalEntitiesOptions(client, 'company-1').queryKey,
+    );
+    expect(listRequests).toBe(1);
   });
 });
