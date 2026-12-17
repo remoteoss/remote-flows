@@ -45,10 +45,8 @@ import { EorHiringModel } from '@/src/client/types.gen';
 import { CreateJobTitleEligibilityCheckParams } from '@/src/client';
 
 import { useClient } from '@/src/context';
-import {
-  buildSelectCountryJsfModify,
-  selectCountryStepSchema,
-} from '@/src/common/selectCountryStep';
+import { selectCountryStepSchema } from '@/src/common/selectCountryStep';
+import { toOneOf } from '@/src/common/headlessForm';
 import {
   OnboardingFlowProps,
   OnboardingJsfModify,
@@ -65,8 +63,6 @@ import {
   withJobTitleEligibilityRiskAcknowledgement,
   withoutProhibitedTaxServicingCountries,
 } from '@/src/flows/Onboarding/utils';
-// oxlint-disable-next-line no-restricted-imports -- TODO: move onto useHeadlessForm, see docs/USE_HEADLESS_FORM_ROLLOUT.md
-import { createHeadlessForm } from '@/src/common/createHeadlessForm';
 import { HeadlessForm, useHeadlessForm } from '@/src/common/useHeadlessForm';
 import { countriesOptions } from '@/src/common/api/countries';
 import { useMemo } from 'react';
@@ -334,22 +330,38 @@ export const useCountriesSchemaField = (
     enabled: options?.queryOptions?.enabled,
   });
 
-  const selectCountryForm = useMemo(
-    () =>
-      createHeadlessForm(
-        selectCountryStepSchema.data.schema,
-        {},
-        {
-          jsfModify: buildSelectCountryJsfModify(countries, options?.jsfModify),
+  const schema = useMemo(() => {
+    const baseSchema = selectCountryStepSchema.data.schema;
+    return {
+      ...baseSchema,
+      properties: {
+        ...baseSchema.properties,
+        country: {
+          ...baseSchema.properties.country,
+          oneOf: toOneOf(countries),
         },
-      ),
-    [countries, options?.jsfModify],
-  );
+      },
+    };
+  }, [countries]);
+
+  const {
+    form: selectCountryForm,
+    handleValidation,
+    onValuesChange,
+    parseFormValues,
+  } = useHeadlessForm({
+    schema,
+    options: { jsfModify: options?.jsfModify },
+    strategy: 'buildOnce',
+  });
 
   return {
     isLoading,
     selectCountryForm,
     countries,
+    handleValidation,
+    onValuesChange,
+    parseFormValues,
   };
 };
 
