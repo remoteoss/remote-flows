@@ -175,7 +175,7 @@ export const useContractDetailsSchema = ({
   options?: FlowOptions & { queryOptions?: { enabled?: boolean } };
   query?: Record<string, unknown>;
   jsonSchemaVersion?: number | 'latest';
-}): Omit<HeadlessForm, 'form' | 'onValuesChange'> & {
+}): Omit<HeadlessForm, 'form'> & {
   data: JSONSchemaFormResultWithFieldsets | null;
   isLoading: boolean;
 } => {
@@ -185,14 +185,21 @@ export const useContractDetailsSchema = ({
     select: selectContractDetailsSchema,
   });
 
-  const { form, handleValidation, parseFormValues } = useHeadlessForm({
-    schema,
-    initialValues,
-    options: { jsfModify: options?.jsfModify },
-    strategy: CONTRACT_DETAILS_STRATEGY,
-  });
+  const { form, handleValidation, onValuesChange, parseFormValues } =
+    useHeadlessForm({
+      schema,
+      initialValues,
+      options: { jsfModify: options?.jsfModify },
+      strategy: CONTRACT_DETAILS_STRATEGY,
+    });
 
-  return { data: form, isLoading, handleValidation, parseFormValues };
+  return {
+    data: form,
+    isLoading,
+    handleValidation,
+    onValuesChange,
+    parseFormValues,
+  };
 };
 
 export const useBasicInformationSchema = ({

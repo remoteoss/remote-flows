@@ -354,6 +354,7 @@ export const useOnboarding = ({
     data: contractDetailsForm,
     isLoading: isLoadingContractDetailsForm,
     handleValidation: handleContractDetailsValidation,
+    onValuesChange: onContractDetailsValuesChange,
     parseFormValues: parseContractDetailsValues,
   } = useContractDetailsSchema({
     countryCode: internalCountryCode as string,
@@ -744,22 +745,18 @@ export const useOnboarding = ({
       if (stepState.currentStep.name === 'benefits') {
         await onBenefitsValuesChange(values);
       }
-      if (
-        isContractDetailsEnabled &&
-        stepState.currentStep.name === 'contract_details'
-      ) {
-        await handleValidation(values);
+      if (stepState.currentStep.name === 'contract_details') {
+        await onContractDetailsValuesChange(values);
       }
     },
     [
       setFieldValues,
-      isContractDetailsEnabled,
       stepState,
-      handleValidation,
       onSelectCountryValuesChange,
       onBasicInformationValuesChange,
       onEngagementAgreementDetailsValuesChange,
       onBenefitsValuesChange,
+      onContractDetailsValuesChange,
     ],
   );
 
