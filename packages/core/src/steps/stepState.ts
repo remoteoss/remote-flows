@@ -48,8 +48,9 @@ export function getStepValues<
 >(
   state: StepState<T, Fields>,
   step: T = state.currentStep.name,
+  fallback?: Partial<Fields>,
 ): Partial<Fields> {
-  return (state.values?.[step] ?? EMPTY_VALUES) as Partial<Fields>;
+  return (state.values?.[step] ?? fallback ?? EMPTY_VALUES) as Partial<Fields>;
 }
 
 export function setStepFieldValues<

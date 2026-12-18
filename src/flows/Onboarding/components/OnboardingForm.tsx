@@ -24,19 +24,14 @@ type OnboardingFormProps = {
   ) => Promise<void>;
   components?: Components;
   fields?: JSFFields;
-  defaultValues: Record<string, unknown>;
 };
 
-export function OnboardingForm({
-  defaultValues,
-  onSubmit,
-  components,
-}: OnboardingFormProps) {
+export function OnboardingForm({ onSubmit, components }: OnboardingFormProps) {
   const { formId, onboardingBag } = useOnboardingContext();
 
   const form = useJSONSchemaForm({
     handleValidation: onboardingBag.handleValidation,
-    defaultValues: defaultValues,
+    defaultValues: onboardingBag.fieldValues,
     checkFieldUpdates: onboardingBag.checkFieldUpdates,
   });
 

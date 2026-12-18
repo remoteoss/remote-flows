@@ -82,14 +82,5 @@ export function BenefitsStep({
     }
   };
 
-  return (
-    <OnboardingForm
-      defaultValues={
-        onboardingBag.stepState.values?.benefits ||
-        onboardingBag.initialValues.benefits
-      }
-      components={components}
-      onSubmit={handleSubmit}
-    />
-  );
+  return <OnboardingForm components={components} onSubmit={handleSubmit} />;
 }

@@ -79,6 +79,17 @@ describe('getStepValues', () => {
     expect(getStepValues(state, 'c')).toEqual({ z: 3 });
     expect(getStepValues(state, 'b')).toEqual({});
   });
+
+  it('uses fallback when a step has no stored values and prefers stored values once set', () => {
+    const untouched = stateOn('a');
+    const touched = stateOn('a', { a: { x: 2 } });
+    const cleared = stateOn('a', { a: {} });
+    const fallback = { x: 1 };
+
+    expect(getStepValues(untouched, 'a', fallback)).toBe(fallback);
+    expect(getStepValues(touched, 'a', fallback)).toEqual({ x: 2 });
+    expect(getStepValues(cleared, 'a', fallback)).toEqual({});
+  });
 });
 
 describe('setStepFieldValues', () => {
