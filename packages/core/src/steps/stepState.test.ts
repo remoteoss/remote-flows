@@ -1,9 +1,12 @@
 import {
   createStepState,
   getInitialStep,
+  getStepValues,
   goToNextStep,
   goToPreviousStep,
   goToStep,
+  setAllStepValues,
+  setStepFieldValues,
 } from './stepState';
 import type { Step, StepState } from './stepState';
 
@@ -61,84 +64,112 @@ describe('createStepState', () => {
   });
 });
 
+describe('getStepValues', () => {
+  it('returns an empty object with a stable reference when a step has no values', () => {
+    const state = stateOn('a');
+
+    expect(getStepValues(state)).toEqual({});
+    expect(getStepValues(state)).toBe(getStepValues(state, 'c'));
+  });
+
+  it('returns values for the current step by default or an explicit step', () => {
+    const state = stateOn('a', { a: { x: 1 }, c: { z: 3 } });
+
+    expect(getStepValues(state)).toEqual({ x: 1 });
+    expect(getStepValues(state, 'c')).toEqual({ z: 3 });
+    expect(getStepValues(state, 'b')).toEqual({});
+  });
+});
+
+describe('setStepFieldValues', () => {
+  it('sets values for the current step without affecting other steps', () => {
+    const state = setStepFieldValues(stateOn('a', { c: { z: 3 } }), { x: 1 });
+
+    expect(state.values).toEqual({ a: { x: 1 }, c: { z: 3 } });
+  });
+
+  it('sets values for an explicit step without moving currentStep', () => {
+    const state = setStepFieldValues(stateOn('a'), { z: 3 }, 'c');
+
+    expect(state.currentStep).toBe(steps.a);
+    expect(state.values).toEqual({ c: { z: 3 } });
+  });
+
+  it('replaces the target step values rather than keeping removed keys', () => {
+    const state = setStepFieldValues(stateOn('a', { a: { x: 1, y: 2 } }), {
+      x: 3,
+    });
+
+    expect(state.values).toEqual({ a: { x: 3 } });
+  });
+
+  it('ignores empty values for an untouched step so callers can fall back to initial values', () => {
+    const state = stateOn('a');
+
+    expect(setStepFieldValues(state, {})).toBe(state);
+  });
+
+  it('still allows clearing a step that already has stored values', () => {
+    const state = setStepFieldValues(stateOn('a', { a: { x: 1 } }), {});
+
+    expect(state.values).toEqual({ a: {} });
+  });
+});
+
+describe('setAllStepValues', () => {
+  it('replaces the entire values map', () => {
+    const state = setAllStepValues(stateOn('a', { a: { x: 1 } }), {
+      c: { z: 3 },
+    });
+
+    expect(state.values).toEqual({ c: { z: 3 } });
+  });
+});
+
 describe('goToNextStep', () => {
-  it('skips hidden steps and stores the values under the step being left', () => {
-    const state = goToNextStep(stateOn('a'), steps, { x: 1 });
+  it('skips hidden steps and preserves all stored step values', () => {
+    const values = { a: { x: 1 }, c: { z: 3 } };
+    const state = goToNextStep(stateOn('a', values), steps);
 
     expect(state.currentStep).toBe(steps.c);
-    expect(state.values).toEqual({ a: { x: 1 } });
+    expect(state.values).toBe(values);
   });
 
   it('returns the same state on the last step', () => {
     const state = stateOn('c');
 
-    expect(goToNextStep(state, steps, { x: 1 })).toBe(state);
-  });
-
-  it('keeps the stored values when there are no current values', () => {
-    const state = goToNextStep(stateOn('a', { a: { x: 1 } }), steps, {});
-
-    expect(state.values).toEqual({ a: { x: 1 } });
-  });
-
-  it('merges the current values over the stored ones', () => {
-    const state = goToNextStep(stateOn('a', { a: { x: 1, y: 1 } }), steps, {
-      x: 2,
-    });
-
-    expect(state.values).toEqual({ a: { x: 2, y: 1 } });
-  });
-
-  it('keeps the values stored for the other steps', () => {
-    const state = goToNextStep(stateOn('a', { c: { z: 1 } }), steps, { x: 1 });
-
-    expect(state.values).toEqual({ a: { x: 1 }, c: { z: 1 } });
+    expect(goToNextStep(state, steps)).toBe(state);
   });
 
   it('takes the first later visible step in declaration order', () => {
     const state = goToNextStep(
       { currentStep: stepsDeclaredInReverse.a, totalSteps: 3, values: null },
       stepsDeclaredInReverse,
-      {},
     );
 
     expect(state.currentStep).toBe(stepsDeclaredInReverse.c);
   });
-
-  it('writes the step name with no values when nothing was stored or entered', () => {
-    const state = goToNextStep(stateOn('a'), steps, {});
-
-    expect(state.values).toHaveProperty('a', undefined);
-  });
 });
 
 describe('goToPreviousStep', () => {
-  it('skips hidden steps and stores the values under the step being left', () => {
-    const state = goToPreviousStep(stateOn('c'), steps, { z: 3 });
+  it('skips hidden steps and preserves all stored step values', () => {
+    const values = { a: { x: 1 }, c: { z: 3 } };
+    const state = goToPreviousStep(stateOn('c', values), steps);
 
     expect(state.currentStep).toBe(steps.a);
-    expect(state.values).toEqual({ c: { z: 3 } });
+    expect(state.values).toBe(values);
   });
 
   it('returns the same state on the first step', () => {
     const state = stateOn('a');
 
-    expect(goToPreviousStep(state, steps, { x: 1 })).toBe(state);
-  });
-
-  it('keeps the values stored for the other steps', () => {
-    const state = goToPreviousStep(stateOn('c', { a: { x: 1 } }), steps, {
-      z: 3,
-    });
-
-    expect(state.values).toEqual({ a: { x: 1 }, c: { z: 3 } });
+    expect(goToPreviousStep(state, steps)).toBe(state);
   });
 
   it('takes the last earlier visible step in declaration order', () => {
     const state = goToPreviousStep(
       { currentStep: stepsDeclaredInReverse.c, totalSteps: 3, values: null },
       stepsDeclaredInReverse,
-      {},
     );
 
     expect(state.currentStep).toBe(stepsDeclaredInReverse.a);
@@ -162,8 +193,10 @@ it('changes neither the state nor the steps it is given', () => {
   const stateOnLastStepBefore = structuredClone(stateOnLastStep);
   const stepsBefore = structuredClone(steps);
 
-  goToNextStep(state, steps, { x: 2 });
-  goToPreviousStep(stateOnLastStep, steps, { z: 2 });
+  setStepFieldValues(state, { x: 2 });
+  setAllStepValues(state, { c: { z: 2 } });
+  goToNextStep(state, steps);
+  goToPreviousStep(stateOnLastStep, steps);
   goToStep(state, steps, 'c');
 
   expect(state).toEqual(stateBefore);

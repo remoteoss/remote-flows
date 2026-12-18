@@ -157,4 +157,13 @@ export {
   selectPreOnboardingRequirements,
   signPreOnboardingDocumentMutation,
 } from './api/onboardingPreOnboarding';
+export {
+  createStepState,
+  getStepValues,
+  goToNextStep,
+  goToPreviousStep,
+  goToStep,
+  setAllStepValues,
+  setStepFieldValues,
+} from './steps/stepState';
 export type { Step, StepState } from './steps/stepState';
