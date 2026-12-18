@@ -217,10 +217,12 @@ async function main() {
   setEnvPort(worktreeEnv, port);
   log.info(`Assigned example dev server port ${port}`);
 
-  const claudeLocalMd = path.join(root, 'CLAUDE.local.md');
-  if (existsSync(claudeLocalMd)) {
-    copyFileSync(claudeLocalMd, path.join(worktreePath, 'CLAUDE.local.md'));
-    log.info('Copied CLAUDE.local.md');
+  for (const localInstructions of ['AGENTS.local.md', 'CLAUDE.local.md']) {
+    const sourcePath = path.join(root, localInstructions);
+    if (existsSync(sourcePath)) {
+      copyFileSync(sourcePath, path.join(worktreePath, localInstructions));
+      log.info(`Copied ${localInstructions}`);
+    }
   }
 
   const claudeSettingsLocal = path.join(root, '.claude', 'settings.local.json');
