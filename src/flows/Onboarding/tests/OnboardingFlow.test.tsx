@@ -1,270 +1,45 @@
-import { server } from '@/src/tests/server';
 import {
-  render,
+  fireEvent,
   screen,
   waitFor,
   waitForElementToBeRemoved,
 } from '@testing-library/react';
-
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { $TSFixMe } from '@/src/types/remoteFlows';
-import { OnboardingFlow } from '@/src/flows/Onboarding/OnboardingFlow';
+
+import { getYearMonthDate } from '@/src/common/dates';
 import {
   basicInformationSchemaV1Portugal,
   contractDetailsSchemaV1Portugal,
-  employmentCreatedResponse,
-  employmentUpdatedResponse,
-  employmentDefaultResponse,
-  inviteResponse,
-  employmentSouthKoreaResponse,
   contractDetailsSchemaV1SouthKorea,
+  employmentCreatedResponse,
+  employmentDefaultResponse,
+  employmentSouthKoreaResponse,
+  employmentUpdatedResponse,
+  inviteResponse,
 } from '@/src/flows/Onboarding/tests/fixtures';
+import {
+  fillBasicInformation,
+  generateUniqueEmploymentId,
+} from '@/src/flows/Onboarding/tests/helpers';
+import {
+  createEmploymentResponse,
+  renderOnboardingFlow,
+  STEP_TITLES,
+} from '@/src/flows/Onboarding/tests/testHarness';
+import { OnboardingRenderProps } from '@/src/flows/Onboarding/types';
+import { NormalizedFieldError } from '@/src/lib/mutations';
+import { server } from '@/src/tests/server';
 import {
   assertRadioValue,
   fillRadio,
   fillSelect,
   queryClient,
-  TestProviders,
 } from '@/src/tests/testHelpers';
-import { NormalizedFieldError } from '@/src/lib/mutations';
-import { fireEvent } from '@testing-library/react';
-import {
-  fillBasicInformation,
-  generateUniqueEmploymentId,
-} from '@/src/flows/Onboarding/tests/helpers';
-import userEvent from '@testing-library/user-event';
-import { OnboardingRenderProps } from '@/src/flows/Onboarding/types';
-import { getYearMonthDate } from '@/src/common/dates';
-import { PrettifiedValuesRenderer } from '@/src/tests/components/PrettifiedValuesRenderer';
-
-const mockOnSubmit = vi.fn();
-const mockOnSuccess = vi.fn();
-const mockOnError = vi.fn();
 
 describe('OnboardingFlow', () => {
-  const MultiStepFormWithCountry = ({
-    components,
-    onboardingBag,
-  }: $TSFixMe) => {
-    const {
-      BasicInformationStep,
-      ContractDetailsStep,
-      BenefitsStep,
-      SubmitButton,
-      BackButton,
-      OnboardingInvite,
-      SelectCountryStep,
-    } = components;
-
-    if (onboardingBag.isLoading) {
-      return <div data-testid='spinner'>Loading...</div>;
-    }
-    switch (onboardingBag.stepState.currentStep.name) {
-      case 'select_country':
-        return (
-          <>
-            <SelectCountryStep
-              onSubmit={mockOnSubmit}
-              onSuccess={mockOnSuccess}
-              onError={mockOnError}
-            />
-            <div className='buttons-container'>
-              <SubmitButton
-                className='submit-button'
-                disabled={onboardingBag.isSubmitting}
-              >
-                Continue
-              </SubmitButton>
-            </div>
-          </>
-        );
-      case 'basic_information':
-        return (
-          <>
-            <BasicInformationStep
-              onSubmit={mockOnSubmit}
-              onSuccess={mockOnSuccess}
-              onError={mockOnError}
-            />
-            <BackButton>Back</BackButton>
-            <SubmitButton>Next Step</SubmitButton>
-          </>
-        );
-      case 'contract_details':
-        return (
-          <>
-            <ContractDetailsStep
-              onSubmit={mockOnSubmit}
-              onSuccess={mockOnSuccess}
-              onError={mockOnError}
-            />
-            <BackButton>Back</BackButton>
-            <SubmitButton>Next Step</SubmitButton>
-          </>
-        );
-
-      case 'benefits':
-        return (
-          <>
-            <BenefitsStep
-              components={{}}
-              onSubmit={mockOnSubmit}
-              onError={mockOnError}
-              onSuccess={mockOnSuccess}
-            />
-            <BackButton>Back</BackButton>
-            <SubmitButton>Next Step</SubmitButton>
-          </>
-        );
-      case 'review':
-        return (
-          <div className='onboarding-review'>
-            <h2 className='title'>Basic Information</h2>
-            <PrettifiedValuesRenderer
-              values={onboardingBag.meta.fields.basic_information || {}}
-            />
-            <h2 className='title'>Contract Details</h2>
-            <PrettifiedValuesRenderer
-              values={onboardingBag.meta.fields.contract_details || {}}
-            />
-            <h2 className='title'>Benefits</h2>
-            <PrettifiedValuesRenderer
-              values={onboardingBag.meta.fields.benefits || {}}
-            />
-            <BackButton>Back</BackButton>
-            <OnboardingInvite
-              render={({
-                status,
-              }: {
-                status: 'invited' | 'created_awaiting_reserve';
-              }) => {
-                return status === 'created_awaiting_reserve'
-                  ? 'Create Reserve'
-                  : 'Invite Employee';
-              }}
-              onSuccess={mockOnSuccess}
-            />
-          </div>
-        );
-    }
-
-    return null;
-  };
-
-  const MultiStepFormWithoutCountry = ({
-    components,
-    onboardingBag,
-  }: $TSFixMe) => {
-    const {
-      BasicInformationStep,
-      ContractDetailsStep,
-      BenefitsStep,
-      SubmitButton,
-      BackButton,
-      OnboardingInvite,
-    } = components;
-
-    if (onboardingBag.isLoading) {
-      return <div data-testid='spinner'>Loading...</div>;
-    }
-
-    switch (onboardingBag.stepState.currentStep.name) {
-      case 'basic_information':
-        return (
-          <>
-            <BasicInformationStep
-              onSubmit={mockOnSubmit}
-              onSuccess={mockOnSuccess}
-              onError={mockOnError}
-            />
-            <SubmitButton>Next Step</SubmitButton>
-          </>
-        );
-      case 'contract_details':
-        return (
-          <>
-            <ContractDetailsStep
-              onSubmit={mockOnSubmit}
-              onSuccess={mockOnSuccess}
-              onError={mockOnError}
-            />
-            <BackButton>Back</BackButton>
-            <SubmitButton>Next Step</SubmitButton>
-          </>
-        );
-
-      case 'benefits':
-        return (
-          <>
-            <BenefitsStep
-              components={{}}
-              onSubmit={mockOnSubmit}
-              onError={mockOnError}
-              onSuccess={mockOnSuccess}
-            />
-            <BackButton>Back</BackButton>
-            <SubmitButton>Next Step</SubmitButton>
-          </>
-        );
-      case 'review':
-        return (
-          <div className='onboarding-review'>
-            <h2 className='title'>Basic Information</h2>
-            <PrettifiedValuesRenderer
-              values={onboardingBag.meta.fields?.basic_information || {}}
-            />
-            <h2 className='title'>Contract Details</h2>
-            <PrettifiedValuesRenderer
-              values={onboardingBag.meta.fields?.contract_details || {}}
-            />
-            <h2 className='title'>Benefits</h2>
-            <PrettifiedValuesRenderer
-              values={onboardingBag.meta.fields?.benefits || {}}
-            />
-            <BackButton>Back</BackButton>
-            <OnboardingInvite
-              render={() => 'Invite Employee'}
-              onSuccess={mockOnSuccess}
-            />
-          </div>
-        );
-    }
-
-    return null;
-  };
-
-  const mockRender = vi.fn(
-    ({ onboardingBag, components }: OnboardingRenderProps) => {
-      const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-      const steps: Record<number, string> = {
-        [0]: 'Select Country',
-        [1]: 'Basic Information',
-        [2]: 'Contract Details',
-        [3]: 'Benefits',
-        [4]: 'Review',
-      };
-
-      return (
-        <>
-          <h1>Step: {steps[currentStepIndex]}</h1>
-          <MultiStepFormWithCountry
-            onboardingBag={onboardingBag}
-            components={components}
-          />
-        </>
-      );
-    },
-  );
-  const defaultProps = {
-    companyId: '1234',
-    options: {},
-    render: mockRender,
-  };
-
   beforeEach(() => {
     vi.clearAllMocks();
-    mockRender.mockReset();
     queryClient.clear();
 
     server.use(
@@ -291,41 +66,12 @@ describe('OnboardingFlow', () => {
   }
 
   it('should skip rendering the select country step when skip steps is provided', async () => {
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        // If we have a countryCode, use the steps without country selection
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        employmentId={generateUniqueEmploymentId()}
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      { wrapper: TestProviders },
-    );
+    renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+      skipSteps: ['select_country'],
+    });
 
     await screen.findByText(/Step: Basic Information/i);
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
 
     await waitFor(() => {
       expect(screen.getByLabelText(/Personal email/i)).toHaveValue(
@@ -355,9 +101,7 @@ describe('OnboardingFlow', () => {
   });
 
   it('should show required field error when submitting select country step without selecting a country', async () => {
-    render(<OnboardingFlow {...defaultProps} />, { wrapper: TestProviders });
-
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow();
 
     await screen.findByText(/Step: Select Country/i);
 
@@ -375,9 +119,7 @@ describe('OnboardingFlow', () => {
   });
 
   it('should still offer the countries after a failed select country submission', async () => {
-    render(<OnboardingFlow {...defaultProps} />, { wrapper: TestProviders });
-
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow();
 
     await screen.findByText(/Step: Select Country/i);
 
@@ -391,13 +133,12 @@ describe('OnboardingFlow', () => {
   });
 
   it('should select a country and advance to the next step', async () => {
-    render(<OnboardingFlow {...defaultProps} />, { wrapper: TestProviders });
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow();
     await fillCountry('PRT');
   });
 
   it('should render the seniority_date field when the user selects yes in the radio button', async () => {
-    render(<OnboardingFlow {...defaultProps} />, { wrapper: TestProviders });
+    renderOnboardingFlow();
 
     await fillCountry('PRT');
 
@@ -419,7 +160,7 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    render(<OnboardingFlow {...defaultProps} />, { wrapper: TestProviders });
+    renderOnboardingFlow();
 
     // Wait for select country step
     await fillCountry('PRT');
@@ -474,42 +215,11 @@ describe('OnboardingFlow', () => {
   });
 
   it('should fill the first step, go to the second step and go back to the first step', async () => {
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        // If we have a countryCode, use the steps without country selection
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-    render(
-      <OnboardingFlow
-        employmentId={generateUniqueEmploymentId()}
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
+    renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+      skipSteps: ['select_country'],
+    });
     await screen.findByText(/Step: Basic Information/i);
-
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
 
     await waitFor(() => {
       expect(screen.getByLabelText(/Personal email/i)).toHaveValue(
@@ -539,41 +249,12 @@ describe('OnboardingFlow', () => {
   });
 
   it('should submit the basic information step', async () => {
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
+    const { mocks } = renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+      skipSteps: ['select_country'],
+    });
 
-        // If we have a countryCode, use the steps without country selection
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-    render(
-      <OnboardingFlow
-        employmentId={generateUniqueEmploymentId()}
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
-
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    await screen.findByText(/Step: Basic Information/i);
 
     await waitFor(() => {
       expect(screen.getByLabelText(/Full name/i)).toBeInTheDocument();
@@ -585,10 +266,10 @@ describe('OnboardingFlow', () => {
     nextButton.click();
 
     await waitFor(() => {
-      expect(mockOnSubmit).toHaveBeenCalledTimes(1);
+      expect(mocks.onSubmit).toHaveBeenCalledTimes(1);
     });
 
-    expect(mockOnSubmit).toHaveBeenCalledWith({
+    expect(mocks.onSubmit).toHaveBeenCalledWith({
       email: employmentDefaultResponse.data.employment.personal_email,
       has_seniority_date: 'no',
       job_title: employmentDefaultResponse.data.employment.job_title,
@@ -608,17 +289,9 @@ describe('OnboardingFlow', () => {
   });
 
   it('should retrieve the basic information step based on an employmentId', async () => {
-    render(
-      <OnboardingFlow
-        employmentId={generateUniqueEmploymentId()}
-        {...defaultProps}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
-
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+    });
 
     await fillCountry('PRT');
 
@@ -630,16 +303,9 @@ describe('OnboardingFlow', () => {
   });
 
   it('should call the update employment endpoint when the user submits the form and the employmentId is present', async () => {
-    render(
-      <OnboardingFlow
-        employmentId={generateUniqueEmploymentId()}
-        {...defaultProps}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    const { mocks } = renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+    });
     await fillCountry('PRT');
 
     await waitFor(() => {
@@ -663,10 +329,10 @@ describe('OnboardingFlow', () => {
     nextButton.click();
 
     await waitFor(() => {
-      expect(mockOnSubmit).toHaveBeenCalledTimes(1);
+      expect(mocks.onSubmit).toHaveBeenCalledTimes(1);
     });
 
-    expect(mockOnSubmit).toHaveBeenCalledWith({
+    expect(mocks.onSubmit).toHaveBeenCalledWith({
       email: 'gabriel.typed@example.com',
       has_seniority_date: 'no',
       job_title: employmentDefaultResponse.data.employment.job_title,
@@ -686,17 +352,9 @@ describe('OnboardingFlow', () => {
   });
 
   it('should fill the contract details step and go to the benefits step', async () => {
-    render(
-      <OnboardingFlow
-        employmentId={generateUniqueEmploymentId()}
-        {...defaultProps}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
-
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    const { mocks } = renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+    });
 
     await fillCountry('PRT');
 
@@ -722,11 +380,11 @@ describe('OnboardingFlow', () => {
     nextButton.click();
 
     await waitFor(() => {
-      expect(mockOnSubmit).toHaveBeenCalledTimes(3);
+      expect(mocks.onSubmit).toHaveBeenCalledTimes(3);
     });
 
-    // Get the second call to mockOnSubmit (index 1)
-    const contractDetailsSubmission = mockOnSubmit.mock.calls[2][0];
+    // Get the second call to onSubmit (index 1)
+    const contractDetailsSubmission = mocks.onSubmit.mock.calls[2][0];
 
     // Assert the contract details submission
     expect(contractDetailsSubmission).toEqual({
@@ -785,36 +443,23 @@ describe('OnboardingFlow', () => {
           return HttpResponse.json({ data: schemaWithoutMeta });
         }),
         http.get('*/v1/employments/:id', ({ params }) => {
-          return HttpResponse.json({
-            ...employmentDefaultResponse,
-            data: {
-              ...employmentDefaultResponse.data,
-              employment: {
-                ...employmentDefaultResponse.data.employment,
-                id: params.id,
-                contract_details: {
-                  ...employmentDefaultResponse.data.employment.contract_details,
-                  annual_gross_salary: 7170377,
-                  working_hours_exemption: 'yes',
-                  maximum_working_hours_regime: maximumWorkingHoursRegime,
-                },
+          return HttpResponse.json(
+            createEmploymentResponse({
+              id: params.id,
+              contract_details: {
+                ...employmentDefaultResponse.data.employment.contract_details,
+                annual_gross_salary: 7170377,
+                working_hours_exemption: 'yes',
+                maximum_working_hours_regime: maximumWorkingHoursRegime,
               },
-            },
-          });
+            }),
+          );
         }),
       );
 
-      render(
-        <OnboardingFlow
-          employmentId={generateUniqueEmploymentId()}
-          {...defaultProps}
-        />,
-        {
-          wrapper: TestProviders,
-        },
-      );
-
-      await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+      const { mocks } = renderOnboardingFlow({
+        employmentId: generateUniqueEmploymentId(),
+      });
 
       await fillCountry('PRT');
 
@@ -833,10 +478,10 @@ describe('OnboardingFlow', () => {
       screen.getByText(/Next Step/i).click();
 
       await waitFor(() => {
-        expect(mockOnSubmit).toHaveBeenCalledTimes(3);
+        expect(mocks.onSubmit).toHaveBeenCalledTimes(3);
       });
 
-      expect(mockOnSubmit.mock.calls[2][0]).toEqual(
+      expect(mocks.onSubmit.mock.calls[2][0]).toEqual(
         expect.objectContaining({
           annual_gross_salary: 7170377,
           working_hours_exemption: 'yes',
@@ -857,17 +502,9 @@ describe('OnboardingFlow', () => {
         });
       }),
     );
-    render(
-      <OnboardingFlow
-        employmentId={generateUniqueEmploymentId()}
-        {...defaultProps}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
-
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    const { mocks } = renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+    });
 
     await fillCountry('PRT');
 
@@ -893,7 +530,7 @@ describe('OnboardingFlow', () => {
     nextButton.click();
 
     await waitFor(() => {
-      expect(mockOnSubmit).toHaveBeenCalledTimes(3);
+      expect(mocks.onSubmit).toHaveBeenCalledTimes(3);
     });
 
     // Verify we move to the next step (Benefits)
@@ -915,17 +552,10 @@ describe('OnboardingFlow', () => {
   });
 
   it('should go to the third step and check that benefits are initalized correctly', async () => {
-    render(
-      <OnboardingFlow
-        employmentId={generateUniqueEmploymentId()}
-        {...defaultProps}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
+    const { mocks } = renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+    });
 
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
     await fillCountry('PRT');
 
     await waitFor(() => {
@@ -976,10 +606,10 @@ describe('OnboardingFlow', () => {
     nextButton.click();
 
     await waitFor(() => {
-      expect(mockOnSubmit).toHaveBeenCalledTimes(4);
+      expect(mocks.onSubmit).toHaveBeenCalledTimes(4);
     });
 
-    const benefitsSubmission = mockOnSubmit.mock.calls[3][0];
+    const benefitsSubmission = mocks.onSubmit.mock.calls[3][0];
 
     // Assert the contract details submission
     expect(benefitsSubmission).toEqual({
@@ -1003,17 +633,10 @@ describe('OnboardingFlow', () => {
         return HttpResponse.json(inviteResponse);
       }),
     );
-    render(
-      <OnboardingFlow
-        employmentId={generateUniqueEmploymentId()}
-        {...defaultProps}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
+    const { mocks } = renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+    });
 
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
     await fillCountry('PRT');
 
     let nextButton = screen.getByText(/Next Step/i);
@@ -1042,10 +665,10 @@ describe('OnboardingFlow', () => {
 
     // it should be called
     await waitFor(() => {
-      expect(mockOnSuccess).toHaveBeenCalledTimes(4);
+      expect(mocks.onSuccess).toHaveBeenCalledTimes(4);
     });
 
-    expect(mockOnSuccess.mock.calls[3][0]).toEqual(inviteResponse);
+    expect(mocks.onSuccess.mock.calls[3][0]).toEqual(inviteResponse);
   });
 
   it('should call POST when submitting basic information', async () => {
@@ -1058,37 +681,10 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        countryCode='PRT'
-        skipSteps={['select_country']}
-      />,
-      { wrapper: TestProviders },
-    );
+    renderOnboardingFlow({
+      countryCode: 'PRT',
+      skipSteps: ['select_country'],
+    });
 
     await screen.findByText(/Step: Basic Information/i);
 
@@ -1113,40 +709,12 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={generateUniqueEmploymentId()}
-        skipSteps={['select_country']}
-      />,
-      { wrapper: TestProviders },
-    );
+    renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+      skipSteps: ['select_country'],
+    });
 
     await screen.findByText(/Step: Basic Information/i);
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
 
     const nextButton = screen.getByText(/Next Step/i);
     nextButton.click();
@@ -1178,41 +746,17 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[onboardingBag.stepState.currentStep.index]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={employmentId}
-        skipSteps={['select_country']}
-      />,
-      { wrapper: TestProviders },
-    );
+    const { mocks } = renderOnboardingFlow({
+      employmentId,
+      skipSteps: ['select_country'],
+    });
 
     await screen.findByText(/Step: Basic Information/i);
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
     const getCallsBeforeSubmit = getEmploymentSpy.mock.calls.length;
 
     screen.getByText(/Next Step/i).click();
 
-    await waitFor(() => expect(mockOnError).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.onError).toHaveBeenCalledTimes(1));
     expect(patchSpy).toHaveBeenCalledTimes(1);
     expect(getEmploymentSpy).toHaveBeenCalledTimes(getCallsBeforeSubmit);
     expect(screen.getByText(/Step: Basic Information/i)).toBeInTheDocument();
@@ -1230,53 +774,19 @@ describe('OnboardingFlow', () => {
       const employmentId = generateUniqueEmploymentId();
       server.use(
         http.get(`*/v1/employments/${employmentId}`, () => {
-          return HttpResponse.json({
-            ...employmentDefaultResponse,
-            data: {
-              ...employmentDefaultResponse.data,
-              employment: {
-                ...employmentDefaultResponse.data.employment,
-                employmentId: employmentId,
-                status: status,
-              },
-            },
-          });
+          return HttpResponse.json(
+            createEmploymentResponse({
+              id: employmentId,
+              status,
+            }),
+          );
         }),
       );
 
-      mockRender.mockImplementation(
-        ({ onboardingBag, components }: OnboardingRenderProps) => {
-          const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-          const steps: Record<number, string> = {
-            [0]: 'Basic Information',
-            [1]: 'Contract Details',
-            [2]: 'Benefits',
-            [3]: 'Review',
-          };
-
-          return (
-            <>
-              <h1>Step: {steps[currentStepIndex]}</h1>
-              <MultiStepFormWithoutCountry
-                onboardingBag={onboardingBag}
-                components={components}
-              />
-            </>
-          );
-        },
-      );
-
-      render(
-        <OnboardingFlow
-          employmentId={employmentId}
-          skipSteps={['select_country']}
-          {...defaultProps}
-        />,
-        {
-          wrapper: TestProviders,
-        },
-      );
+      renderOnboardingFlow({
+        employmentId,
+        skipSteps: ['select_country'],
+      });
 
       // Should automatically go to review step instead of starting from select country
       await screen.findByText(/Step: Review/i);
@@ -1297,47 +807,16 @@ describe('OnboardingFlow', () => {
       const employmentId = generateUniqueEmploymentId();
       server.use(
         http.get(`*/v1/employments/${employmentId}`, () => {
-          return HttpResponse.json({
-            ...employmentDefaultResponse,
-            data: {
-              ...employmentDefaultResponse.data,
-              employment: {
-                ...employmentDefaultResponse.data.employment,
-                id: employmentId,
-                status: status,
-              },
-            },
-          });
+          return HttpResponse.json(
+            createEmploymentResponse({
+              id: employmentId,
+              status,
+            }),
+          );
         }),
       );
 
-      mockRender.mockImplementation(
-        ({ onboardingBag, components }: OnboardingRenderProps) => {
-          const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-          const steps: Record<number, string> = {
-            [0]: 'Select Country',
-            [1]: 'Basic Information',
-            [2]: 'Contract Details',
-            [3]: 'Benefits',
-            [4]: 'Review',
-          };
-
-          return (
-            <>
-              <h1>Step: {steps[currentStepIndex]}</h1>
-              <MultiStepFormWithCountry
-                onboardingBag={onboardingBag}
-                components={components}
-              />
-            </>
-          );
-        },
-      );
-
-      render(<OnboardingFlow employmentId={employmentId} {...defaultProps} />, {
-        wrapper: TestProviders,
-      });
+      renderOnboardingFlow({ employmentId });
 
       // Should automatically go to review step instead of starting from select country
       await screen.findByText(/Step: Review/i);
@@ -1358,17 +837,12 @@ describe('OnboardingFlow', () => {
     server.use(
       // Mock employment endpoint with 'created' status (editable status normally)
       http.get(`*/v1/employments/${employmentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: employmentId,
-              status: 'created', // Normally editable status
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: employmentId,
+            status: 'created',
+          }),
+        );
       }),
 
       // Mock pre-onboarding requirements with freeze_employment_data: true
@@ -1394,44 +868,13 @@ describe('OnboardingFlow', () => {
       ),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
+    renderOnboardingFlow({
+      employmentId,
+      skipSteps: ['select_country'],
+      options: {
+        features: ['pre_onboarding_requirements'],
       },
-    );
-
-    render(
-      <OnboardingFlow
-        employmentId={employmentId}
-        skipSteps={['select_country']}
-        {...defaultProps}
-        options={{
-          features: ['pre_onboarding_requirements'],
-        }}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
-
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    });
 
     // Should automatically go to review step due to freeze_employment_data: true
     await screen.findByText(/Step: Review/i);
@@ -1448,67 +891,27 @@ describe('OnboardingFlow', () => {
     const employmentId = generateUniqueEmploymentId(); // Use a fixed ID for consistency
     server.use(
       http.get(`*/v1/employments/${employmentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              employmentId: employmentId,
-              status: 'invited', // This should trigger auto-navigation to review
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: employmentId,
+            status: 'invited',
+          }),
+        );
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        const currentStepName = steps[currentStepIndex];
-
-        // Track every step that gets rendered
-        if (!onboardingBag.isLoading && currentStepName) {
+    renderOnboardingFlow({
+      employmentId,
+      skipSteps: ['select_country'],
+      onRender: ({ onboardingBag }) => {
+        if (!onboardingBag.isLoading) {
           renderSequence.push({
-            isLoading: onboardingBag.isLoading,
-            step: onboardingBag.isLoading ? undefined : currentStepName,
+            isLoading: false,
+            step: STEP_TITLES[onboardingBag.stepState.currentStep.name],
           });
         }
-
-        // Return the current step or loading state
-        if (onboardingBag.isLoading) {
-          return <div data-testid='spinner'>Loading...</div>;
-        }
-
-        return (
-          <>
-            <h1>Step: {currentStepName}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
       },
-    );
-
-    render(
-      <OnboardingFlow
-        employmentId={employmentId}
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
+    });
 
     // Should go directly to review step
     await screen.findByText(/Step: Review/i);
@@ -1531,118 +934,58 @@ describe('OnboardingFlow', () => {
 
   it('should open a job_title_review employment read-only on the review step with invite disabled', async () => {
     const employmentId = generateUniqueEmploymentId();
-    let lastBag: OnboardingRenderProps['onboardingBag'] | undefined;
     server.use(
       http.get(`*/v1/employments/${employmentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              employmentId: employmentId,
-              status: 'job_title_review',
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: employmentId,
+            status: 'job_title_review',
+          }),
+        );
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        lastBag = onboardingBag;
-        if (onboardingBag.isLoading) {
-          return <div data-testid='spinner'>Loading...</div>;
-        }
+    const { getBag } = renderOnboardingFlow({
+      employmentId,
+      skipSteps: ['select_country'],
+    });
 
-        return (
-          <>
-            <h1>Step: {onboardingBag.stepState.currentStep.name}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
+    await screen.findByText(/Step: Review/i);
 
-    render(
-      <OnboardingFlow
-        employmentId={employmentId}
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
-
-    await screen.findByText('Step: review');
-
-    expect(lastBag?.isEmploymentReadOnly).toBe(true);
-    expect(lastBag?.canInvite).toBe(false);
+    expect(getBag()?.isEmploymentReadOnly).toBe(true);
+    expect(getBag()?.canInvite).toBe(false);
   });
 
   it('should open an eligibility_check employment on the review step while still allowing edits', async () => {
     const user = userEvent.setup();
     const employmentId = generateUniqueEmploymentId();
-    let lastBag: OnboardingRenderProps['onboardingBag'] | undefined;
     server.use(
       http.get(`*/v1/employments/${employmentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: employmentId,
-              status: 'eligibility_check',
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: employmentId,
+            status: 'eligibility_check',
+          }),
+        );
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        lastBag = onboardingBag;
-        if (onboardingBag.isLoading) {
-          return <div data-testid='spinner'>Loading...</div>;
-        }
+    const { getBag } = renderOnboardingFlow({
+      employmentId,
+      skipSteps: ['select_country'],
+      extraControls: ({ onboardingBag }) => (
+        <button
+          type='button'
+          onClick={() => onboardingBag.goTo('basic_information')}
+        >
+          Edit Basic Information
+        </button>
+      ),
+    });
 
-        return (
-          <>
-            <h1>Step: {onboardingBag.stepState.currentStep.name}</h1>
-            <button
-              type='button'
-              onClick={() => onboardingBag.goTo('basic_information')}
-            >
-              Edit Basic Information
-            </button>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
+    await screen.findByText(/Step: Review/i);
 
-    render(
-      <OnboardingFlow
-        employmentId={employmentId}
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
-
-    await screen.findByText('Step: review');
-
-    expect(lastBag?.isEmploymentReadOnly).toBe(false);
+    expect(getBag()?.isEmploymentReadOnly).toBe(false);
     expect(screen.getByText('name: Gabriel')).toBeInTheDocument();
     expect(screen.getByText('annual_gross_salary: 20000')).toBeInTheDocument();
 
@@ -1650,9 +993,9 @@ describe('OnboardingFlow', () => {
       screen.getByRole('button', { name: 'Edit Basic Information' }),
     );
 
-    await screen.findByText('Step: basic_information');
-    expect(lastBag?.stepState.currentStep.name).toBe('basic_information');
-    expect(lastBag?.isEmploymentReadOnly).toBe(false);
+    await screen.findByText(/Step: Basic Information/i);
+    expect(getBag()?.stepState.currentStep.name).toBe('basic_information');
+    expect(getBag()?.isEmploymentReadOnly).toBe(false);
     expect(screen.getByLabelText(/full name/i)).toHaveValue('Gabriel');
     expect(screen.getByLabelText(/personal email/i)).toHaveValue(
       'john.doe@example.com',
@@ -1663,95 +1006,62 @@ describe('OnboardingFlow', () => {
     const user = userEvent.setup();
     const employmentId = generateUniqueEmploymentId();
     let status: 'created' | 'eligibility_check' = 'created';
-    let lastBag: OnboardingRenderProps['onboardingBag'] | undefined;
     server.use(
       http.get(`*/v1/employments/${employmentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: employmentId,
-              status,
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: employmentId,
+            status,
+          }),
+        );
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        lastBag = onboardingBag;
-        if (onboardingBag.isLoading) {
-          return <div data-testid='spinner'>Loading...</div>;
-        }
+    const { getBag } = renderOnboardingFlow({
+      employmentId,
+      skipSteps: ['select_country'],
+      extraControls: ({ onboardingBag }) => (
+        <>
+          <button type='button' onClick={() => onboardingBag.goTo('review')}>
+            Go to Review
+          </button>
+          <button
+            type='button'
+            onClick={() => onboardingBag.goTo('basic_information')}
+          >
+            Edit Basic Information
+          </button>
+        </>
+      ),
+    });
 
-        return (
-          <>
-            <h1>Step: {onboardingBag.stepState.currentStep.name}</h1>
-            <button type='button' onClick={() => onboardingBag.goTo('review')}>
-              Go to Review
-            </button>
-            <button
-              type='button'
-              onClick={() => onboardingBag.goTo('basic_information')}
-            >
-              Edit Basic Information
-            </button>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        employmentId={employmentId}
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
-
-    await screen.findByText('Step: basic_information');
+    await screen.findByText(/Step: Basic Information/i);
 
     await user.click(screen.getByRole('button', { name: 'Go to Review' }));
-    await screen.findByText('Step: review');
+    await screen.findByText(/Step: Review/i);
 
     status = 'eligibility_check';
-    await lastBag?.refetchEmployment();
+    await getBag()?.refetchEmployment();
 
     await user.click(
       screen.getByRole('button', { name: 'Edit Basic Information' }),
     );
 
-    await screen.findByText('Step: basic_information');
-    expect(lastBag?.stepState.currentStep.name).toBe('basic_information');
-    expect(lastBag?.isEmploymentReadOnly).toBe(false);
+    await screen.findByText(/Step: Basic Information/i);
+    expect(getBag()?.stepState.currentStep.name).toBe('basic_information');
+    expect(getBag()?.isEmploymentReadOnly).toBe(false);
   });
 
   it('should stop loading when a schema request fails for an eligibility_check employment', async () => {
     const employmentId = generateUniqueEmploymentId();
-    let lastBag: OnboardingRenderProps['onboardingBag'] | undefined;
     server.use(
       http.get(`*/v1/employments/${employmentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: employmentId,
-              status: 'eligibility_check',
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: employmentId,
+            status: 'eligibility_check',
+          }),
+        );
       }),
       http.get('*/v1/countries/:countryCode/contract_details', () => {
         return HttpResponse.json(
@@ -1761,48 +1071,25 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag }: OnboardingRenderProps) => {
-        lastBag = onboardingBag;
-        if (onboardingBag.isLoading) {
-          return <div data-testid='spinner'>Loading...</div>;
-        }
+    const { getBag } = renderOnboardingFlow({
+      employmentId,
+      skipSteps: ['select_country'],
+    });
 
-        return <h1>Step: {onboardingBag.stepState.currentStep.name}</h1>;
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        employmentId={employmentId}
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
-
-    await screen.findByText('Step: basic_information');
-    expect(lastBag?.isLoading).toBe(false);
+    await screen.findByText(/Step: Basic Information/i);
+    expect(getBag()?.isLoading).toBe(false);
   });
 
   it('should open on review when a schema response succeeds with no fields for an eligibility_check employment', async () => {
     const employmentId = generateUniqueEmploymentId();
-    let lastBag: OnboardingRenderProps['onboardingBag'] | undefined;
     server.use(
       http.get(`*/v1/employments/${employmentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: employmentId,
-              status: 'eligibility_check',
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: employmentId,
+            status: 'eligibility_check',
+          }),
+        );
       }),
       http.get('*/v1/countries/:countryCode/contract_details', () => {
         return HttpResponse.json({
@@ -1814,84 +1101,34 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag }: OnboardingRenderProps) => {
-        lastBag = onboardingBag;
-        if (onboardingBag.isLoading) {
-          return <div data-testid='spinner'>Loading...</div>;
-        }
+    const { getBag } = renderOnboardingFlow({
+      employmentId,
+      skipSteps: ['select_country'],
+    });
 
-        return <h1>Step: {onboardingBag.stepState.currentStep.name}</h1>;
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        employmentId={employmentId}
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      {
-        wrapper: TestProviders,
-      },
-    );
-
-    await screen.findByText('Step: review');
-    expect(lastBag?.isLoading).toBe(false);
-    expect(lastBag?.isEmploymentReadOnly).toBe(false);
+    await screen.findByText(/Step: Review/i);
+    expect(getBag()?.isLoading).toBe(false);
+    expect(getBag()?.isEmploymentReadOnly).toBe(false);
   });
 
   it('should override field labels using jsfModify options', async () => {
     const customSigningBonusLabel = 'Custom Signing Bonus Label';
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        if (onboardingBag.isLoading) {
-          return <div data-testid='spinner'>Loading...</div>;
-        }
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        employmentId={generateUniqueEmploymentId()}
-        skipSteps={['select_country']}
-        {...defaultProps}
-        options={{
-          jsfModify: {
-            contract_details: {
-              fields: {
-                has_signing_bonus: {
-                  title: customSigningBonusLabel,
-                },
+    renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+      skipSteps: ['select_country'],
+      options: {
+        jsfModify: {
+          contract_details: {
+            fields: {
+              has_signing_bonus: {
+                title: customSigningBonusLabel,
               },
             },
           },
-        }}
-      />,
-      {
-        wrapper: TestProviders,
+        },
       },
-    );
+    });
 
     // Wait for loading to finish and form to be ready
     await screen.findByText(/Step: Basic Information/i);
@@ -1914,60 +1151,27 @@ describe('OnboardingFlow', () => {
     const customConversionDescription =
       'This is the conversion of your annual gross salary to the desired currency.';
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        if (onboardingBag.isLoading) {
-          return <div data-testid='spinner'>Loading...</div>;
-        }
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        employmentId={generateUniqueEmploymentId()}
-        skipSteps={['select_country']}
-        {...defaultProps}
-        options={{
-          jsfModify: {
-            contract_details: {
-              fields: {
-                annual_gross_salary: {
-                  title: customFieldLabel,
-                  presentation: {
-                    annual_gross_salary_conversion_properties: {
-                      label: customConversionLabel,
-                      description: customConversionDescription,
-                    },
+    renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+      skipSteps: ['select_country'],
+      options: {
+        jsfModify: {
+          contract_details: {
+            fields: {
+              annual_gross_salary: {
+                title: customFieldLabel,
+                presentation: {
+                  annual_gross_salary_conversion_properties: {
+                    label: customConversionLabel,
+                    description: customConversionDescription,
                   },
                 },
               },
             },
           },
-        }}
-      />,
-      {
-        wrapper: TestProviders,
+        },
       },
-    );
+    });
 
     // Wait for loading to finish and form to be ready
     await screen.findByText(/Step: Basic Information/i);
@@ -2005,54 +1209,21 @@ describe('OnboardingFlow', () => {
   it('should override the name field label in basic_information using jsfModify', async () => {
     const customNameLabel = 'Custom Full Name Label';
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        if (onboardingBag.isLoading) {
-          return <div data-testid='spinner'>Loading...</div>;
-        }
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        employmentId={generateUniqueEmploymentId()}
-        skipSteps={['select_country']}
-        {...defaultProps}
-        options={{
-          jsfModify: {
-            basic_information: {
-              fields: {
-                name: {
-                  title: customNameLabel,
-                },
+    renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+      skipSteps: ['select_country'],
+      options: {
+        jsfModify: {
+          basic_information: {
+            fields: {
+              name: {
+                title: customNameLabel,
               },
             },
           },
-        }}
-      />,
-      {
-        wrapper: TestProviders,
+        },
       },
-    );
+    });
 
     // Wait for loading to finish and form to be ready
     await screen.findByText(/Step: Basic Information/i);
@@ -2078,37 +1249,10 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        countryCode='PRT'
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      { wrapper: TestProviders },
-    );
+    const { mocks } = renderOnboardingFlow({
+      countryCode: 'PRT',
+      skipSteps: ['select_country'],
+    });
 
     await screen.findByText(/Step: Basic Information/i);
 
@@ -2131,11 +1275,11 @@ describe('OnboardingFlow', () => {
 
     // Wait for the error to be called
     await waitFor(() => {
-      expect(mockOnError).toHaveBeenCalledTimes(1);
+      expect(mocks.onError).toHaveBeenCalledTimes(1);
     });
 
     // Get the error call arguments
-    const errorCall = mockOnError.mock.calls[0][0];
+    const errorCall = mocks.onError.mock.calls[0][0];
 
     // Verify the error structure
     expect(errorCall.error).toBeInstanceOf(Error);
@@ -2178,17 +1322,12 @@ describe('OnboardingFlow', () => {
     // Mock the PATCH endpoint to return success first, then 422 error
     server.use(
       http.get(`*/v1/employments/${uniqueEmploymentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: uniqueEmploymentId,
-              status: 'created', // Ensure it's not a readonly status
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: uniqueEmploymentId,
+            status: 'created',
+          }),
+        );
       }),
       http.patch('*/v1/employments/*', () => {
         patchCallCount++;
@@ -2210,53 +1349,24 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-        {...defaultProps}
-        options={{
-          jsfModify: {
-            contract_details: {
-              fields: {
-                annual_gross_salary: {
-                  title: 'Test Label',
-                },
+    const { mocks } = renderOnboardingFlow({
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+      options: {
+        jsfModify: {
+          contract_details: {
+            fields: {
+              annual_gross_salary: {
+                title: 'Test Label',
               },
             },
           },
-        }}
-      />,
-      { wrapper: TestProviders },
-    );
+        },
+      },
+    });
 
     // Wait for the basic information step to load
     await screen.findByText(/Step: Basic Information/i);
-
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
 
     // Navigate to contract details step
     let nextButton = screen.getByText(/Next Step/i);
@@ -2283,11 +1393,11 @@ describe('OnboardingFlow', () => {
 
     // Wait for the error to be called
     await waitFor(() => {
-      expect(mockOnError).toHaveBeenCalledTimes(1);
+      expect(mocks.onError).toHaveBeenCalledTimes(1);
     });
 
     // Get the error call arguments
-    const errorCall = mockOnError.mock.calls[0][0];
+    const errorCall = mocks.onError.mock.calls[0][0];
 
     // Verify the error structure
     expect(errorCall.error).toBeInstanceOf(Error);
@@ -2316,17 +1426,12 @@ describe('OnboardingFlow', () => {
     // Mock the employment endpoint to return data with a non-readonly status
     server.use(
       http.get(`*/v1/employments/${uniqueEmploymentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: uniqueEmploymentId,
-              status: 'created', // Ensure it's not a readonly status
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: uniqueEmploymentId,
+            status: 'created',
+          }),
+        );
       }),
       // Mock the PUT endpoint to return success first, then 422 error
       http.put('*/v1/employments/*/benefit-offers', () => {
@@ -2346,42 +1451,13 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      { wrapper: TestProviders },
-    );
+    const { mocks } = renderOnboardingFlow({
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+    });
 
     // Wait for the basic information step to load
     await screen.findByText(/Step: Basic Information/i);
-
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
 
     // Navigate to contract details step
     let nextButton = screen.getByText(/Next Step/i);
@@ -2411,11 +1487,11 @@ describe('OnboardingFlow', () => {
 
     // Wait for the error to be called
     await waitFor(() => {
-      expect(mockOnError).toHaveBeenCalledTimes(1);
+      expect(mocks.onError).toHaveBeenCalledTimes(1);
     });
 
     // Get the error call arguments
-    const errorCall = mockOnError.mock.calls[0][0];
+    const errorCall = mocks.onError.mock.calls[0][0];
 
     // Verify the error structure
     expect(errorCall.error).toBeInstanceOf(Error);
@@ -2470,38 +1546,11 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        countryCode='PRT'
-        skipSteps={['select_country']}
-        externalId={testExternalId}
-      />,
-      { wrapper: TestProviders },
-    );
+    renderOnboardingFlow({
+      countryCode: 'PRT',
+      skipSteps: ['select_country'],
+      externalId: testExternalId,
+    });
 
     await screen.findByText(/Step: Basic Information/i);
 
@@ -2531,17 +1580,12 @@ describe('OnboardingFlow', () => {
 
     server.use(
       http.get(`*/v1/employments/${uniqueEmploymentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: uniqueEmploymentId,
-              status: 'created', // Ensure it's not a readonly status
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: uniqueEmploymentId,
+            status: 'created',
+          }),
+        );
       }),
       http.patch('*/v1/employments/*', async ({ request }) => {
         const requestBody = await request.json();
@@ -2550,41 +1594,13 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-        externalId={testExternalId}
-      />,
-      { wrapper: TestProviders },
-    );
+    renderOnboardingFlow({
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+      externalId: testExternalId,
+    });
 
     await screen.findByText(/Step: Basic Information/i);
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
 
     // Modify a field and submit to trigger update
     const personalEmailInput = screen.getByLabelText(/Personal email/i);
@@ -2619,17 +1635,12 @@ describe('OnboardingFlow', () => {
 
     server.use(
       http.get(`*/v1/employments/${uniqueEmploymentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: uniqueEmploymentId,
-              status: 'created', // Ensure it's not a readonly status
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: uniqueEmploymentId,
+            status: 'created',
+          }),
+        );
       }),
       http.patch('*/v1/employments/*', async ({ request }) => {
         const requestBody = await request.json();
@@ -2644,41 +1655,13 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-        externalId={testExternalId}
-      />,
-      { wrapper: TestProviders },
-    );
+    renderOnboardingFlow({
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+      externalId: testExternalId,
+    });
 
     await screen.findByText(/Step: Basic Information/i);
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
 
     // Navigate to contract details step
     let nextButton = screen.getByText(/Next Step/i);
@@ -2722,38 +1705,11 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        countryCode='PRT'
-        skipSteps={['select_country']}
-        partnerExternalId={testPartnerExternalId}
-      />,
-      { wrapper: TestProviders },
-    );
+    renderOnboardingFlow({
+      countryCode: 'PRT',
+      skipSteps: ['select_country'],
+      partnerExternalId: testPartnerExternalId,
+    });
 
     await screen.findByText(/Step: Basic Information/i);
 
@@ -2783,17 +1739,12 @@ describe('OnboardingFlow', () => {
 
     server.use(
       http.get(`*/v1/employments/${uniqueEmploymentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: uniqueEmploymentId,
-              status: 'created', // Ensure it's not a readonly status
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: uniqueEmploymentId,
+            status: 'created',
+          }),
+        );
       }),
       http.patch('*/v1/employments/*', async ({ request }) => {
         const requestBody = await request.json();
@@ -2802,41 +1753,13 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-        partnerExternalId={testPartnerExternalId}
-      />,
-      { wrapper: TestProviders },
-    );
+    renderOnboardingFlow({
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+      partnerExternalId: testPartnerExternalId,
+    });
 
     await screen.findByText(/Step: Basic Information/i);
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
 
     // Modify a field and submit to trigger update
     const personalEmailInput = screen.getByLabelText(/Personal email/i);
@@ -2871,17 +1794,12 @@ describe('OnboardingFlow', () => {
 
     server.use(
       http.get(`*/v1/employments/${uniqueEmploymentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: uniqueEmploymentId,
-              status: 'created', // Ensure it's not a readonly status
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: uniqueEmploymentId,
+            status: 'created',
+          }),
+        );
       }),
       http.patch('*/v1/employments/*', async ({ request }) => {
         const requestBody = await request.json();
@@ -2896,41 +1814,13 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-        partnerExternalId={testPartnerExternalId}
-      />,
-      { wrapper: TestProviders },
-    );
+    renderOnboardingFlow({
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+      partnerExternalId: testPartnerExternalId,
+    });
 
     await screen.findByText(/Step: Basic Information/i);
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
 
     // Navigate to contract details step
     let nextButton = screen.getByText(/Next Step/i);
@@ -2992,53 +1882,20 @@ describe('OnboardingFlow', () => {
           );
         }
 
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: employmentId,
-              contract_details: null,
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: employmentId,
+            contract_details: null,
+          }),
+        );
       }),
     );
 
-    // Use the correct render function for skipped select_country tests
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        skipSteps={['select_country']}
-        countryCode='PRT'
-        initialValues={initialValues}
-      />,
-      { wrapper: TestProviders },
-    );
+    renderOnboardingFlow({
+      skipSteps: ['select_country'],
+      countryCode: 'PRT',
+      initialValues,
+    });
 
     // Wait for the basic information step to load
     await screen.findByText(/Step: Basic Information/i);
@@ -3066,17 +1923,12 @@ describe('OnboardingFlow', () => {
     // Mock server response with existing employment data
     server.use(
       http.get(`*/v1/employments/${uniqueEmploymentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: uniqueEmploymentId,
-              status: 'created', // Ensure it's not a readonly status
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: uniqueEmploymentId,
+            status: 'created',
+          }),
+        );
       }),
     );
 
@@ -3098,43 +1950,14 @@ describe('OnboardingFlow', () => {
       },
     };
 
-    // Use the correct render function for skipped select_country tests
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-        initialValues={initialValues}
-      />,
-      { wrapper: TestProviders },
-    );
+    renderOnboardingFlow({
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+      initialValues,
+    });
 
     // Wait for the basic information step to load
     await screen.findByText(/Step: Basic Information/i);
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
 
     await waitFor(() => {
       expect(
@@ -3165,40 +1988,12 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
+    renderOnboardingFlow({
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+      countryCode: 'KOR',
+    });
 
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-        countryCode='KOR'
-      />,
-      { wrapper: TestProviders },
-    );
-
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
     await screen.findByText(/Step: Basic Information/i);
     const nextButton = screen.getByText(/Next Step/i);
     nextButton.click();
@@ -3218,51 +2013,19 @@ describe('OnboardingFlow', () => {
     // Mock with Portugal since it has money fields (annual_gross_salary)
     server.use(
       http.get(`*/v1/employments/${uniqueEmploymentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: uniqueEmploymentId,
-              status: 'created',
-            },
-          },
-        });
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: uniqueEmploymentId,
+            status: 'created',
+          }),
+        );
       }),
     );
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-        if (onboardingBag.isLoading) {
-          return <div data-testid='spinner'>Loading...</div>;
-        }
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
 
-    render(
-      <OnboardingFlow
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      { wrapper: TestProviders },
-    );
+    renderOnboardingFlow({
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+    });
 
     await screen.findByText(/Step: Basic Information/i);
 
@@ -3298,56 +2061,23 @@ describe('OnboardingFlow', () => {
     // Mock with invited status so it auto-navigates to review
     server.use(
       http.get(`*/v1/employments/${uniqueEmploymentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: uniqueEmploymentId,
-              status: 'invited', // Auto-navigate to review
-              contract_details: {
-                ...employmentDefaultResponse.data.employment.contract_details,
-                annual_gross_salary: 2000000, // 20000 in normal units
-              },
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: uniqueEmploymentId,
+            status: 'invited',
+            contract_details: {
+              ...employmentDefaultResponse.data.employment.contract_details,
+              annual_gross_salary: 2000000,
             },
-          },
-        });
+          }),
+        );
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-        if (onboardingBag.isLoading) {
-          return <div data-testid='spinner'>Loading...</div>;
-        }
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      { wrapper: TestProviders },
-    );
+    renderOnboardingFlow({
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+    });
 
     await screen.findByText(/Step: Review/i);
     await waitFor(() => {
@@ -3358,48 +2088,12 @@ describe('OnboardingFlow', () => {
   });
 
   it('should include description, fine_print, and benefits_service_fee in benefits presentation', async () => {
-    let capturedPresentation: Record<string, unknown> | null | undefined = null;
+    const { getBag } = renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+      skipSteps: ['select_country'],
+    });
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        if (onboardingBag.stepState.currentStep.name === 'benefits') {
-          capturedPresentation = onboardingBag.meta.presentation;
-        }
-
-        if (onboardingBag.isLoading) {
-          return <div data-testid='spinner'>Loading...</div>;
-        }
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        employmentId={generateUniqueEmploymentId()}
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      { wrapper: TestProviders },
-    );
-
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    await screen.findByText(/Step: Basic Information/i);
 
     let nextButton = screen.getByText(/Next Step/i);
     nextButton.click();
@@ -3409,7 +2103,7 @@ describe('OnboardingFlow', () => {
     nextButton.click();
     await screen.findByText(/Step: Benefits/i);
 
-    expect(capturedPresentation).toEqual({
+    expect(getBag()?.meta.presentation).toEqual({
       benefits_service_fee: {
         amount: 15.0,
         currency: 'USD',
@@ -3423,54 +2117,14 @@ describe('OnboardingFlow', () => {
   });
 
   it('should have null or undefined presentation for basic_information step', async () => {
-    let capturedBasicInfoPresentation:
-      | Record<string, unknown>
-      | null
-      | undefined = undefined;
+    const { getBag } = renderOnboardingFlow({
+      employmentId: generateUniqueEmploymentId(),
+      skipSteps: ['select_country'],
+    });
 
-    mockRender.mockImplementation(
-      ({ onboardingBag, components }: OnboardingRenderProps) => {
-        const currentStepIndex = onboardingBag.stepState.currentStep.index;
-        const steps: Record<number, string> = {
-          [0]: 'Basic Information',
-          [1]: 'Contract Details',
-          [2]: 'Benefits',
-          [3]: 'Review',
-        };
-
-        if (onboardingBag.stepState.currentStep.name === 'basic_information') {
-          capturedBasicInfoPresentation = onboardingBag.meta.presentation;
-        }
-
-        if (onboardingBag.isLoading) {
-          return <div data-testid='spinner'>Loading...</div>;
-        }
-
-        return (
-          <>
-            <h1>Step: {steps[currentStepIndex]}</h1>
-            <MultiStepFormWithoutCountry
-              onboardingBag={onboardingBag}
-              components={components}
-            />
-          </>
-        );
-      },
-    );
-
-    render(
-      <OnboardingFlow
-        employmentId={generateUniqueEmploymentId()}
-        skipSteps={['select_country']}
-        {...defaultProps}
-      />,
-      { wrapper: TestProviders },
-    );
-
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
     await screen.findByText(/Step: Basic Information/i);
 
-    expect(capturedBasicInfoPresentation).toBeUndefined();
+    expect(getBag()?.meta.presentation).toBeUndefined();
   });
 
   it('should include employment_agreement_preview step when ea_preview feature is enabled, select_country is skipped, and country supports it', async () => {
@@ -3499,25 +2153,20 @@ describe('OnboardingFlow', () => {
         });
       }),
       http.get(`*/v1/employments/${uniqueEmploymentId}`, () => {
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: uniqueEmploymentId,
-              country: {
-                code: 'PRT',
-                name: 'Portugal',
-                alpha_2_code: 'PT',
-                supported_json_schemas: [
-                  'employment_basic_information',
-                  'contract_details',
-                ],
-              },
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: uniqueEmploymentId,
+            country: {
+              code: 'PRT',
+              name: 'Portugal',
+              alpha_2_code: 'PT',
+              supported_json_schemas: [
+                'employment_basic_information',
+                'contract_details',
+              ],
             },
-          },
-        });
+          }),
+        );
       }),
       http.get('*/v1/countries/PRT/employment_basic_information*', () => {
         return HttpResponse.json(basicInformationSchemaV1Portugal);
@@ -3530,8 +2179,14 @@ describe('OnboardingFlow', () => {
       }),
     );
 
-    mockRender.mockImplementation(
-      ({ onboardingBag }: OnboardingRenderProps) => {
+    renderOnboardingFlow({
+      employmentId: uniqueEmploymentId,
+      countryCode: 'PRT',
+      skipSteps: ['select_country'],
+      options: {
+        features: ['dynamic_steps', 'ea_preview'],
+      },
+      render: ({ onboardingBag }: OnboardingRenderProps) => {
         if (onboardingBag.isLoading) {
           return <div data-testid='spinner'>Loading...</div>;
         }
@@ -3546,20 +2201,7 @@ describe('OnboardingFlow', () => {
           </ul>
         );
       },
-    );
-
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={uniqueEmploymentId}
-        countryCode='PRT'
-        skipSteps={['select_country']}
-        options={{
-          features: ['dynamic_steps', 'ea_preview'],
-        }}
-      />,
-      { wrapper: TestProviders },
-    );
+    });
 
     await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
 
