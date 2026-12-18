@@ -196,14 +196,7 @@ export function createFormStore({
     }
     const group = buildGroup(
       synced.nodes,
-      synced.initialValues({
-        currency: '',
-        periodicity: '',
-        start_date: '',
-        number: '',
-        note: '',
-        ...startingValues,
-      }),
+      synced.initialValues(startingValues),
     );
     return {
       nodes: synced.nodes,

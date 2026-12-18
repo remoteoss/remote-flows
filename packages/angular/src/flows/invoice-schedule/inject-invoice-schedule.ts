@@ -120,7 +120,14 @@ export function injectInvoiceSchedule({
 
   const store = createFormStore({
     schema: schema as Signal<Record<string, unknown> | undefined>,
-    defaultValues,
+    defaultValues: {
+      currency: '',
+      periodicity: '',
+      start_date: '',
+      number: '',
+      note: '',
+      ...defaultValues,
+    },
   });
 
   const result = signal<InvoiceScheduleSubmitResult | null>(null);
