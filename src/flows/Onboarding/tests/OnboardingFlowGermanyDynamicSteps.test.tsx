@@ -1,175 +1,30 @@
-import { server } from '@/src/tests/server';
-import {
-  render,
-  screen,
-  waitFor,
-  waitForElementToBeRemoved,
-} from '@testing-library/react';
-
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
-import { $TSFixMe } from '@/src/types/remoteFlows';
-import { OnboardingFlow } from '@/src/flows/Onboarding/OnboardingFlow';
+
+import { mockBaseResponse } from '@/src/common/api/fixtures/base';
 import {
   basicInformationSchemaV3Germany,
-  engagementAgreementDetailsSchemaV1Germany,
-  engagementAgreementDetailsDefaultResponseGermany,
   contractDetailsSchemaV1Germany,
   employmentCreatedResponse,
-  employmentUpdatedResponse,
   employmentDefaultResponse,
+  employmentUpdatedResponse,
+  engagementAgreementDetailsDefaultResponseGermany,
+  engagementAgreementDetailsSchemaV1Germany,
 } from '@/src/flows/Onboarding/tests/fixtures';
-import {
-  fillRadio,
-  fillSelect,
-  queryClient,
-  TestProviders,
-} from '@/src/tests/testHelpers';
 import { generateUniqueEmploymentId } from '@/src/flows/Onboarding/tests/helpers';
-import { OnboardingRenderProps } from '@/src/flows/Onboarding/types';
-import { mockBaseResponse } from '@/src/common/api/fixtures/base';
-import { PrettifiedValuesRenderer } from '@/src/tests/components/PrettifiedValuesRenderer';
-
-const mockOnSubmit = vi.fn();
-const mockOnSuccess = vi.fn();
-const mockOnError = vi.fn();
+import {
+  createEmploymentResponse,
+  renderOnboardingFlow,
+} from '@/src/flows/Onboarding/tests/testHarness';
+import { server } from '@/src/tests/server';
+import { fillRadio, fillSelect, queryClient } from '@/src/tests/testHelpers';
 
 const phoneNumberMock = '1701234567';
 
 describe('OnboardingFlow - Germany with dynamic_steps', () => {
-  const MultiStepFormGermany = ({ components, onboardingBag }: $TSFixMe) => {
-    const {
-      BasicInformationStep,
-      EngagementAgreementDetailsStep,
-      ContractDetailsStep,
-      SubmitButton,
-      BackButton,
-      OnboardingInvite,
-      SelectCountryStep,
-    } = components;
-
-    if (onboardingBag.isLoading) {
-      return <div data-testid='spinner'>Loading...</div>;
-    }
-
-    switch (onboardingBag.stepState.currentStep.name) {
-      case 'select_country':
-        return (
-          <>
-            <SelectCountryStep
-              onSubmit={mockOnSubmit}
-              onSuccess={mockOnSuccess}
-              onError={mockOnError}
-            />
-            <div className='buttons-container'>
-              <SubmitButton
-                className='submit-button'
-                disabled={onboardingBag.isSubmitting}
-              >
-                Continue
-              </SubmitButton>
-            </div>
-          </>
-        );
-      case 'basic_information':
-        return (
-          <>
-            <BasicInformationStep
-              onSubmit={mockOnSubmit}
-              onSuccess={mockOnSuccess}
-              onError={mockOnError}
-            />
-            <BackButton>Back</BackButton>
-            <SubmitButton>Next Step</SubmitButton>
-          </>
-        );
-      case 'engagement_agreement_details':
-        return (
-          <>
-            <EngagementAgreementDetailsStep
-              onSubmit={mockOnSubmit}
-              onSuccess={mockOnSuccess}
-              onError={mockOnError}
-            />
-            <BackButton>Back</BackButton>
-            <SubmitButton>Next Step</SubmitButton>
-          </>
-        );
-      case 'contract_details':
-        return (
-          <>
-            <ContractDetailsStep
-              onSubmit={mockOnSubmit}
-              onSuccess={mockOnSuccess}
-              onError={mockOnError}
-            />
-            <BackButton>Back</BackButton>
-            <SubmitButton>Next Step</SubmitButton>
-          </>
-        );
-      case 'review':
-        return (
-          <div className='onboarding-review'>
-            <h2 className='title'>Basic Information</h2>
-            <PrettifiedValuesRenderer
-              values={onboardingBag.meta.fields?.basic_information || {}}
-            />
-            <h2 className='title'>Engagement Agreement Details</h2>
-            <PrettifiedValuesRenderer
-              values={
-                onboardingBag.meta.fields?.engagement_agreement_details || {}
-              }
-            />
-            <BackButton>Back</BackButton>
-            <OnboardingInvite
-              render={({
-                status,
-              }: {
-                status: 'invited' | 'created_awaiting_reserve';
-              }) => {
-                return status === 'created_awaiting_reserve'
-                  ? 'Create Reserve'
-                  : 'Invite Employee';
-              }}
-              onSuccess={mockOnSuccess}
-            />
-          </div>
-        );
-    }
-
-    return null;
-  };
-
-  const mockRender = vi.fn(
-    ({ onboardingBag, components }: OnboardingRenderProps) => {
-      const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-      const steps: Record<number, string> = {
-        [0]: 'Select Country',
-        [1]: 'Basic Information',
-        [2]: 'Engagement Agreement Details',
-        [3]: 'Contract Details',
-        [4]: 'Review',
-      };
-
-      return (
-        <>
-          <h1>Step: {steps[currentStepIndex]}</h1>
-          <MultiStepFormGermany
-            onboardingBag={onboardingBag}
-            components={components}
-          />
-        </>
-      );
-    },
-  );
-
-  const defaultProps = {
-    companyId: '1234',
-    options: {
-      features: ['dynamic_steps' as const],
-    },
-    render: mockRender,
+  const defaultOptions = {
+    features: ['dynamic_steps' as const],
   };
 
   const savedSimilarRolesDetails = {
@@ -208,15 +63,11 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
       ),
     );
 
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={generateUniqueEmploymentId()}
-        skipSteps={['select_country']}
-      />,
-      { wrapper: TestProviders },
-    );
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow({
+      options: defaultOptions,
+      employmentId: generateUniqueEmploymentId(),
+      skipSteps: ['select_country'],
+    });
     await screen.findByText(/Step: Basic Information/i);
     screen.getByText(/Next Step/i).click();
     await screen.findByText(/Step: Engagement Agreement Details/i);
@@ -237,7 +88,6 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockRender.mockReset();
     queryClient.clear();
 
     server.use(
@@ -251,29 +101,24 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
           );
         }
 
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: employmentId,
-              country: {
-                code: 'DEU',
-                name: 'Germany',
-                alpha_2_code: 'DE',
-                supported_json_schemas: [
-                  'employment_basic_information',
-                  'engagement_agreement_details',
-                ],
-              },
-              basic_information: {
-                ...employmentDefaultResponse.data.employment.basic_information,
-                mobile_number: `+49${phoneNumberMock}`,
-              },
+        return HttpResponse.json(
+          createEmploymentResponse({
+            id: employmentId,
+            country: {
+              code: 'DEU',
+              name: 'Germany',
+              alpha_2_code: 'DE',
+              supported_json_schemas: [
+                'employment_basic_information',
+                'engagement_agreement_details',
+              ],
             },
-          },
-        });
+            basic_information: {
+              ...employmentDefaultResponse.data.employment.basic_information,
+              mobile_number: `+49${phoneNumberMock}`,
+            },
+          }),
+        );
       }),
       http.get('*/v1/countries/DEU/employment_basic_information*', () => {
         return HttpResponse.json(basicInformationSchemaV3Germany);
@@ -317,15 +162,11 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
 
   it('should recover basic information and check mobile phone number is filled', async () => {
     const uniqueEmploymentId = generateUniqueEmploymentId();
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-      />,
-      { wrapper: TestProviders },
-    );
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow({
+      options: defaultOptions,
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+    });
     await screen.findByText(/Step: Basic Information/i);
 
     await waitFor(() => {
@@ -344,15 +185,11 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
   it('should check the working_days is preloaded when has_similar_roles is set to yes', async () => {
     const uniqueEmploymentId = generateUniqueEmploymentId();
 
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-      />,
-      { wrapper: TestProviders },
-    );
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow({
+      options: defaultOptions,
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+    });
     await screen.findByText(/Step: Basic Information/i);
     // Navigate through basic information
     const nextButton = screen.getByText(/Next Step/i);
@@ -389,15 +226,11 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
       }),
     );
 
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-      />,
-      { wrapper: TestProviders },
-    );
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    const { mocks } = renderOnboardingFlow({
+      options: defaultOptions,
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+    });
     await screen.findByText(/Step: Basic Information/i);
     // Navigate through basic information
     let nextButton = screen.getByText(/Next Step/i);
@@ -420,9 +253,9 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
     // Assert we reach contract details step
     await screen.findByText(/Step: Contract Details/i);
 
-    // Verify mockOnSubmit was called for engagement agreement details
+    // Verify onSubmit was called for engagement agreement details
     await waitFor(() => {
-      expect(mockOnSubmit).toHaveBeenCalled();
+      expect(mocks.onSubmit).toHaveBeenCalled();
     });
   });
 
@@ -509,15 +342,11 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
       ),
     );
 
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-      />,
-      { wrapper: TestProviders },
-    );
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow({
+      options: defaultOptions,
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+    });
     await screen.findByText(/Step: Basic Information/i);
 
     expect(schemaRequestUrls).toHaveLength(1);
@@ -547,15 +376,11 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
       ),
     );
 
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={uniqueEmploymentId}
-        skipSteps={['select_country']}
-      />,
-      { wrapper: TestProviders },
-    );
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow({
+      options: defaultOptions,
+      employmentId: uniqueEmploymentId,
+      skipSteps: ['select_country'],
+    });
     await screen.findByText(/Step: Basic Information/i);
 
     screen.getByText(/Next Step/i).click();
@@ -569,27 +394,22 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
   const mockEmploymentWithoutEngagementAgreementDetails = () => {
     server.use(
       http.get('*/v1/employments/:id', ({ params }) =>
-        HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: params.id,
-              country: {
-                code: 'DEU',
-                name: 'Germany',
-                alpha_2_code: 'DE',
-                supported_json_schemas: ['employment_basic_information'],
-              },
-              basic_information: {
-                ...employmentDefaultResponse.data.employment.basic_information,
-                mobile_number: `+49${phoneNumberMock}`,
-              },
-              requires_engagement_agreement_details: false,
+        HttpResponse.json(
+          createEmploymentResponse({
+            id: params.id,
+            country: {
+              code: 'DEU',
+              name: 'Germany',
+              alpha_2_code: 'DE',
+              supported_json_schemas: ['employment_basic_information'],
             },
-          },
-        }),
+            basic_information: {
+              ...employmentDefaultResponse.data.employment.basic_information,
+              mobile_number: `+49${phoneNumberMock}`,
+            },
+            requires_engagement_agreement_details: false,
+          }),
+        ),
       ),
     );
   };
@@ -607,15 +427,11 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
       ),
     );
 
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={generateUniqueEmploymentId()}
-        skipSteps={['select_country']}
-      />,
-      { wrapper: TestProviders },
-    );
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow({
+      options: defaultOptions,
+      employmentId: generateUniqueEmploymentId(),
+      skipSteps: ['select_country'],
+    });
     await screen.findByText(/Step: Basic Information/i);
 
     screen.getByText(/Next Step/i).click();
@@ -637,19 +453,15 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
       ),
     );
 
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        countryCode='DEU'
-        skipSteps={['select_country']}
-        initialValues={{
-          ...employmentDefaultResponse.data.employment.basic_information,
-          mobile_number: `+49${phoneNumberMock}`,
-        }}
-      />,
-      { wrapper: TestProviders },
-    );
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow({
+      options: defaultOptions,
+      countryCode: 'DEU',
+      skipSteps: ['select_country'],
+      initialValues: {
+        ...employmentDefaultResponse.data.employment.basic_information,
+        mobile_number: `+49${phoneNumberMock}`,
+      },
+    });
     await screen.findByText(/Step: Basic Information/i);
 
     screen.getByText(/Next Step/i).click();
@@ -669,19 +481,15 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
       ),
     );
 
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        countryCode='DEU'
-        skipSteps={['select_country']}
-        initialValues={{
-          ...employmentDefaultResponse.data.employment.basic_information,
-          mobile_number: `+49${phoneNumberMock}`,
-        }}
-      />,
-      { wrapper: TestProviders },
-    );
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow({
+      options: defaultOptions,
+      countryCode: 'DEU',
+      skipSteps: ['select_country'],
+      initialValues: {
+        ...employmentDefaultResponse.data.employment.basic_information,
+        mobile_number: `+49${phoneNumberMock}`,
+      },
+    });
     await screen.findByText(/Step: Basic Information/i);
 
     screen.getByText(/Next Step/i).click();
@@ -692,19 +500,15 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
   });
 
   it('should go to the engagement agreement details step after creating the employment', async () => {
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        countryCode='DEU'
-        skipSteps={['select_country']}
-        initialValues={{
-          ...employmentDefaultResponse.data.employment.basic_information,
-          mobile_number: `+49${phoneNumberMock}`,
-        }}
-      />,
-      { wrapper: TestProviders },
-    );
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow({
+      options: defaultOptions,
+      countryCode: 'DEU',
+      skipSteps: ['select_country'],
+      initialValues: {
+        ...employmentDefaultResponse.data.employment.basic_information,
+        mobile_number: `+49${phoneNumberMock}`,
+      },
+    });
     await screen.findByText(/Step: Basic Information/i);
 
     screen.getByText(/Next Step/i).click();
@@ -720,19 +524,15 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
       }),
     );
 
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        countryCode='DEU'
-        skipSteps={['select_country']}
-        initialValues={{
-          ...employmentDefaultResponse.data.employment.basic_information,
-          mobile_number: `+49${phoneNumberMock}`,
-        }}
-      />,
-      { wrapper: TestProviders },
-    );
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow({
+      options: defaultOptions,
+      countryCode: 'DEU',
+      skipSteps: ['select_country'],
+      initialValues: {
+        ...employmentDefaultResponse.data.employment.basic_information,
+        mobile_number: `+49${phoneNumberMock}`,
+      },
+    });
     await screen.findByText(/Step: Basic Information/i);
 
     screen.getByText(/Next Step/i).click();
@@ -756,14 +556,10 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
       ),
     );
 
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={generateUniqueEmploymentId()}
-      />,
-      { wrapper: TestProviders },
-    );
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow({
+      options: defaultOptions,
+      employmentId: generateUniqueEmploymentId(),
+    });
     await screen.findByText(/Step: Select Country/i);
 
     await fillSelect('Country', 'PRT');
@@ -786,18 +582,14 @@ describe('OnboardingFlow - Germany with dynamic_steps', () => {
       ),
     );
 
-    render(
-      <OnboardingFlow
-        {...defaultProps}
-        employmentId={generateUniqueEmploymentId()}
-        initialValues={{
-          ...employmentDefaultResponse.data.employment.basic_information,
-          mobile_number: `+49${phoneNumberMock}`,
-        }}
-      />,
-      { wrapper: TestProviders },
-    );
-    await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+    renderOnboardingFlow({
+      options: defaultOptions,
+      employmentId: generateUniqueEmploymentId(),
+      initialValues: {
+        ...employmentDefaultResponse.data.employment.basic_information,
+        mobile_number: `+49${phoneNumberMock}`,
+      },
+    });
     await screen.findByText(/Step: Select Country/i);
 
     await fillSelect('Country', 'PRT');
