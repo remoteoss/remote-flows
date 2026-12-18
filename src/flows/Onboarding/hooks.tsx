@@ -20,11 +20,7 @@ import {
   JOB_TITLE_ELIGIBILITY_RESULT_FIELD,
 } from '@/src/flows/Onboarding/utils';
 import { prettifyFormValues } from '@/src/lib/utils';
-import {
-  getInitialValues,
-  enableAckFields,
-  parseJSFToValidate,
-} from '@/src/components/form/utils';
+import { getInitialValues, enableAckFields } from '@/src/components/form/utils';
 import { mutationToPromise } from '@/src/lib/mutations';
 import { FieldValues } from 'react-hook-form';
 import { OnboardingFlowProps } from '@/src/flows/Onboarding/types';
@@ -449,6 +445,9 @@ export const useOnboarding = ({
     selectCountryForm,
     isLoading: isLoadingCountries,
     countries,
+    handleValidation: handleSelectCountryValidation,
+    onValuesChange: onSelectCountryValuesChange,
+    parseFormValues: parseSelectCountryValues,
   } = useCountriesSchemaField({
     jsfModify: options?.jsfModify?.select_country,
     queryOptions: {
@@ -1048,9 +1047,7 @@ export const useOnboarding = ({
 
   const parseFormValues = async (values: FieldValues) => {
     if (selectCountryForm && stepState.currentStep.name === 'select_country') {
-      return await parseJSFToValidate(values, selectCountryForm.fields, {
-        isPartialValidation: false,
-      });
+      return await parseSelectCountryValues(values);
     }
     if (
       basicInformationForm &&
@@ -1243,14 +1240,11 @@ export const useOnboarding = ({
 
   const handleValidation = useCallback(
     async (values: FieldValues): Promise<ValidationResult | null> => {
-      if (stepState.currentStep.name === 'select_country') {
-        const parsedValues = await parseJSFToValidate(
-          values,
-          selectCountryForm.fields,
-          { isPartialValidation: false },
-        );
-
-        return selectCountryForm.handleValidation(parsedValues);
+      if (
+        selectCountryForm &&
+        stepState.currentStep.name === 'select_country'
+      ) {
+        return handleSelectCountryValidation(values);
       }
       if (stepState.currentStep.name === 'benefits' && benefitOffersSchema) {
         return handleBenefitsValidation(values);
@@ -1281,6 +1275,7 @@ export const useOnboarding = ({
     [
       stepState,
       selectCountryForm,
+      handleSelectCountryValidation,
       benefitOffersSchema,
       handleBenefitsValidation,
       basicInformationForm,
@@ -1295,6 +1290,9 @@ export const useOnboarding = ({
   const checkFieldUpdates = useCallback(
     async (values: FieldValues) => {
       setFieldValues(values);
+      if (stepState.currentStep.name === 'select_country') {
+        await onSelectCountryValuesChange(values);
+      }
       if (stepState.currentStep.name === 'basic_information') {
         await onBasicInformationValuesChange(values);
       }
@@ -1316,6 +1314,7 @@ export const useOnboarding = ({
       isContractDetailsEnabled,
       stepState,
       handleValidation,
+      onSelectCountryValuesChange,
       onBasicInformationValuesChange,
       onEngagementAgreementDetailsValuesChange,
       onBenefitsValuesChange,
