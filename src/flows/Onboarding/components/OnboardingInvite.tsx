@@ -1,11 +1,11 @@
 import { ButtonHTMLAttributes, ReactNode } from 'react';
+import { getOnboardingInviteMode } from '@remoteoss/remote-flows-core';
 import { useEmploymentInvite } from '@/src/flows/Onboarding/api';
 import { useCreateReserveInvoice } from '@/src/flows/Onboarding/api';
 import { FieldError, mutationToPromise } from '@/src/lib/mutations';
 import { SuccessResponse } from '@/src/client';
 import { useOnboardingContext } from '@/src/flows/Onboarding/context';
 import { useFormFields } from '@/src/context';
-import { statusesWithReserveAlreadyHandled } from '@/src/flows/Onboarding/utils';
 
 export type OnboardingInviteProps = Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
@@ -55,19 +55,12 @@ export function OnboardingInvite({
     useCreateReserveInvoiceMutation,
   );
 
-  const isDepositRequired =
-    onboardingBag.creditRiskStatus === 'deposit_required' ||
-    onboardingBag.onboardingReservesStatus === 'deposit_required';
-
-  const isReserveFlow = Boolean(
-    isDepositRequired &&
-    onboardingBag.employment?.status &&
-    !statusesWithReserveAlreadyHandled.includes(
-      onboardingBag.employment.status,
-    ),
-  );
-
-  const shouldCreateReserve = Boolean(isReserveFlow && onboardingBag.canInvite);
+  const { isReserveFlow, shouldCreateReserve } = getOnboardingInviteMode({
+    creditRiskStatus: onboardingBag.creditRiskStatus,
+    onboardingReservesStatus: onboardingBag.onboardingReservesStatus,
+    employmentStatus: onboardingBag.employment?.status,
+    canInvite: onboardingBag.canInvite,
+  });
 
   const handleSubmit = async () => {
     try {

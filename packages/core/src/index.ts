@@ -45,6 +45,11 @@ export type {
 } from './form/fieldTree';
 export { createFormEngine } from './form/formEngine';
 export type { FormEngine, SyncedForm } from './form/formEngine';
+export { prettifyFormValues } from './form/prettifyFormValues';
+export {
+  getOnboardingInviteMode,
+  getPreOnboardingRequirementsState,
+} from './domains/onboarding/completionRules';
 export type {
   $TSFixMe,
   Field,
