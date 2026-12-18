@@ -33,12 +33,14 @@ export const getLoadingStates = ({
   employmentStatus,
   employmentId,
   currentStepName,
-  basicInformationFields,
-  contractDetailsFields,
+  hasBasicInformationForm,
+  hasContractDetailsForm,
   arePreOnboardingRequirementsFulfilled,
   isLoadingOnboardingReservesStatus,
   isLoadingPreOnboardingRequirements,
   shouldFreezeEmploymentData,
+  shouldResumeOnReview = false,
+  hasSchemaError = false,
 }: {
   isLoadingBasicInformationForm: boolean;
   isLoadingContractDetailsForm: boolean;
@@ -54,11 +56,13 @@ export const getLoadingStates = ({
   employmentStatus?: Employment['status'];
   employmentId?: string;
   currentStepName: string;
-  basicInformationFields: JSFFields;
-  contractDetailsFields: JSFFields;
+  hasBasicInformationForm: boolean;
+  hasContractDetailsForm: boolean;
   arePreOnboardingRequirementsFulfilled: boolean;
   isLoadingOnboardingReservesStatus: boolean;
   shouldFreezeEmploymentData: boolean;
+  shouldResumeOnReview?: boolean;
+  hasSchemaError?: boolean;
 }) => {
   const initialLoading =
     isLoadingBasicInformationForm ||
@@ -84,17 +88,19 @@ export const getLoadingStates = ({
     !disabledInviteButtonEmploymentStatus.includes(employmentStatus) &&
     arePreOnboardingRequirementsFulfilled;
 
-  const shouldHandleReadOnlyEmployment = Boolean(
-    employmentId && isEmploymentReadOnly && currentStepName !== 'review',
+  const shouldNavigateToReview = Boolean(
+    employmentId &&
+    (isEmploymentReadOnly || (shouldResumeOnReview && !hasSchemaError)) &&
+    currentStepName !== 'review',
   );
 
-  const isLoading = initialLoading || shouldHandleReadOnlyEmployment;
+  const isLoading = initialLoading || shouldNavigateToReview;
 
   const isNavigatingToReview = Boolean(
-    shouldHandleReadOnlyEmployment &&
+    shouldNavigateToReview &&
     !initialLoading &&
-    basicInformationFields.length > 0 &&
-    contractDetailsFields.length > 0,
+    hasBasicInformationForm &&
+    hasContractDetailsForm,
   );
 
   return {

@@ -1584,6 +1584,263 @@ describe('OnboardingFlow', () => {
     expect(lastBag?.canInvite).toBe(false);
   });
 
+  it('should open an eligibility_check employment on the review step while still allowing edits', async () => {
+    const user = userEvent.setup();
+    const employmentId = generateUniqueEmploymentId();
+    let lastBag: OnboardingRenderProps['onboardingBag'] | undefined;
+    server.use(
+      http.get(`*/v1/employments/${employmentId}`, () => {
+        return HttpResponse.json({
+          ...employmentDefaultResponse,
+          data: {
+            ...employmentDefaultResponse.data,
+            employment: {
+              ...employmentDefaultResponse.data.employment,
+              id: employmentId,
+              status: 'eligibility_check',
+            },
+          },
+        });
+      }),
+    );
+
+    mockRender.mockImplementation(
+      ({ onboardingBag, components }: OnboardingRenderProps) => {
+        lastBag = onboardingBag;
+        if (onboardingBag.isLoading) {
+          return <div data-testid='spinner'>Loading...</div>;
+        }
+
+        return (
+          <>
+            <h1>Step: {onboardingBag.stepState.currentStep.name}</h1>
+            <button
+              type='button'
+              onClick={() => onboardingBag.goTo('basic_information')}
+            >
+              Edit Basic Information
+            </button>
+            <MultiStepFormWithoutCountry
+              onboardingBag={onboardingBag}
+              components={components}
+            />
+          </>
+        );
+      },
+    );
+
+    render(
+      <OnboardingFlow
+        employmentId={employmentId}
+        skipSteps={['select_country']}
+        {...defaultProps}
+      />,
+      {
+        wrapper: TestProviders,
+      },
+    );
+
+    await screen.findByText('Step: review');
+
+    expect(lastBag?.isEmploymentReadOnly).toBe(false);
+    expect(screen.getByText('name: Gabriel')).toBeInTheDocument();
+    expect(screen.getByText('annual_gross_salary: 20000')).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Edit Basic Information' }),
+    );
+
+    await screen.findByText('Step: basic_information');
+    expect(lastBag?.stepState.currentStep.name).toBe('basic_information');
+    expect(lastBag?.isEmploymentReadOnly).toBe(false);
+    expect(screen.getByLabelText(/full name/i)).toHaveValue('Gabriel');
+    expect(screen.getByLabelText(/personal email/i)).toHaveValue(
+      'john.doe@example.com',
+    );
+  });
+
+  it('should allow editing after reaching review normally and then transitioning to eligibility_check', async () => {
+    const user = userEvent.setup();
+    const employmentId = generateUniqueEmploymentId();
+    let status: 'created' | 'eligibility_check' = 'created';
+    let lastBag: OnboardingRenderProps['onboardingBag'] | undefined;
+    server.use(
+      http.get(`*/v1/employments/${employmentId}`, () => {
+        return HttpResponse.json({
+          ...employmentDefaultResponse,
+          data: {
+            ...employmentDefaultResponse.data,
+            employment: {
+              ...employmentDefaultResponse.data.employment,
+              id: employmentId,
+              status,
+            },
+          },
+        });
+      }),
+    );
+
+    mockRender.mockImplementation(
+      ({ onboardingBag, components }: OnboardingRenderProps) => {
+        lastBag = onboardingBag;
+        if (onboardingBag.isLoading) {
+          return <div data-testid='spinner'>Loading...</div>;
+        }
+
+        return (
+          <>
+            <h1>Step: {onboardingBag.stepState.currentStep.name}</h1>
+            <button type='button' onClick={() => onboardingBag.goTo('review')}>
+              Go to Review
+            </button>
+            <button
+              type='button'
+              onClick={() => onboardingBag.goTo('basic_information')}
+            >
+              Edit Basic Information
+            </button>
+            <MultiStepFormWithoutCountry
+              onboardingBag={onboardingBag}
+              components={components}
+            />
+          </>
+        );
+      },
+    );
+
+    render(
+      <OnboardingFlow
+        employmentId={employmentId}
+        skipSteps={['select_country']}
+        {...defaultProps}
+      />,
+      {
+        wrapper: TestProviders,
+      },
+    );
+
+    await screen.findByText('Step: basic_information');
+
+    await user.click(screen.getByRole('button', { name: 'Go to Review' }));
+    await screen.findByText('Step: review');
+
+    status = 'eligibility_check';
+    await lastBag?.refetchEmployment();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Edit Basic Information' }),
+    );
+
+    await screen.findByText('Step: basic_information');
+    expect(lastBag?.stepState.currentStep.name).toBe('basic_information');
+    expect(lastBag?.isEmploymentReadOnly).toBe(false);
+  });
+
+  it('should stop loading when a schema request fails for an eligibility_check employment', async () => {
+    const employmentId = generateUniqueEmploymentId();
+    let lastBag: OnboardingRenderProps['onboardingBag'] | undefined;
+    server.use(
+      http.get(`*/v1/employments/${employmentId}`, () => {
+        return HttpResponse.json({
+          ...employmentDefaultResponse,
+          data: {
+            ...employmentDefaultResponse.data,
+            employment: {
+              ...employmentDefaultResponse.data.employment,
+              id: employmentId,
+              status: 'eligibility_check',
+            },
+          },
+        });
+      }),
+      http.get('*/v1/countries/:countryCode/contract_details', () => {
+        return HttpResponse.json(
+          { error: 'Internal Server Error' },
+          { status: 500 },
+        );
+      }),
+    );
+
+    mockRender.mockImplementation(
+      ({ onboardingBag }: OnboardingRenderProps) => {
+        lastBag = onboardingBag;
+        if (onboardingBag.isLoading) {
+          return <div data-testid='spinner'>Loading...</div>;
+        }
+
+        return <h1>Step: {onboardingBag.stepState.currentStep.name}</h1>;
+      },
+    );
+
+    render(
+      <OnboardingFlow
+        employmentId={employmentId}
+        skipSteps={['select_country']}
+        {...defaultProps}
+      />,
+      {
+        wrapper: TestProviders,
+      },
+    );
+
+    await screen.findByText('Step: basic_information');
+    expect(lastBag?.isLoading).toBe(false);
+  });
+
+  it('should open on review when a schema response succeeds with no fields for an eligibility_check employment', async () => {
+    const employmentId = generateUniqueEmploymentId();
+    let lastBag: OnboardingRenderProps['onboardingBag'] | undefined;
+    server.use(
+      http.get(`*/v1/employments/${employmentId}`, () => {
+        return HttpResponse.json({
+          ...employmentDefaultResponse,
+          data: {
+            ...employmentDefaultResponse.data,
+            employment: {
+              ...employmentDefaultResponse.data.employment,
+              id: employmentId,
+              status: 'eligibility_check',
+            },
+          },
+        });
+      }),
+      http.get('*/v1/countries/:countryCode/contract_details', () => {
+        return HttpResponse.json({
+          data: {
+            type: 'object',
+            properties: {},
+          },
+        });
+      }),
+    );
+
+    mockRender.mockImplementation(
+      ({ onboardingBag }: OnboardingRenderProps) => {
+        lastBag = onboardingBag;
+        if (onboardingBag.isLoading) {
+          return <div data-testid='spinner'>Loading...</div>;
+        }
+
+        return <h1>Step: {onboardingBag.stepState.currentStep.name}</h1>;
+      },
+    );
+
+    render(
+      <OnboardingFlow
+        employmentId={employmentId}
+        skipSteps={['select_country']}
+        {...defaultProps}
+      />,
+      {
+        wrapper: TestProviders,
+      },
+    );
+
+    await screen.findByText('Step: review');
+    expect(lastBag?.isLoading).toBe(false);
+    expect(lastBag?.isEmploymentReadOnly).toBe(false);
+  });
+
   it('should override field labels using jsfModify options', async () => {
     const customSigningBonusLabel = 'Custom Signing Bonus Label';
 

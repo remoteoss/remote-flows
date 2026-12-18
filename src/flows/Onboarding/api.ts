@@ -178,8 +178,13 @@ export const useContractDetailsSchema = ({
 }): Omit<HeadlessForm, 'form'> & {
   data: JSONSchemaFormResultWithFieldsets | null;
   isLoading: boolean;
+  isError: boolean;
 } => {
-  const { data: schema, isLoading } = useQuery({
+  const {
+    data: schema,
+    isLoading,
+    isError,
+  } = useQuery({
     ...useContractDetailsSchemaOptions(countryCode, jsonSchemaVersion, query),
     enabled: options?.queryOptions?.enabled,
     select: selectContractDetailsSchema,
@@ -196,6 +201,7 @@ export const useContractDetailsSchema = ({
   return {
     data: form,
     isLoading,
+    isError,
     handleValidation,
     onValuesChange,
     parseFormValues,
@@ -215,8 +221,13 @@ export const useBasicInformationSchema = ({
 }): Omit<HeadlessForm, 'form'> & {
   data: JSONSchemaFormResultWithFieldsets | null;
   isLoading: boolean;
+  isError: boolean;
 } => {
-  const { data: schema, isLoading } = useQuery({
+  const {
+    data: schema,
+    isLoading,
+    isError,
+  } = useQuery({
     ...useBasicInformationSchemaOptions(countryCode, jsonSchemaVersion),
     enabled: options?.queryOptions?.enabled,
     select: selectBasicInformationSchema,
@@ -233,6 +244,7 @@ export const useBasicInformationSchema = ({
   return {
     data: form,
     isLoading,
+    isError,
     handleValidation,
     onValuesChange,
     parseFormValues,

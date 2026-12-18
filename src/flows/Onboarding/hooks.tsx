@@ -72,6 +72,7 @@ export const useOnboarding = ({
   const [internalCountryCode, setInternalCountryCode] = useState<string | null>(
     countryCode || null,
   );
+  const [resumedEmploymentId, setResumedEmploymentId] = useState<string>();
 
   const [
     includeEmploymentAgreementPreview,
@@ -141,8 +142,11 @@ export const useOnboarding = ({
       updateErrorContext({
         step: step.name,
       });
+      if (step.name === 'review' && internalEmploymentId) {
+        setResumedEmploymentId(internalEmploymentId);
+      }
     },
-    [updateErrorContext],
+    [updateErrorContext, internalEmploymentId],
   );
 
   const {
@@ -312,6 +316,7 @@ export const useOnboarding = ({
   const {
     data: basicInformationForm,
     isLoading: isLoadingBasicInformationForm,
+    isError: isBasicInformationSchemaError,
     handleValidation: handleBasicInformationValidation,
     onValuesChange: onBasicInformationValuesChange,
     parseFormValues: parseBasicInformationValues,
@@ -353,6 +358,7 @@ export const useOnboarding = ({
   const {
     data: contractDetailsForm,
     isLoading: isLoadingContractDetailsForm,
+    isError: isContractDetailsSchemaError,
     handleValidation: handleContractDetailsValidation,
     onValuesChange: onContractDetailsValuesChange,
     parseFormValues: parseContractDetailsValues,
@@ -487,12 +493,18 @@ export const useOnboarding = ({
           isLoadingEmploymentAgreementPreview,
           employmentId,
           employmentStatus: employmentStatus,
-          basicInformationFields: stepFields.basic_information,
-          contractDetailsFields: stepFields.contract_details,
+          hasBasicInformationForm: Boolean(basicInformationForm),
+          hasContractDetailsForm: Boolean(contractDetailsForm),
           currentStepName: currentStepName,
           arePreOnboardingRequirementsFulfilled,
           isLoadingOnboardingReservesStatus,
           shouldFreezeEmploymentData,
+          shouldResumeOnReview:
+            employmentStatus === 'eligibility_check' &&
+            resumedEmploymentId !== internalEmploymentId,
+          hasSchemaError:
+            (isBasicInformationSchemaError && !basicInformationForm) ||
+            (isContractDetailsSchemaError && !contractDetailsForm),
         }),
       [
         isLoadingBasicInformationForm,
@@ -508,12 +520,16 @@ export const useOnboarding = ({
         isLoadingEmploymentAgreementPreview,
         employmentId,
         employmentStatus,
-        stepFields.basic_information,
-        stepFields.contract_details,
+        basicInformationForm,
+        contractDetailsForm,
         currentStepName,
         arePreOnboardingRequirementsFulfilled,
         isLoadingOnboardingReservesStatus,
         shouldFreezeEmploymentData,
+        resumedEmploymentId,
+        internalEmploymentId,
+        isBasicInformationSchemaError,
+        isContractDetailsSchemaError,
       ],
     );
 
