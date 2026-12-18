@@ -67,13 +67,5 @@ export function ContractDetailsStep({
     }
   };
 
-  return (
-    <OnboardingForm
-      defaultValues={
-        onboardingBag.stepState.values?.contract_details ||
-        onboardingBag.initialValues.contract_details
-      }
-      onSubmit={handleSubmit}
-    />
-  );
+  return <OnboardingForm onSubmit={handleSubmit} />;
 }

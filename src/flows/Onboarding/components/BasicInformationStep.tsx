@@ -69,11 +69,5 @@ export function BasicInformationStep({
     }
   };
 
-  const initialValues =
-    onboardingBag.stepState.values?.basic_information ||
-    onboardingBag.initialValues.basic_information;
-
-  return (
-    <OnboardingForm defaultValues={initialValues} onSubmit={handleSubmit} />
-  );
+  return <OnboardingForm onSubmit={handleSubmit} />;
 }

@@ -61,11 +61,5 @@ export function SelectCountryStep({
     }
   };
 
-  const initialValues =
-    onboardingBag.stepState.values?.select_country ||
-    onboardingBag.initialValues.select_country;
-
-  return (
-    <OnboardingForm defaultValues={initialValues} onSubmit={handleSubmit} />
-  );
+  return <OnboardingForm onSubmit={handleSubmit} />;
 }

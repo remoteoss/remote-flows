@@ -8,5 +8,5 @@ export function PreviewEmploymentAgreementStep() {
     onboardingBag?.next();
   };
 
-  return <OnboardingForm defaultValues={{}} onSubmit={handleSubmit} />;
+  return <OnboardingForm onSubmit={handleSubmit} />;
 }

@@ -170,32 +170,23 @@ export const buildStepInitialValues = ({
   engagementAgreementDetailsInitialValues: FieldValues;
   contractDetailsInitialValues: FieldValues;
   benefitsInitialValues: FieldValues;
-}) => {
-  if (employment) {
-    return {
-      select_country: selectCountryInitialValues,
-      // Ack fields are not stored in the DB, so enable them when reopening an existing employment
-      basic_information: enableAckFields(
+}) => ({
+  select_country: selectCountryInitialValues,
+  // Ack fields are not stored in the DB, so enable them when reopening an existing employment
+  basic_information: employment
+    ? enableAckFields(
         stepFields.basic_information,
         basicInformationInitialValues,
-      ),
-      engagement_agreement_details: engagementAgreementDetailsInitialValues,
-      contract_details:
-        employment.contract_details !== null
-          ? enableAckFields(
-              stepFields.contract_details,
-              contractDetailsInitialValues,
-            )
-          : contractDetailsInitialValues,
-      benefits: benefitsInitialValues,
-      employment_agreement_preview: {},
-    };
-  }
-  return {
-    select_country: selectCountryInitialValues,
-    basic_information: basicInformationInitialValues,
-    contract_details: contractDetailsInitialValues,
-    benefits: benefitsInitialValues,
-    employment_agreement_preview: {},
-  };
-};
+      )
+    : basicInformationInitialValues,
+  engagement_agreement_details: engagementAgreementDetailsInitialValues,
+  contract_details:
+    employment && employment.contract_details !== null
+      ? enableAckFields(
+          stepFields.contract_details,
+          contractDetailsInitialValues,
+        )
+      : contractDetailsInitialValues,
+  benefits: benefitsInitialValues,
+  employment_agreement_preview: {},
+});

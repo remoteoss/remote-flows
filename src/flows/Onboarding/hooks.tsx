@@ -1,3 +1,4 @@
+import { getStepValues } from '@remoteoss/remote-flows-core';
 import { ValidationResult } from '@remoteoss/remote-json-schema-form-kit';
 import { EmploymentCreateParams, EmploymentFullParams } from '@/src/client';
 import { useStepState, Step } from '@/src/common/useStepState';
@@ -150,7 +151,6 @@ export const useOnboarding = ({
   );
 
   const {
-    fieldValues,
     stepState,
     setFieldValues,
     previousStep,
@@ -472,6 +472,16 @@ export const useOnboarding = ({
       employment,
       stepFields,
     ],
+  );
+
+  const fieldValues = useMemo(
+    () =>
+      getStepValues(
+        stepState,
+        currentStepName,
+        initialValues[currentStepName as keyof typeof initialValues],
+      ),
+    [stepState, currentStepName, initialValues],
   );
 
   const { isLoading, isNavigatingToReview, isEmploymentReadOnly, canInvite } =

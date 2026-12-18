@@ -72,13 +72,5 @@ export function EngagementAgreementDetailsStep({
     }
   };
 
-  const initialValues =
-    (onboardingBag.stepState.values?.engagement_agreement_details as Record<
-      string,
-      unknown
-    >) || onboardingBag.initialValues.engagement_agreement_details;
-
-  return (
-    <OnboardingForm defaultValues={initialValues} onSubmit={handleSubmit} />
-  );
+  return <OnboardingForm onSubmit={handleSubmit} />;
 }
