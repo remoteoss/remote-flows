@@ -11,18 +11,14 @@ import { StepKeys } from '@/src/flows/Onboarding/utils';
 
 type UseBenefitsStepParams = {
   employmentId?: string;
-  currentStepName: StepKeys;
   stepValues?: Partial<Record<StepKeys, FieldValues>> | null;
-  fieldValues: FieldValues;
   onboardingInitialValues?: OnboardingFlowProps['initialValues'];
   options?: OnboardingFlowProps['options'];
 };
 
 export const useBenefitsStep = ({
   employmentId,
-  currentStepName,
   stepValues,
-  fieldValues,
   onboardingInitialValues,
   options,
 }: UseBenefitsStepParams) => {
@@ -45,16 +41,10 @@ export const useBenefitsStep = ({
     parseFormValues,
   } = useBenefitOffersSchema(employmentId as string, savedValues, options);
 
-  const initialValuesBenefitOffers = useMemo(() => {
-    if (currentStepName === 'benefits') {
-      const benefitsFormValues = {
-        ...stepValues?.benefits,
-        ...fieldValues,
-      };
-      return mergeWith({}, benefitOffers, benefitsFormValues);
-    }
-    return {};
-  }, [currentStepName, benefitOffers, stepValues, fieldValues]);
+  const initialValuesBenefitOffers = useMemo(
+    () => mergeWith({}, benefitOffers, stepValues?.benefits),
+    [benefitOffers, stepValues?.benefits],
+  );
 
   const fields = useMemo(() => schema?.fields || [], [schema?.fields]);
 

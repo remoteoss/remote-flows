@@ -8,7 +8,7 @@ import {
   isKnownHiringModel,
 } from '@/src/flows/Onboarding/hiringModels';
 import { Employment, OnboardingFlowProps } from '@/src/flows/Onboarding/types';
-import { Step } from '@/src/flows/useStepState';
+import type { Step } from '@remoteoss/remote-flows-core';
 import { JSFField, JSFFields } from '@/src/types/remoteFlows';
 import { createStatementProperty } from '@/src/components/form/jsf-utils/createFields';
 

@@ -1,6 +1,6 @@
 import { ValidationResult } from '@remoteoss/remote-json-schema-form-kit';
 import { EmploymentCreateParams, EmploymentFullParams } from '@/src/client';
-import { useStepState, Step } from '@/src/flows/useStepState';
+import { useStepState, Step } from '@/src/common/useStepState';
 import { getDefaultHiringModel } from '@/src/flows/Onboarding/hiringModels';
 import {
   getContractDetailsSchemaVersion,
@@ -385,9 +385,7 @@ export const useOnboarding = ({
     parseFormValues: parseBenefitsValues,
   } = useBenefitsStep({
     employmentId: internalEmploymentId,
-    currentStepName: stepState.currentStep.name,
     stepValues: stepState.values,
-    fieldValues,
     onboardingInitialValues,
     options,
   });
@@ -748,26 +746,26 @@ export const useOnboarding = ({
 
   const checkFieldUpdates = useCallback(
     async (values: FieldValues) => {
-      setFieldValues(values);
-      if (stepState.currentStep.name === 'select_country') {
+      setFieldValues(values, currentStepName);
+      if (currentStepName === 'select_country') {
         await onSelectCountryValuesChange(values);
       }
-      if (stepState.currentStep.name === 'basic_information') {
+      if (currentStepName === 'basic_information') {
         await onBasicInformationValuesChange(values);
       }
-      if (stepState.currentStep.name === 'engagement_agreement_details') {
+      if (currentStepName === 'engagement_agreement_details') {
         await onEngagementAgreementDetailsValuesChange(values);
       }
-      if (stepState.currentStep.name === 'benefits') {
+      if (currentStepName === 'benefits') {
         await onBenefitsValuesChange(values);
       }
-      if (stepState.currentStep.name === 'contract_details') {
+      if (currentStepName === 'contract_details') {
         await onContractDetailsValuesChange(values);
       }
     },
     [
       setFieldValues,
-      stepState,
+      currentStepName,
       onSelectCountryValuesChange,
       onBasicInformationValuesChange,
       onEngagementAgreementDetailsValuesChange,
@@ -829,7 +827,11 @@ export const useOnboarding = ({
     /**
      * Current step state containing the current step and total number of steps
      */
-    stepState,
+    stepState: stepState as {
+      currentStep: Step<StepKeys>;
+      totalSteps: number;
+      values: Record<StepKeys, FieldValues> | null;
+    },
     /**
      * Array of form fields from the onboarding schema
      */
