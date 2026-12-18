@@ -1,22 +1,16 @@
 import { ValidationResult } from '@remoteoss/remote-json-schema-form-kit';
-import {
-  Employment,
-  EmploymentCreateParams,
-  EmploymentFullParams,
-} from '@/src/client';
-import { JSFFields, NestedMeta } from '@/src/types/remoteFlows';
+import { EmploymentCreateParams, EmploymentFullParams } from '@/src/client';
+import { NestedMeta } from '@/src/types/remoteFlows';
 import { useStepState, Step } from '@/src/flows/useStepState';
 import { getDefaultHiringModel } from '@/src/flows/Onboarding/hiringModels';
 import {
-  disabledInviteButtonEmploymentStatus,
   getContractDetailsSchemaVersion,
   getBasicInformationSchemaVersion,
-  reviewStepAllowedEmploymentStatus,
   buildSteps,
   StepKeys,
 } from '@/src/flows/Onboarding/utils';
 import { prettifyFormValues } from '@/src/lib/utils';
-import { getInitialValues, enableAckFields } from '@/src/components/form/utils';
+import { getInitialValues } from '@/src/components/form/utils';
 import { mutationToPromise } from '@/src/lib/mutations';
 import { FieldValues } from 'react-hook-form';
 import { OnboardingFlowProps } from '@/src/flows/Onboarding/types';
@@ -35,7 +29,6 @@ import {
   useUpsertContractEligibility,
 } from '@/src/flows/Onboarding/api';
 import { JSFModify } from '@/src/flows/types';
-import { JSFFieldset } from '@/src/types/remoteFlows';
 import { useErrorReporting } from '@/src/components/error-handling/useErrorReporting';
 import { useEmploymentQuery } from '@/src/common/api/employment';
 import { useBenefitsStep } from '@/src/flows/Onboarding/hooks/useBenefitsStep';
@@ -43,97 +36,13 @@ import { useContractDetailsJsfModify } from '@/src/flows/Onboarding/hooks/useCon
 import { useEngagementAgreementDetails } from '@/src/flows/Onboarding/hooks/useEngagementAgreementDetails';
 import { useJobTitleEligibilityCheck } from '@/src/flows/Onboarding/hooks/useJobTitleEligibilityCheck';
 import { usePreOnboardingRequirementsState } from '@/src/flows/Onboarding/hooks/usePreOnboardingRequirementsState';
+import {
+  buildStepInitialValues,
+  buildStepMetadata,
+  getLoadingStates,
+} from '@/src/flows/Onboarding/stepState';
 
 type OnboardingHookProps = Omit<OnboardingFlowProps, 'render'>;
-
-const getLoadingStates = ({
-  isLoadingBasicInformationForm,
-  isLoadingContractDetailsForm,
-  isLoadingEngagementAgreementDetails,
-  isLoadingEmploymentAgreementPreview,
-  isLoadingEmploymentEngagementAgreementDetails,
-  isLoadingEmployment,
-  isLoadingBenefitsOffersSchema,
-  isLoadingBenefitOffers,
-  isLoadingCompany,
-  isLoadingCountries,
-  employmentStatus,
-  employmentId,
-  currentStepName,
-  basicInformationFields,
-  contractDetailsFields,
-  arePreOnboardingRequirementsFulfilled,
-  isLoadingOnboardingReservesStatus,
-  isLoadingPreOnboardingRequirements,
-  shouldFreezeEmploymentData,
-}: {
-  isLoadingBasicInformationForm: boolean;
-  isLoadingContractDetailsForm: boolean;
-  isLoadingEngagementAgreementDetails: boolean;
-  isLoadingEmploymentEngagementAgreementDetails: boolean;
-  isLoadingEmployment: boolean;
-  isLoadingBenefitsOffersSchema: boolean;
-  isLoadingBenefitOffers: boolean;
-  isLoadingCompany: boolean;
-  isLoadingCountries: boolean;
-  isLoadingEmploymentAgreementPreview: boolean;
-  isLoadingPreOnboardingRequirements: boolean;
-  employmentStatus?: Employment['status'];
-  employmentId?: string;
-  currentStepName: string;
-  basicInformationFields: JSFFields;
-  contractDetailsFields: JSFFields;
-  arePreOnboardingRequirementsFulfilled: boolean;
-  isLoadingOnboardingReservesStatus: boolean;
-  shouldFreezeEmploymentData: boolean;
-}) => {
-  const initialLoading =
-    isLoadingBasicInformationForm ||
-    isLoadingContractDetailsForm ||
-    isLoadingEngagementAgreementDetails ||
-    isLoadingEmploymentEngagementAgreementDetails ||
-    isLoadingEmployment ||
-    isLoadingBenefitsOffersSchema ||
-    isLoadingBenefitOffers ||
-    isLoadingCompany ||
-    isLoadingCountries ||
-    isLoadingEmploymentAgreementPreview ||
-    isLoadingPreOnboardingRequirements ||
-    isLoadingOnboardingReservesStatus;
-
-  // employment needs to be readonly if its one of the following conditions is met:
-  // - the employment status is in the review step allowed employment status list
-  // - the employment data is frozen by a pre-onboarding requirement
-  const isEmploymentReadOnly =
-    (employmentStatus &&
-      reviewStepAllowedEmploymentStatus.includes(employmentStatus)) ||
-    shouldFreezeEmploymentData;
-
-  const canInvite =
-    employmentStatus &&
-    !disabledInviteButtonEmploymentStatus.includes(employmentStatus) &&
-    arePreOnboardingRequirementsFulfilled;
-
-  const shouldHandleReadOnlyEmployment = Boolean(
-    employmentId && isEmploymentReadOnly && currentStepName !== 'review',
-  );
-
-  const isLoading = initialLoading || shouldHandleReadOnlyEmployment;
-
-  const isNavigatingToReview = Boolean(
-    shouldHandleReadOnlyEmployment &&
-    !initialLoading &&
-    basicInformationFields.length > 0 &&
-    contractDetailsFields.length > 0,
-  );
-
-  return {
-    isLoading,
-    isNavigatingToReview,
-    isEmploymentReadOnly,
-    canInvite,
-  };
-};
 
 const useJsfV1ContractDetails = ({
   countryCode,
@@ -510,67 +419,25 @@ export const useOnboarding = ({
     options,
   });
 
-  const stepFields: Record<StepKeys, JSFFields> = useMemo(
-    () => ({
-      select_country: selectCountryForm?.fields || [],
-      basic_information: basicInformationForm?.fields || [],
-      engagement_agreement_details:
-        engagementAgreementDetailsSchema?.fields || [],
-      contract_details: contractDetailsForm?.fields || [],
-      benefits: benefitOffersSchema?.fields || [],
-      employment_agreement_preview: [],
-      review: [],
-    }),
+  const {
+    fields: stepFields,
+    fieldsets: stepFieldsWithFlatFieldsets,
+    presentation: stepPresentation,
+  } = useMemo(
+    () =>
+      buildStepMetadata({
+        selectCountryForm,
+        basicInformationForm,
+        engagementAgreementDetailsSchema,
+        contractDetailsForm,
+        benefitOffersSchema,
+      }),
     [
-      selectCountryForm?.fields,
-      basicInformationForm?.fields,
-      contractDetailsForm?.fields,
-      benefitOffersSchema?.fields,
-      engagementAgreementDetailsSchema?.fields,
-    ],
-  );
-
-  const stepFieldsWithFlatFieldsets: Record<
-    StepKeys,
-    JSFFieldset | null | undefined
-  > = useMemo(
-    () => ({
-      select_country: null,
-      basic_information: basicInformationForm?.meta['x-jsf-fieldsets'],
-      engagement_agreement_details:
-        engagementAgreementDetailsSchema?.meta['x-jsf-fieldsets'],
-      contract_details: contractDetailsForm?.meta['x-jsf-fieldsets'],
-      benefits: null,
-      employment_agreement_preview: null,
-      review: null,
-    }),
-    [
-      basicInformationForm?.meta,
-      engagementAgreementDetailsSchema?.meta,
-      contractDetailsForm?.meta,
-    ],
-  );
-
-  const stepPresentation: Record<
-    StepKeys,
-    Record<string, unknown> | null | undefined
-  > = useMemo(
-    () => ({
-      select_country: selectCountryForm?.meta?.['x-jsf-presentation'],
-      basic_information: basicInformationForm?.meta?.['x-jsf-presentation'],
-      engagement_agreement_details:
-        engagementAgreementDetailsSchema?.meta?.['x-jsf-presentation'],
-      contract_details: contractDetailsForm?.meta?.['x-jsf-presentation'],
-      benefits: benefitOffersSchema?.meta?.['x-jsf-presentation'],
-      employment_agreement_preview: null,
-      review: null,
-    }),
-    [
-      selectCountryForm?.meta,
-      basicInformationForm?.meta,
-      engagementAgreementDetailsSchema?.meta,
-      contractDetailsForm?.meta,
-      benefitOffersSchema?.meta,
+      selectCountryForm,
+      basicInformationForm,
+      engagementAgreementDetailsSchema,
+      contractDetailsForm,
+      benefitOffersSchema,
     ],
   );
 
@@ -614,45 +481,27 @@ export const useOnboarding = ({
     [stepFields.contract_details, contractDetailsSavedValues],
   );
 
-  const initialValues = useMemo(() => {
-    if (employment) {
-      return {
-        select_country: selectCountryInitialValues,
-        // We don't store ack fields in the db, eg "ack_start_date_ammendment" for Argentina, and therefore is not returned in the employment response
-        // So when an employmentId exists, it means that the user has already started the onboarding process, and we need to enable the ack fields
-        basic_information: enableAckFields(
-          stepFields['basic_information'],
-          basicInformationInitialValues,
-        ),
-        engagement_agreement_details: engagementAgreementDetailsInitialValues,
-        contract_details:
-          // if contract details is null, it means it has not been filled yet, so we can't enable the ack fields
-          employment?.contract_details !== null
-            ? enableAckFields(
-                stepFields['contract_details'],
-                contractDetailsInitialValues,
-              )
-            : contractDetailsInitialValues,
-        benefits: benefitsInitialValues,
-        employment_agreement_preview: {},
-      };
-    }
-    return {
-      select_country: selectCountryInitialValues,
-      basic_information: basicInformationInitialValues,
-      contract_details: contractDetailsInitialValues,
-      benefits: benefitsInitialValues,
-      employment_agreement_preview: {},
-    };
-  }, [
-    selectCountryInitialValues,
-    basicInformationInitialValues,
-    engagementAgreementDetailsInitialValues,
-    contractDetailsInitialValues,
-    benefitsInitialValues,
-    employment,
-    stepFields,
-  ]);
+  const initialValues = useMemo(
+    () =>
+      buildStepInitialValues({
+        employment,
+        stepFields,
+        selectCountryInitialValues,
+        basicInformationInitialValues,
+        engagementAgreementDetailsInitialValues,
+        contractDetailsInitialValues,
+        benefitsInitialValues,
+      }),
+    [
+      selectCountryInitialValues,
+      basicInformationInitialValues,
+      engagementAgreementDetailsInitialValues,
+      contractDetailsInitialValues,
+      benefitsInitialValues,
+      employment,
+      stepFields,
+    ],
+  );
 
   const { isLoading, isNavigatingToReview, isEmploymentReadOnly, canInvite } =
     useMemo(
