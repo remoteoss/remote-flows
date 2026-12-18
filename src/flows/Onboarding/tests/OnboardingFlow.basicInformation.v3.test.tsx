@@ -1,121 +1,33 @@
-import { server } from '@/src/tests/server';
-import {
-  render,
-  screen,
-  waitFor,
-  waitForElementToBeRemoved,
-} from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
+
 import { getYearMonthDate } from '@/src/common/dates';
-import { OnboardingFlow } from '@/src/flows/Onboarding/OnboardingFlow';
 import {
-  basicInformationSchemaV3Portugal,
   basicInformationSchemaV3Korea,
-  employmentDefaultResponse,
-  employmentUpdatedResponse,
+  basicInformationSchemaV3Portugal,
   contractDetailsSchemaV1Portugal,
+  employmentUpdatedResponse,
 } from '@/src/flows/Onboarding/tests/fixtures';
+import { generateUniqueEmploymentId } from '@/src/flows/Onboarding/tests/helpers';
+import {
+  createEmploymentResponse,
+  renderOnboardingFlow,
+} from '@/src/flows/Onboarding/tests/testHarness';
+import { server } from '@/src/tests/server';
 import {
   fillDatePickerByTestId,
   fillRadio,
   queryClient,
-  TestProviders,
 } from '@/src/tests/testHelpers';
-import { OnboardingRenderProps } from '@/src/flows/Onboarding/types';
-import { $TSFixMe } from '@/src/types/remoteFlows';
-import { generateUniqueEmploymentId } from '@/src/flows/Onboarding/tests/helpers';
-
-const mockOnSubmit = vi.fn();
-const mockOnSuccess = vi.fn();
-const mockOnError = vi.fn();
 
 describe('OnboardingFlow - Basic Information v3', () => {
-  const MultiStepFormWithoutCountry = ({
-    components,
-    onboardingBag,
-  }: $TSFixMe) => {
-    const {
-      BasicInformationStep,
-      ContractDetailsStep,
-      SubmitButton,
-      BackButton,
-    } = components;
-
-    if (onboardingBag.isLoading) {
-      return <div data-testid='spinner'>Loading...</div>;
-    }
-
-    switch (onboardingBag.stepState.currentStep.name) {
-      case 'basic_information':
-        return (
-          <>
-            <BasicInformationStep
-              onSubmit={mockOnSubmit}
-              onSuccess={mockOnSuccess}
-              onError={mockOnError}
-            />
-            <SubmitButton>Next Step</SubmitButton>
-          </>
-        );
-      case 'contract_details':
-        return (
-          <>
-            <ContractDetailsStep
-              onSubmit={mockOnSubmit}
-              onSuccess={mockOnSuccess}
-              onError={mockOnError}
-            />
-            <BackButton>Back</BackButton>
-            <SubmitButton>Next Step</SubmitButton>
-          </>
-        );
-    }
-
-    return null;
-  };
-  const mockRender = vi.fn(
-    ({ onboardingBag, components }: OnboardingRenderProps) => {
-      const currentStepIndex = onboardingBag.stepState.currentStep.index;
-
-      const steps: Record<number, string> = {
-        [0]: 'Basic Information',
-        [1]: 'Contract Details',
-      };
-
-      return (
-        <>
-          <h1>Step: {steps[currentStepIndex]}</h1>
-          <MultiStepFormWithoutCountry
-            onboardingBag={onboardingBag}
-            components={components}
-          />
-        </>
-      );
-    },
-  );
-  const defaultProps = {
-    companyId: '1234',
-    options: {},
-    render: mockRender,
-  };
-
   beforeEach(() => {
     vi.clearAllMocks();
     queryClient.clear();
 
     server.use(
       http.get('*/v1/employments/:id', ({ params }) => {
-        const employmentId = params?.id;
-        return HttpResponse.json({
-          ...employmentDefaultResponse,
-          data: {
-            ...employmentDefaultResponse.data,
-            employment: {
-              ...employmentDefaultResponse.data.employment,
-              id: employmentId,
-            },
-          },
-        });
+        return HttpResponse.json(createEmploymentResponse({ id: params?.id }));
       }),
     );
   });
@@ -133,22 +45,17 @@ describe('OnboardingFlow - Basic Information v3', () => {
     });
 
     it('should render the basic information form correctly', async () => {
-      render(
-        <OnboardingFlow
-          {...defaultProps}
-          countryCode='PRT'
-          skipSteps={['select_country']}
-          options={{
-            jsonSchemaVersion: {
-              employment_basic_information: 3,
-            },
-          }}
-        />,
-        { wrapper: TestProviders },
-      );
+      renderOnboardingFlow({
+        countryCode: 'PRT',
+        skipSteps: ['select_country'],
+        options: {
+          jsonSchemaVersion: {
+            employment_basic_information: 3,
+          },
+        },
+      });
 
       await screen.findByText(/Step: Basic Information/i);
-      await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
 
       await waitFor(() => {
         expect(screen.getByLabelText(/Full name/i)).toBeInTheDocument();
@@ -168,27 +75,22 @@ describe('OnboardingFlow - Basic Information v3', () => {
         http.patch('*/v1/employments/*', async ({ request }) => {
           const body = await request.json();
           patchSpy(body);
-          return HttpResponse.json(employmentUpdatedResponse); // ← Use updated response
+          return HttpResponse.json(employmentUpdatedResponse);
         }),
       );
 
-      render(
-        <OnboardingFlow
-          {...defaultProps}
-          employmentId={generateUniqueEmploymentId()} // ← This triggers PATCH
-          countryCode='PRT'
-          skipSteps={['select_country']}
-          options={{
-            jsonSchemaVersion: {
-              employment_basic_information: 3,
-            },
-          }}
-        />,
-        { wrapper: TestProviders },
-      );
+      renderOnboardingFlow({
+        employmentId: generateUniqueEmploymentId(),
+        countryCode: 'PRT',
+        skipSteps: ['select_country'],
+        options: {
+          jsonSchemaVersion: {
+            employment_basic_information: 3,
+          },
+        },
+      });
 
       await screen.findByText(/Step: Basic Information/i);
-      await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
 
       // Form will be pre-filled from employmentDefaultResponse
       // Just modify one field to trigger the update
@@ -255,22 +157,17 @@ describe('OnboardingFlow - Basic Information v3', () => {
     });
 
     it('should render the basic information form correctly', async () => {
-      render(
-        <OnboardingFlow
-          {...defaultProps}
-          countryCode='KOR'
-          skipSteps={['select_country']}
-          options={{
-            jsonSchemaVersion: {
-              employment_basic_information: 3,
-            },
-          }}
-        />,
-        { wrapper: TestProviders },
-      );
+      renderOnboardingFlow({
+        countryCode: 'KOR',
+        skipSteps: ['select_country'],
+        options: {
+          jsonSchemaVersion: {
+            employment_basic_information: 3,
+          },
+        },
+      });
 
       await screen.findByText(/Step: Basic Information/i);
-      await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
 
       await waitFor(() => {
         expect(screen.getByLabelText(/Full name/i)).toBeInTheDocument();

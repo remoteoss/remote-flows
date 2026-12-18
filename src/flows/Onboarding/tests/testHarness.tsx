@@ -268,10 +268,8 @@ export function renderOnboardingFlow({
   };
 }
 
-type EmploymentFixture = typeof employmentDefaultResponse.data.employment;
-
 export function createEmploymentResponse(
-  overrides: Partial<Record<keyof EmploymentFixture, unknown>> = {},
+  overrides: Record<string, unknown> = {},
 ) {
   return {
     ...employmentDefaultResponse,
