@@ -108,10 +108,13 @@ export {
   createGPEmploymentMutation,
   gpFormSchemaOptions,
   gpLegalEntitiesOptions,
+  gpOnboardingStepsOptions,
   inviteGPEmployeeMutation,
   selectDefaultGPLegalEntityId,
   selectGPFormSchema,
   selectGPLegalEntities,
+  selectGPOnboardingSteps,
+  selectIsGPOnboardingComplete,
   toGPStepError,
   toGPSubmitError,
   updateGPAdministrativeDetailsMutation,
@@ -121,6 +124,10 @@ export {
 export type { GPAdminForm, GPStepError } from './api/gpAdminOnboarding';
 export type { GPOnboardingStep } from './api/gpAdminOnboarding';
 export type { GPAdminStepName } from './domains/gp-admin-onboarding/steps';
+export {
+  buildGPAdminSteps,
+  GP_ADMIN_FORM_BY_STEP,
+} from './domains/gp-admin-onboarding/steps';
 export {
   buildCreateInvoiceSchedulePayload,
   createInvoiceScheduleMutation,

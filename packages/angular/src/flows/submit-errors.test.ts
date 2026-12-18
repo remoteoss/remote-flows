@@ -205,6 +205,10 @@ beforeEach(() => {
       'https://gateway.test/v1/countries/:countryCode/global_payroll_basic_information',
       () => HttpResponse.json({ data: basicInformationSchema }),
     ),
+    http.get(
+      'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+      () => HttpResponse.json({ data: { steps: [] } }),
+    ),
   );
 });
 
@@ -240,7 +244,7 @@ describe('Global Payroll submit errors', () => {
         },
       ],
     });
-    expect(bag.step()).toBe('basic_information');
+    expect(bag.step()).toBe('select_country');
   });
 
   it('asks for a correction when every error is shown under its field', async () => {
@@ -630,8 +634,8 @@ describe('Global Payroll step callbacks', () => {
       [{ data: {} }],
       [{ status: 'invited' }],
     ]);
-    expect(steps).toEqual(['basic_information', 'contract_details', 'invite']);
-    expect(bag.step()).toBe('done');
+    expect(steps).toEqual(['select_country', 'contract_details', 'invite']);
+    expect(bag.step()).toBe('invite');
   });
 });
 
@@ -875,7 +879,7 @@ describe('Global Payroll basic information submitted again', () => {
     await ready(bag);
     await bag.onSubmit();
     await ready(bag);
-    bag.goToStep('basic_information');
+    bag.goToStep('select_country');
     await ready(bag);
     return bag;
   }
@@ -906,7 +910,7 @@ describe('Global Payroll basic information submitted again', () => {
     await bag.onSubmit();
     await ready(bag);
 
-    bag.goToStep('basic_information');
+    bag.goToStep('select_country');
     await ready(bag);
     await bag.onSubmit();
 
@@ -960,7 +964,7 @@ describe('Global Payroll basic information submitted again', () => {
 
     expect(controlOf(bag, 'name').errors).toEqual({ server: 'is invalid' });
     expect(bag.submitError()?.message).toBe('Some fields need a correction.');
-    expect(bag.step()).toBe('basic_information');
+    expect(bag.step()).toBe('select_country');
   });
 });
 
@@ -975,7 +979,7 @@ describe('Global Payroll end of the flow', () => {
     expect(bag.step()).toBe('invite');
   });
 
-  it('reaches done only once the invitation is sent', async () => {
+  it('stays on invite after sending the invitation when completion is not confirmed', async () => {
     let invitations = 0;
     server.use(
       http.post(
@@ -994,7 +998,8 @@ describe('Global Payroll end of the flow', () => {
     TestBed.tick();
 
     expect(invitations).toBe(1);
-    expect(bag.step()).toBe('done');
+    expect(bag.step()).toBe('invite');
+    expect(bag.isComplete()).toBe(false);
   });
 
   it('stays on the step the user went to while the invitation was sent', async () => {
@@ -1016,21 +1021,21 @@ describe('Global Payroll end of the flow', () => {
     const inviting = bag.sendInvite();
     await vi.waitFor(() => expect(pending.respond).toBeDefined());
 
-    bag.goToStep('basic_information');
+    bag.goToStep('select_country');
     TestBed.tick();
     pending.respond?.();
     await inviting;
     TestBed.tick();
 
     expect(onSuccess).toHaveBeenLastCalledWith({ status: 'invited' });
-    expect(bag.step()).toBe('basic_information');
+    expect(bag.step()).toBe('select_country');
   });
 
   it('cannot go straight to done', () => {
     expectTypeOf<ReturnType<typeof createGPFlow>['goToStep']>()
       .parameter(0)
       .toEqualTypeOf<
-        | 'basic_information'
+        | 'select_country'
         | 'contract_details'
         | 'administrative_details'
         | 'invite'

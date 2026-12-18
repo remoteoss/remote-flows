@@ -359,6 +359,10 @@ export function createFormStore({
     return current ? current.parse(current.group.getRawValue()) : {};
   }
 
+  function rawValues(): Values {
+    return form()?.group.getRawValue() ?? {};
+  }
+
   function isShownOnField(fieldError: NormalizedFieldError) {
     return form()?.serverErrors.isShownOnField(fieldError) ?? false;
   }
@@ -376,6 +380,7 @@ export function createFormStore({
     validate,
     submit,
     parse,
+    rawValues,
     isShownOnField,
     showServerErrors,
     clearServerErrors,

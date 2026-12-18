@@ -5,11 +5,10 @@ import { PayrollAdminOnboardingFlow } from '@remoteoss/remote-flows-angular';
 import { Alert } from '../../ui/alert';
 
 const STEP_TITLES: Record<string, string> = {
-  basic_information: '1. Basic information',
+  select_country: '1. Basic information',
   contract_details: '2. Contract details',
   administrative_details: '3. Administrative details',
   invite: '4. Invite the employee',
-  done: 'Done',
 };
 
 @Component({
@@ -47,21 +46,60 @@ const STEP_TITLES: Record<string, string> = {
             Company {{ companyId }} has no legal entity with Global Payroll
             enabled.
           </app-alert>
+        } @else if (flow.bag.isComplete()) {
+          <app-alert severity="success"> Invitation sent. </app-alert>
         } @else {
+          @if (flow.bag.onboardingStatusError(); as error) {
+            <app-alert severity="error">
+              {{ error.message }}
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="
+                  flow.bag.isFetchingOnboardingStatus() ||
+                  flow.bag.isSubmitting()
+                "
+                (click)="flow.bag.refreshOnboardingStatus()"
+              >
+                Retry status
+              </button>
+            </app-alert>
+          }
           @switch (flow.bag.step()) {
             @case ('invite') {
-              <div class="rf-actions">
-                <button
-                  mat-flat-button
-                  [disabled]="flow.bag.isSubmitting()"
-                  (click)="flow.bag.sendInvite()"
-                >
-                  Send invitation
-                </button>
-              </div>
-            }
-            @case ('done') {
-              <app-alert severity="success"> Invitation sent. </app-alert>
+              @if (flow.bag.isInvitationAccepted()) {
+                <p>
+                  Invitation sent. Onboarding completion has not been confirmed.
+                </p>
+                @if (!flow.bag.onboardingStatusError()) {
+                  <div class="rf-actions">
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      [disabled]="
+                        flow.bag.isFetchingOnboardingStatus() ||
+                        flow.bag.isSubmitting()
+                      "
+                      (click)="flow.bag.refreshOnboardingStatus()"
+                    >
+                      Refresh status
+                    </button>
+                  </div>
+                }
+              } @else if (!flow.bag.onboardingStatusError()) {
+                <div class="rf-actions">
+                  <button
+                    mat-flat-button
+                    [disabled]="
+                      flow.bag.isSubmitting() ||
+                      flow.bag.isFetchingOnboardingStatus()
+                    "
+                    (click)="flow.bag.sendInvite()"
+                  >
+                    Send invitation
+                  </button>
+                </div>
+              }
             }
             @default {
               <rf-payroll-admin-onboarding-form />
