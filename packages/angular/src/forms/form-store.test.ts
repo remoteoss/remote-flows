@@ -486,6 +486,55 @@ describe('createFormStore', () => {
     expect(store.fields()[0]?.control?.value).toBe('Ada');
   });
 
+  it('does not supply invoice defaults to an unrelated form’s dynamic defaults', () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(nameSchema),
+        options: {
+          jsfModify: {
+            fields: {
+              name: {
+                presentation: {
+                  calculateDynamicProperties: (
+                    values: Record<string, unknown>,
+                  ) => ({
+                    default:
+                      Object.keys(values).sort().join(',') ||
+                      'No supplied defaults',
+                  }),
+                },
+              },
+            },
+          },
+        },
+      }),
+    );
+    TestBed.tick();
+
+    expect(store.rawValues()).toEqual({ name: 'No supplied defaults' });
+  });
+
+  it('keeps caller overrides and schema defaults for invoice-named fields in other forms', () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal({
+          type: 'object',
+          properties: {
+            currency: { type: 'string', default: 'EUR' },
+            note: { type: 'string', default: 'Payroll note' },
+          },
+        }),
+        defaultValues: { currency: 'USD', note: '' },
+      }),
+    );
+    TestBed.tick();
+
+    expect(store.rawValues()).toEqual({
+      currency: 'USD',
+      note: 'Payroll note',
+    });
+  });
+
   it('starts a control from the values the default values function returns', () => {
     const store = TestBed.runInInjectionContext(() =>
       createFormStore({
