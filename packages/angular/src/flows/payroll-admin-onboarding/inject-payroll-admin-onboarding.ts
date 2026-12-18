@@ -2,17 +2,30 @@ import { computed, inject, linkedSignal, signal, Signal } from '@angular/core';
 import {
   injectMutation,
   injectQuery,
+  QueryClient,
 } from '@tanstack/angular-query-experimental';
 import {
+  buildGPAdminSteps,
   createGPEmploymentMutation,
+  createStepState,
+  GP_ADMIN_FORM_BY_STEP,
   type GPAdminForm,
+  type GPAdminStepName,
+  getStepValues,
+  goToNextStep,
+  goToStep as transitionToStep,
   gpFormSchemaOptions,
   type GPStepError,
   gpLegalEntitiesOptions,
+  gpOnboardingStepsOptions,
   inviteGPEmployeeMutation,
   selectDefaultGPLegalEntityId,
   selectGPFormSchema,
   selectGPLegalEntities,
+  selectGPOnboardingSteps,
+  selectIsGPOnboardingComplete,
+  setStepFieldValues,
+  type StepState,
   type SubmitError,
   toGPStepError,
   toGPSubmitError,
@@ -23,24 +36,7 @@ import {
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
 import { createFormStore } from '../../forms/form-store';
 
-export type PayrollAdminStep =
-  | 'basic_information'
-  | 'contract_details'
-  | 'administrative_details'
-  | 'invite'
-  | 'done';
-
-const FORM_BY_STEP: Partial<Record<PayrollAdminStep, GPAdminForm>> = {
-  basic_information: 'global_payroll_basic_information',
-  contract_details: 'global_payroll_contract_details',
-  administrative_details: 'global_payroll_administrative_details',
-};
-
-const NEXT_STEP: Partial<Record<PayrollAdminStep, PayrollAdminStep>> = {
-  basic_information: 'contract_details',
-  contract_details: 'administrative_details',
-  administrative_details: 'invite',
-};
+export type PayrollAdminStep = GPAdminStepName;
 
 type FormSchema = ReturnType<typeof selectGPFormSchema>;
 
@@ -60,10 +56,28 @@ export function injectPayrollAdminOnboarding({
   onError,
 }: PayrollAdminOnboardingOptions) {
   const client = inject(REMOTE_CLIENT);
+  const queryClient = inject(QueryClient);
 
-  const step = signal<PayrollAdminStep>('basic_information');
+  const steps = buildGPAdminSteps(false);
+  const state = signal(createStepState(steps));
+  const step = computed(() => state().currentStep.name);
   const employmentId = signal<string | null>(null);
   const isValidating = signal(false);
+  const isSendingInvite = signal(false);
+  const isInvitationAccepted = signal(false);
+
+  const onboardingSteps = injectQuery(() => ({
+    ...gpOnboardingStepsOptions(client, employmentId() ?? ''),
+    enabled: Boolean(employmentId()),
+    select: selectGPOnboardingSteps,
+  }));
+
+  const isComplete = computed(
+    () =>
+      Boolean(employmentId()) &&
+      onboardingSteps.isSuccess() &&
+      selectIsGPOnboardingComplete(onboardingSteps.data() ?? []),
+  );
 
   const legalEntitiesQuery = injectQuery(() => ({
     ...gpLegalEntitiesOptions(client, companyId()),
@@ -80,7 +94,7 @@ export function injectPayrollAdminOnboarding({
     selectDefaultGPLegalEntityId(legalEntities(), legalEntityId()),
   );
 
-  const currentForm = computed(() => FORM_BY_STEP[step()]);
+  const currentForm = computed(() => GP_ADMIN_FORM_BY_STEP[step()]);
 
   const schemaQuery = injectQuery(() => {
     const form = currentForm() ?? 'global_payroll_basic_information';
@@ -143,6 +157,7 @@ export function injectPayrollAdminOnboarding({
   const isSubmitting = computed(
     () =>
       isValidating() ||
+      isSendingInvite() ||
       createEmployment.isPending() ||
       updateBasicInformation.isPending() ||
       updateContractDetails.isPending() ||
@@ -165,7 +180,7 @@ export function injectPayrollAdminOnboarding({
   ): Promise<unknown> {
     const id = employmentId();
     switch (submittedStep) {
-      case 'basic_information': {
+      case 'select_country': {
         if (id) {
           const response = await updateBasicInformation.mutateAsync({
             employmentId: id,
@@ -213,6 +228,7 @@ export function injectPayrollAdminOnboarding({
     const submittedStep = step();
     const submittedSchema = schema();
     const submittedForm = currentForm();
+    const submittedValues = store.rawValues();
     clearSubmitError();
     isValidating.set(true);
     try {
@@ -222,7 +238,12 @@ export function injectPayrollAdminOnboarding({
       }
       const data = await saveStep(submittedStep, values);
       onSuccess?.(data);
-      goToNextStep(submittedStep);
+      state.update((current) =>
+        advanceStep(
+          transitionToStep(current, steps, submittedStep),
+          submittedValues,
+        ),
+      );
       return data;
     } catch (error) {
       failure.set({ error, form: submittedForm, schema: submittedSchema });
@@ -239,41 +260,66 @@ export function injectPayrollAdminOnboarding({
     }
   }
 
-  async function sendInvite() {
+  async function refreshOnboardingStatus() {
     const id = employmentId();
-    if (!id || isSubmitting()) {
+    if (!id) {
       return;
     }
-    failure.set(null);
+    await queryClient.cancelQueries({
+      queryKey: gpOnboardingStepsOptions(client, id).queryKey,
+      exact: true,
+    });
+    await onboardingSteps.refetch();
+  }
+
+  async function sendInvite() {
+    const id = employmentId();
+    if (!id || isSubmitting() || isInvitationAccepted()) {
+      return;
+    }
+    isSendingInvite.set(true);
     try {
-      const response = await invite.mutateAsync({ employmentId: id });
-      onSuccess?.(response.data);
-      if (step() === 'invite') {
-        step.set('done');
+      failure.set(null);
+      try {
+        const response = await invite.mutateAsync({ employmentId: id });
+        isInvitationAccepted.set(true);
+        onSuccess?.(response.data);
+      } catch (error) {
+        failure.set({ error });
+        onError?.(toGPStepError(error));
+        return;
       }
-    } catch (error) {
-      failure.set({ error });
-      onError?.(toGPStepError(error));
+      await refreshOnboardingStatus();
+    } finally {
+      isSendingInvite.set(false);
     }
   }
 
-  function goToNextStep(from: PayrollAdminStep) {
-    const nextStep = NEXT_STEP[from];
-    if (nextStep) {
-      step.set(nextStep);
+  function advanceStep(
+    current: StepState<PayrollAdminStep>,
+    values: Record<string, unknown>,
+  ) {
+    const next = goToNextStep(current, steps);
+    if (next === current) {
+      return current;
     }
+    return setStepFieldValues(
+      next,
+      { ...getStepValues(current), ...values },
+      current.currentStep.name,
+    );
   }
 
   function next() {
-    goToNextStep(step());
+    state.update((current) => advanceStep(current, store.rawValues()));
   }
 
-  function goToStep(target: Exclude<PayrollAdminStep, 'done'>) {
-    step.set(target);
+  function goToStep(target: PayrollAdminStep) {
+    state.update((current) => transitionToStep(current, steps, target));
   }
 
   return {
-    step: step.asReadonly(),
+    step,
     employmentId: employmentId.asReadonly(),
     legalEntityId: resolvedLegalEntityId,
     legalEntities,
@@ -281,10 +327,15 @@ export function injectPayrollAdminOnboarding({
     fields: store.fields,
     isLoading,
     loadError,
+    onboardingStatusError: onboardingSteps.error,
+    isFetchingOnboardingStatus: onboardingSteps.isFetching,
     submitError,
     isSubmitting,
+    isComplete,
+    isInvitationAccepted: isInvitationAccepted.asReadonly(),
     onSubmit,
     sendInvite,
+    refreshOnboardingStatus,
     next,
     goToStep,
   };

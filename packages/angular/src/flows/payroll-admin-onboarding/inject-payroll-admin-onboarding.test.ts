@@ -13,10 +13,12 @@ import {
 } from '@tanstack/angular-query-experimental';
 import { http, HttpResponse } from 'msw';
 import {
+  buildGPAdminSteps,
   gpFormSchemaOptions,
   gpLegalEntitiesOptions,
 } from '@remoteoss/remote-flows-core';
 import { createClient } from '@remoteoss/remote-flows-core/client/client';
+import * as stepState from '@/packages/core/src/steps/stepState';
 import { server } from '@/src/tests/server';
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
 import { injectPayrollAdminOnboarding } from './inject-payroll-admin-onboarding';
@@ -119,6 +121,10 @@ beforeEach(() => {
     http.get('https://gateway.test/v1/countries/:countryCode/:form', () =>
       HttpResponse.json({ data: basicInformationSchema }),
     ),
+    http.get(
+      'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+      () => HttpResponse.json({ data: { steps: [] } }),
+    ),
   );
 });
 
@@ -126,6 +132,7 @@ afterEach(() => {
   focusManager.setFocused(undefined);
   TestBed.resetTestingModule();
   queryClient.clear();
+  vi.restoreAllMocks();
 });
 
 afterAll(() => TestBed.resetTestEnvironment());
@@ -138,7 +145,7 @@ describe('Global Payroll submit', () => {
 
     expect(await bag.onSubmit()).toBeUndefined();
     expect(requests).toHaveLength(0);
-    expect(bag.step()).toBe('basic_information');
+    expect(bag.step()).toBe('select_country');
   });
 
   it('resolves undefined when a submit is already running', async () => {
@@ -218,19 +225,25 @@ describe('Global Payroll submit', () => {
 
   it('resolves the invitation without rejecting when it fails', async () => {
     acceptEmployment();
+    let invitations = 0;
     server.use(
       http.post(
         'https://gateway.test/v1/employments/:employmentId/invite',
-        () =>
-          HttpResponse.json(
-            { message: 'The employee was already invited.' },
-            { status: 422 },
-          ),
+        () => {
+          invitations += 1;
+          return invitations === 1
+            ? HttpResponse.json(
+                { message: 'The employee was already invited.' },
+                { status: 422 },
+              )
+            : HttpResponse.json({ status: 'invited' });
+        },
       ),
     );
     const onError = vi.fn();
     const bag = createGPFlow({ onError });
     await ready(bag);
+    expect(bag.isInvitationAccepted()).toBe(false);
     fillName(bag);
     await bag.onSubmit();
     bag.goToStep('invite');
@@ -240,6 +253,20 @@ describe('Global Payroll submit', () => {
     expect(onError).toHaveBeenCalledTimes(1);
     expect(bag.submitError()).not.toBeNull();
     expect(bag.step()).toBe('invite');
+    expect(bag.isComplete()).toBe(false);
+    expect(bag.isInvitationAccepted()).toBe(false);
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(bag.isSubmitting()).toBe(false);
+    });
+
+    await expect(bag.sendInvite()).resolves.toBeUndefined();
+
+    expect(invitations).toBe(2);
+    expect(bag.isInvitationAccepted()).toBe(true);
+    expect(bag.isComplete()).toBe(false);
+    expect(bag.submitError()).toBeNull();
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 
   it('resolves the invitation once it is sent', async () => {
@@ -250,7 +277,10 @@ describe('Global Payroll submit', () => {
         () => HttpResponse.json({ status: 'invited' }),
       ),
     );
-    const onSuccess = vi.fn();
+    const acceptedAtSuccess: boolean[] = [];
+    const onSuccess = vi.fn(() => {
+      acceptedAtSuccess.push(bag.isInvitationAccepted());
+    });
     const bag = createGPFlow({ onSuccess });
     await ready(bag);
     fillName(bag);
@@ -260,7 +290,682 @@ describe('Global Payroll submit', () => {
 
     expect(await bag.sendInvite()).toBeUndefined();
     expect(onSuccess).toHaveBeenLastCalledWith({ status: 'invited' });
-    expect(bag.step()).toBe('done');
+    expect(acceptedAtSuccess).toEqual([false, true]);
+    expect(bag.step()).toBe('invite');
+    expect(bag.isComplete()).toBe(false);
+  });
+
+  it.each([200, 503])(
+    'keeps invitation submission pending until the status refresh finishes with HTTP %s',
+    async (status) => {
+      const pending: { respond?: () => void } = {};
+      let statusRequests = 0;
+      let invitations = 0;
+      acceptEmployment();
+      server.use(
+        http.get(
+          'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+          async () => {
+            statusRequests += 1;
+            if (statusRequests === 1) {
+              return HttpResponse.json({ data: { steps: [] } });
+            }
+            await new Promise<void>((resolve) => {
+              pending.respond = resolve;
+            });
+            return status === 200
+              ? HttpResponse.json({
+                  data: {
+                    steps: [
+                      {
+                        type: 'completion',
+                        sub_steps: [{ status: 'completed' }],
+                      },
+                    ],
+                  },
+                })
+              : HttpResponse.json(
+                  { message: 'Onboarding status unavailable' },
+                  { status },
+                );
+          },
+        ),
+        http.post(
+          'https://gateway.test/v1/employments/:employmentId/invite',
+          () => {
+            invitations += 1;
+            return HttpResponse.json({ status: 'invited' });
+          },
+        ),
+      );
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+      const bag = createGPFlow({ onSuccess, onError });
+      await ready(bag);
+      fillName(bag);
+      await bag.onSubmit();
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(
+          queryClient.getQueryState([
+            'gp-admin',
+            'onboarding-steps',
+            'employment-1',
+          ])?.status,
+        ).toBe('success');
+      });
+      bag.goToStep('invite');
+      TestBed.tick();
+
+      const inviting = bag.sendInvite();
+      try {
+        await vi.waitFor(() => {
+          TestBed.tick();
+          expect(pending.respond).toBeDefined();
+          expect(queryClient.isMutating()).toBe(0);
+          expect(bag.isFetchingOnboardingStatus()).toBe(true);
+        });
+        expect(bag.isSubmitting()).toBe(true);
+        expect(onSuccess).toHaveBeenLastCalledWith({ status: 'invited' });
+        expect(await bag.sendInvite()).toBeUndefined();
+        expect(invitations).toBe(1);
+        expect(bag.isSubmitting()).toBe(true);
+      } finally {
+        pending.respond?.();
+        await expect(inviting).resolves.toBeUndefined();
+      }
+
+      expect(bag.isSubmitting()).toBe(false);
+      expect(onError).not.toHaveBeenCalled();
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(bag.isComplete()).toBe(status === 200);
+        expect(bag.loadError()).toBeNull();
+        expect(bag.onboardingStatusError()?.message ?? null).toBe(
+          status === 200 ? null : 'Onboarding status unavailable',
+        );
+        expect(bag.isFetchingOnboardingStatus()).toBe(false);
+      });
+    },
+  );
+
+  it('loads basic information for select_country and submits all three forms before invite', async () => {
+    const schemas: string[] = [];
+    const requests = acceptEmployment();
+    const updates: unknown[] = [];
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/:form',
+        ({ params }) => {
+          schemas.push(String(params.form));
+          return HttpResponse.json({ data: basicInformationSchema });
+        },
+      ),
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/:form',
+        async ({ request }) => {
+          updates.push(await request.json());
+          return HttpResponse.json({ data: {} });
+        },
+      ),
+    );
+    const bag = createGPFlow();
+    await ready(bag);
+    expect(bag.step()).toBe('select_country');
+    expect(bag.isComplete()).toBe(false);
+    expect(schemas).toEqual(['global_payroll_basic_information']);
+
+    fillName(bag);
+    await bag.onSubmit();
+    expect(bag.step()).toBe('contract_details');
+    await ready(bag);
+    fillName(bag);
+    await bag.onSubmit();
+    expect(bag.step()).toBe('administrative_details');
+    await ready(bag);
+    fillName(bag);
+    await bag.onSubmit();
+    bag.next();
+
+    expect(bag.step()).toBe('invite');
+    expect(requests).toEqual([
+      {
+        type: 'global_payroll_employee',
+        country_code: 'PRI',
+        engaged_by_entity_slug: 'entity-1',
+        basic_information: { name: 'Example' },
+      },
+    ]);
+    expect(updates).toEqual([
+      { contract_details: { name: 'Example' } },
+      { administrative_details: { name: 'Example' } },
+    ]);
+    expect(schemas).toEqual([
+      'global_payroll_basic_information',
+      'global_payroll_contract_details',
+      'global_payroll_administrative_details',
+    ]);
+  });
+
+  it('keeps raw disabled values and the pre-validation snapshot when navigation happens during a save', async () => {
+    const snapshot = vi.spyOn(stepState, 'setStepFieldValues');
+    const pending: { respond?: () => void; body?: unknown } = {};
+    let includeEarlierAnswer = true;
+    const administrativeSchema = {
+      ...basicInformationSchema,
+      properties: {
+        ...basicInformationSchema.properties,
+        amount: {
+          type: 'integer',
+          title: 'Amount',
+          'x-jsf-presentation': { inputType: 'money', currency: 'USD' },
+        },
+        payroll_reference: {
+          type: 'string',
+          title: 'Payroll reference',
+          default: 'Locked reference',
+          'x-jsf-presentation': { disabled: true },
+        },
+      },
+    };
+    acceptEmployment();
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_administrative_details',
+        () =>
+          HttpResponse.json({
+            data: {
+              ...administrativeSchema,
+              properties: {
+                ...administrativeSchema.properties,
+                ...(includeEarlierAnswer
+                  ? {
+                      earlier_answer: {
+                        type: 'string',
+                        default: 'Earlier answer',
+                      },
+                    }
+                  : {}),
+              },
+            },
+          }),
+      ),
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        () => HttpResponse.json({ data: {} }),
+      ),
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/administrative-details',
+        async ({ request }) => {
+          pending.body = await request.json();
+          await new Promise<void>((resolve) => {
+            pending.respond = resolve;
+          });
+          return HttpResponse.json({ data: {} });
+        },
+      ),
+    );
+    const bag = createGPFlow();
+    for (const step of ['select_country', 'contract_details']) {
+      await ready(bag);
+      expect(bag.step()).toBe(step);
+      fillName(bag);
+      await bag.onSubmit();
+    }
+    await ready(bag);
+    bag.next();
+    includeEarlierAnswer = false;
+    bag.goToStep('administrative_details');
+    TestBed.tick();
+    await queryClient.refetchQueries({
+      queryKey: gpFormSchemaOptions(
+        TestBed.inject(REMOTE_CLIENT),
+        'PRI',
+        'global_payroll_administrative_details',
+        'employment-1',
+      ).queryKey,
+      exact: true,
+    });
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(bag.fields().map((field) => field.key)).toEqual([
+        'name',
+        'amount',
+        'payroll_reference',
+      ]);
+    });
+    fillName(bag);
+    const amount = bag
+      .fields()
+      .find((field) => field.key === 'amount')!.control!;
+    amount.setValue(123.45);
+    const reference = bag
+      .fields()
+      .find((field) => field.key === 'payroll_reference')!.control!;
+    await vi.waitFor(() => expect(reference.disabled).toBe(true));
+
+    const submitting = bag.onSubmit();
+    amount.setValue(999.99);
+    bag.goToStep('select_country');
+    TestBed.tick();
+    await vi.waitFor(() => expect(pending.respond).toBeDefined());
+    pending.respond?.();
+    await submitting;
+
+    expect(pending.body).toEqual({
+      administrative_details: {
+        name: 'Example',
+        amount: 12345,
+        payroll_reference: 'Locked reference',
+      },
+    });
+    const steps = buildGPAdminSteps(false);
+    expect(snapshot).toHaveBeenLastCalledWith(
+      {
+        currentStep: steps.invite,
+        totalSteps: 4,
+        values: {
+          select_country: { name: 'Example' },
+          contract_details: { name: 'Example' },
+          administrative_details: {
+            name: '',
+            amount: '',
+            payroll_reference: 'Locked reference',
+            earlier_answer: 'Earlier answer',
+          },
+        },
+      },
+      {
+        name: 'Example',
+        amount: 123.45,
+        payroll_reference: 'Locked reference',
+        earlier_answer: 'Earlier answer',
+      },
+      'administrative_details',
+    );
+    expect(bag.step()).toBe('invite');
+    snapshot.mockClear();
+    bag.next();
+    expect(snapshot).not.toHaveBeenCalled();
+    expect(bag.step()).toBe('invite');
+  });
+
+  it.each([
+    [
+      'the first completion sub-step is completed',
+      [
+        {
+          type: 'completion',
+          sub_steps: [{ status: 'completed' }, { status: 'pending' }],
+        },
+      ],
+      true,
+    ],
+    [
+      'only a later completion sub-step is completed',
+      [
+        {
+          type: 'completion',
+          sub_steps: [{ status: 'pending' }, { status: 'completed' }],
+        },
+      ],
+      false,
+    ],
+    [
+      'the completion step is missing',
+      [{ type: 'contract_details', sub_steps: [{ status: 'completed' }] }],
+      false,
+    ],
+  ])(
+    'refreshes completion after invitation when %s',
+    async (_, steps, expected) => {
+      let statusRequests = 0;
+      let invitations = 0;
+      server.use(
+        http.get(
+          'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+          () => {
+            statusRequests += 1;
+            return HttpResponse.json({
+              data: { steps: statusRequests === 1 ? [] : steps },
+            });
+          },
+        ),
+        http.post(
+          'https://gateway.test/v1/employments/:employmentId/invite',
+          () => {
+            invitations += 1;
+            return HttpResponse.json({ status: 'invited' });
+          },
+        ),
+      );
+      acceptEmployment();
+      const bag = createGPFlow();
+      await ready(bag);
+      expect(statusRequests).toBe(0);
+      expect(bag.isComplete()).toBe(false);
+      fillName(bag);
+      await bag.onSubmit();
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(
+          queryClient.getQueryState([
+            'gp-admin',
+            'onboarding-steps',
+            'employment-1',
+          ])?.status,
+        ).toBe('success');
+      });
+      expect(bag.isComplete()).toBe(false);
+      bag.goToStep('invite');
+      TestBed.tick();
+
+      await bag.sendInvite();
+      await bag.sendInvite();
+
+      expect(invitations).toBe(1);
+      expect(bag.isInvitationAccepted()).toBe(true);
+
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(bag.isComplete()).toBe(expected);
+      });
+
+      expect(statusRequests).toBe(2);
+      expect(bag.step()).toBe('invite');
+      expect(bag.loadError()).toBeNull();
+    },
+  );
+
+  it.each([false, true])(
+    'reports a completion-query failure separately from invitation success with cached completion %s',
+    async (cachedComplete) => {
+      let statusRequests = 0;
+      let invitations = 0;
+      server.use(
+        http.get(
+          'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+          () => {
+            statusRequests += 1;
+            if (statusRequests === 3) {
+              return HttpResponse.json({
+                data: {
+                  steps: [
+                    { type: 'completion', sub_steps: [{ status: 'pending' }] },
+                  ],
+                },
+              });
+            }
+            return (cachedComplete && statusRequests === 1) ||
+              statusRequests > 3
+              ? HttpResponse.json({
+                  data: {
+                    steps: [
+                      {
+                        type: 'completion',
+                        sub_steps: [{ status: 'completed' }],
+                      },
+                    ],
+                  },
+                })
+              : HttpResponse.json(
+                  { message: 'Onboarding status unavailable' },
+                  { status: 503 },
+                );
+          },
+        ),
+        http.post(
+          'https://gateway.test/v1/employments/:employmentId/invite',
+          () => {
+            invitations += 1;
+            return HttpResponse.json({ status: 'invited' });
+          },
+        ),
+      );
+      const employments = acceptEmployment();
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+      const bag = createGPFlow({ onSuccess, onError });
+      await ready(bag);
+      fillName(bag);
+      await bag.onSubmit();
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(
+          queryClient.getQueryState([
+            'gp-admin',
+            'onboarding-steps',
+            'employment-1',
+          ])?.status,
+        ).toBe(cachedComplete ? 'success' : 'error');
+      });
+      expect(bag.isComplete()).toBe(cachedComplete);
+      bag.goToStep('invite');
+      TestBed.tick();
+
+      await expect(bag.sendInvite()).resolves.toBeUndefined();
+
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(bag.onboardingStatusError()?.message).toBe(
+          'Onboarding status unavailable',
+        );
+        expect(bag.isComplete()).toBe(false);
+      });
+
+      expect(bag.loadError()).toBeNull();
+      expect(statusRequests).toBe(2);
+      expect(onSuccess).toHaveBeenLastCalledWith({ status: 'invited' });
+      expect(onSuccess).toHaveBeenCalledTimes(2);
+      expect(onError).not.toHaveBeenCalled();
+      expect(bag.submitError()).toBeNull();
+      expect(bag.step()).toBe('invite');
+      expect(bag.isInvitationAccepted()).toBe(true);
+
+      bag.goToStep('contract_details');
+      TestBed.tick();
+      expect(bag.isInvitationAccepted()).toBe(true);
+      bag.goToStep('invite');
+      TestBed.tick();
+
+      await bag.refreshOnboardingStatus();
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(bag.isComplete()).toBe(false);
+        expect(bag.onboardingStatusError()).toBeNull();
+        expect(bag.isFetchingOnboardingStatus()).toBe(false);
+      });
+      expect(bag.isInvitationAccepted()).toBe(true);
+      await bag.sendInvite();
+      expect(invitations).toBe(1);
+
+      await bag.refreshOnboardingStatus();
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(bag.isComplete()).toBe(true);
+        expect(bag.onboardingStatusError()).toBeNull();
+        expect(bag.isFetchingOnboardingStatus()).toBe(false);
+      });
+
+      expect(statusRequests).toBe(4);
+      expect(invitations).toBe(1);
+      expect(employments).toHaveLength(1);
+      expect(bag.employmentId()).toBe('employment-1');
+      expect(bag.step()).toBe('invite');
+      expect(bag.isInvitationAccepted()).toBe(true);
+      expect(onSuccess).toHaveBeenCalledTimes(2);
+      expect(onError).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps the contract form usable after an initial status failure without losing its values or employment', async () => {
+    const employments = acceptEmployment();
+    let contract: unknown;
+    server.use(
+      http.get(
+        'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+        () =>
+          HttpResponse.json(
+            { message: 'Onboarding status unavailable' },
+            { status: 500 },
+          ),
+      ),
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        async ({ request }) => {
+          contract = await request.json();
+          return HttpResponse.json({ data: {} });
+        },
+      ),
+    );
+    const bag = createGPFlow();
+    await ready(bag);
+    fillName(bag);
+    await bag.onSubmit();
+    await ready(bag);
+    const name = bag.fields().find((field) => field.key === 'name')!.control!;
+    name.setValue('Retained contract value');
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(
+        queryClient.getQueryState([
+          'gp-admin',
+          'onboarding-steps',
+          'employment-1',
+        ])?.status,
+      ).toBe('error');
+    });
+
+    expect(bag.loadError()).toBeNull();
+    expect(bag.onboardingStatusError()?.message).toBe(
+      'Onboarding status unavailable',
+    );
+    expect(bag.step()).toBe('contract_details');
+    await bag.refreshOnboardingStatus();
+
+    expect(bag.fields().find((field) => field.key === 'name')!.control).toBe(
+      name,
+    );
+    expect(name.value).toBe('Retained contract value');
+    expect(bag.employmentId()).toBe('employment-1');
+    await bag.onSubmit();
+
+    expect(contract).toEqual({
+      contract_details: { name: 'Retained contract value' },
+    });
+    expect(employments).toHaveLength(1);
+    expect(bag.step()).toBe('administrative_details');
+  });
+
+  it('does not refresh status before an employment exists', async () => {
+    let statusRequests = 0;
+    server.use(
+      http.get(
+        'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+        () => {
+          statusRequests += 1;
+          return HttpResponse.json({ data: { steps: [] } });
+        },
+      ),
+    );
+    const employments = acceptEmployment();
+    const bag = createGPFlow();
+    await ready(bag);
+
+    await expect(bag.refreshOnboardingStatus()).resolves.toBeUndefined();
+    TestBed.tick();
+
+    expect(statusRequests).toBe(0);
+    expect(employments).toHaveLength(0);
+    expect(bag.onboardingStatusError()).toBeNull();
+    expect(bag.isFetchingOnboardingStatus()).toBe(false);
+  });
+
+  it('starts a fresh status request after invitation while the initial request is still pending', async () => {
+    const pending: { respond?: () => void } = {};
+    let statusRequests = 0;
+    let receivedInitial: () => void = () => {};
+    const initialResponse = new Promise<void>((resolve) => {
+      receivedInitial = resolve;
+    });
+    const onResponse = ({ response }: { response: Response }) => {
+      if (response.headers.get('x-status-snapshot') === 'initial') {
+        receivedInitial();
+      }
+    };
+    const employments = acceptEmployment();
+    let invitations = 0;
+    server.use(
+      http.get(
+        'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+        async () => {
+          statusRequests += 1;
+          if (statusRequests === 1) {
+            await new Promise<void>((resolve) => {
+              pending.respond = resolve;
+            });
+            return HttpResponse.json(
+              {
+                data: {
+                  steps: [
+                    { type: 'completion', sub_steps: [{ status: 'pending' }] },
+                  ],
+                },
+              },
+              {
+                headers: { 'x-status-snapshot': 'initial' },
+              },
+            );
+          }
+          return HttpResponse.json({
+            data: {
+              steps: [
+                { type: 'completion', sub_steps: [{ status: 'completed' }] },
+              ],
+            },
+          });
+        },
+      ),
+      http.post(
+        'https://gateway.test/v1/employments/:employmentId/invite',
+        () => {
+          invitations += 1;
+          return HttpResponse.json({ status: 'invited' });
+        },
+      ),
+    );
+    const bag = createGPFlow();
+    await ready(bag);
+    fillName(bag);
+    await bag.onSubmit();
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(pending.respond).toBeDefined();
+    });
+    bag.goToStep('invite');
+    TestBed.tick();
+    server.events.on('response:mocked', onResponse);
+
+    const inviting = bag.sendInvite();
+    try {
+      await vi.waitFor(() => expect(statusRequests).toBe(2));
+      await inviting;
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(bag.isComplete()).toBe(true);
+      });
+    } finally {
+      pending.respond?.();
+      await inviting;
+      await initialResponse;
+      server.events.removeListener('response:mocked', onResponse);
+    }
+
+    TestBed.tick();
+    expect(bag.isComplete()).toBe(true);
+    expect(bag.employmentId()).toBe('employment-1');
+    expect(invitations).toBe(1);
+    expect(employments).toHaveLength(1);
   });
 });
 
