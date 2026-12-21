@@ -7,7 +7,7 @@
 - **Prototype.** The API will change between alpha releases without a deprecation period.
 - **Narrow scope.** Two flows are covered:
   - Create invoice schedule, for contractors. Previewing, updating and skipping schedules are not, and API errors are not surfaced yet.
-  - Global Payroll admin onboarding, as a proof of concept: basic information (creates the employment), contract details, administrative details and the invitation, for one country at a time. Going back a step, resuming an existing employment and the employee's own onboarding are not covered yet.
+  - Global Payroll admin onboarding, as a proof of concept: basic information (creates the employment), contract details, administrative details and the invitation, for one country at a time. Resuming an existing employment and the employee's own onboarding are not covered yet.
 - **Open for changes.** The shape of the package, the field components and the flow API are all still up for discussion. If something is awkward, missing or surprising, we want to hear it.
 - **Not for production yet.** Install it with the `alpha` tag and expect to adapt when we release.
 
@@ -121,7 +121,7 @@ protected async save(flow: PayrollAdminOnboardingFlowComponent) {
 
 ### Global Payroll steps
 
-`flow.bag.next()` moves to the step after the current one and `flow.bag.goToStep(step)` to the given step, like `next` and `goToStep` in React's admin bag. Neither saves the current form to the API. The steps are `select_country`, `contract_details`, `administrative_details` and `invite`. `select_country` collects basic information and still requires the `countryCode` input; the API form key remains `basic_information`. Submitting it again after `goToStep('select_country')` updates the employment the flow created instead of creating a second one. `next()` does nothing on `invite`.
+`flow.bag.next()` moves to the step after the current one, `flow.bag.back()` moves to the previous step, and `flow.bag.goToStep(step)` jumps to the given step, like `next`, `back` and `goToStep` in React's admin bag. None of them saves the current form to the API. The steps are `select_country`, `contract_details`, `administrative_details` and `invite`. `select_country` collects basic information and still requires the `countryCode` input; the API form key remains `basic_information`. Submitting it again after going back or calling `goToStep('select_country')` updates the employment the flow created instead of creating a second one. `next()` does nothing on `invite`, and `back()` does nothing on `select_country` or while a submission is running. Values entered on a step are kept when you move away with `onSubmit()`, `next()`, `back()` or `goToStep()` (when not submitting), and restored when you return to that step.
 
 Use `flow.bag.isComplete()` to render completion, not the current step or invitation success. It reads the employment's onboarding status and refreshes after a successful invitation. The step stays `invite` unless the user navigated elsewhere. Pending completion, missing status data or a status-query failure means incomplete, even if the invitation succeeded.
 

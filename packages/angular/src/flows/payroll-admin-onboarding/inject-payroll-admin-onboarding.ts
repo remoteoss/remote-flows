@@ -1,4 +1,11 @@
-import { computed, inject, linkedSignal, signal, Signal } from '@angular/core';
+import {
+  computed,
+  effect,
+  inject,
+  linkedSignal,
+  signal,
+  Signal,
+} from '@angular/core';
 import {
   injectMutation,
   injectQuery,
@@ -13,6 +20,7 @@ import {
   type GPAdminStepName,
   getStepValues,
   goToNextStep,
+  goToPreviousStep,
   goToStep as transitionToStep,
   gpFormSchemaOptions,
   type GPStepError,
@@ -96,25 +104,50 @@ export function injectPayrollAdminOnboarding({
 
   const currentForm = computed(() => GP_ADMIN_FORM_BY_STEP[step()]);
 
+  const requestedSchemaKey = computed(() => {
+    const form = currentForm();
+    const country = countryCode();
+    const id = employmentId() ?? undefined;
+    const needsEmployment = form !== 'global_payroll_basic_information';
+    if (!form || !country || (needsEmployment && !id)) {
+      return null;
+    }
+    return `${form}:${country}:${id ?? ''}`;
+  });
+
   const schemaQuery = injectQuery(() => {
     const form = currentForm() ?? 'global_payroll_basic_information';
-    const needsEmployment = form !== 'global_payroll_basic_information';
+    const country = countryCode();
     const id = employmentId() ?? undefined;
     return {
-      ...gpFormSchemaOptions(client, countryCode(), form, id),
-      enabled:
-        Boolean(currentForm()) &&
-        Boolean(countryCode()) &&
-        (!needsEmployment || Boolean(id)),
+      ...gpFormSchemaOptions(client, country, form, id),
+      enabled: requestedSchemaKey() !== null,
       select: selectGPFormSchema,
     };
   });
 
-  const schema = computed(() =>
-    currentForm() ? schemaQuery.data() : undefined,
+  const settledSchemaKey = signal<string | null>(null);
+  effect(() => {
+    settledSchemaKey.set(requestedSchemaKey());
+  });
+
+  const hasSettledSchema = computed(
+    () =>
+      requestedSchemaKey() !== null &&
+      settledSchemaKey() === requestedSchemaKey(),
   );
 
-  const store = createFormStore({ schema });
+  const schema = computed(() =>
+    hasSettledSchema() ? schemaQuery.data() : undefined,
+  );
+
+  const formKey = computed(() => `${step()}:${countryCode()}`);
+
+  const store = createFormStore({
+    schema,
+    key: formKey,
+    draftValues: () => getStepValues(state(), step()),
+  });
 
   const failure = linkedSignal<
     { step: PayrollAdminStep; countryCode: string },
@@ -165,13 +198,15 @@ export function injectPayrollAdminOnboarding({
       invite.isPending(),
   );
 
-  const loadError = computed(() => schemaQuery.error() ?? null);
+  const loadError = computed(() =>
+    hasSettledSchema() ? (schemaQuery.error() ?? null) : null,
+  );
 
   const isLoading = computed(
     () =>
       !companyId() ||
       legalEntitiesQuery.isPending() ||
-      (Boolean(currentForm()) && !schema() && !schemaQuery.error()),
+      (Boolean(currentForm()) && !schema() && !loadError()),
   );
 
   async function saveStep(
@@ -314,8 +349,38 @@ export function injectPayrollAdminOnboarding({
     state.update((current) => advanceStep(current, store.rawValues()));
   }
 
+  function back() {
+    if (isSubmitting()) {
+      return;
+    }
+    const current = state();
+    const previous = goToPreviousStep(current, steps);
+    if (previous === current) {
+      return;
+    }
+    const values = store.rawValues();
+    clearSubmitError();
+    state.set(
+      setStepFieldValues(
+        previous,
+        { ...getStepValues(current), ...values },
+        current.currentStep.name,
+      ),
+    );
+  }
+
   function goToStep(target: PayrollAdminStep) {
-    state.update((current) => transitionToStep(current, steps, target));
+    state.update((current) => {
+      const next = transitionToStep(current, steps, target);
+      if (target === current.currentStep.name || isSubmitting()) {
+        return next;
+      }
+      return setStepFieldValues(
+        next,
+        { ...getStepValues(current), ...store.rawValues() },
+        current.currentStep.name,
+      );
+    });
   }
 
   return {
@@ -337,6 +402,7 @@ export function injectPayrollAdminOnboarding({
     sendInvite,
     refreshOnboardingStatus,
     next,
+    back,
     goToStep,
   };
 }
