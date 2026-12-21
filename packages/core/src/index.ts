@@ -76,6 +76,7 @@ export {
   selectContractorCurrencies,
   selectContractorCurrencyCodes,
 } from './api/contractorCurrencies';
+export { countriesOptions, selectOnboardingCountries } from './api/countries';
 export {
   employmentOptions,
   isContractorOfRecord,
@@ -88,11 +89,19 @@ export {
   createEmploymentMutation,
   onboardingBasicInformationSchemaOptions,
   onboardingContractDetailsSchemaOptions,
+  selectBasicInformationSchema,
   selectCompany,
-  selectOnboardingSchema,
+  selectContractDetailsSchema,
   updateEmploymentMutation,
   upsertContractEligibilityMutation,
 } from './api/onboarding';
+export {
+  JOB_TITLE_ELIGIBILITY_RESULT_FIELD,
+  JOB_TITLE_ELIGIBILITY_SLUG_FIELD,
+  PROHIBITED_TAX_SERVICING_COUNTRIES,
+  withJobTitleEligibilityRiskAcknowledgement,
+  withoutProhibitedTaxServicingCountries,
+} from './domains/onboarding/schemaTransforms';
 export {
   convertCurrencyMutation,
   createReserveInvoiceMutation,
