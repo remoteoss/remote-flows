@@ -1,5 +1,63 @@
-import { parseValuesForValidation } from './headlessForm';
+import { createHeadlessForm, parseValuesForValidation } from './headlessForm';
 import type { JSONSchemaFormResultWithFieldsets } from '../types';
+
+describe('createHeadlessForm', () => {
+  it('skips false schema properties while converting money values', () => {
+    const form = createHeadlessForm(
+      {
+        type: 'object',
+        properties: {
+          unavailable: false,
+          salary: {
+            type: 'integer',
+            'x-jsf-presentation': { type: 'money', currency: 'CAD' },
+            'x-jsf-logic-computedAttrs': { default: 'salary_in_cents' },
+          },
+        },
+        'x-jsf-logic': {
+          computedValues: {
+            salary_in_cents: { rule: { var: 'salary' } },
+          },
+        },
+      },
+      { salary: 123.45 },
+    );
+
+    expect(
+      form.fields
+        .filter((field) => field.type === 'money')
+        .map(({ name, default: value }) => ({ name, value })),
+    ).toEqual([{ name: 'salary', value: 12345 }]);
+  });
+
+  it('skips properties without presentation metadata while converting money values', () => {
+    const form = createHeadlessForm(
+      {
+        type: 'object',
+        properties: {
+          note: { type: 'string' },
+          salary: {
+            type: 'integer',
+            'x-jsf-presentation': { inputType: 'money', currency: 'CAD' },
+            'x-jsf-logic-computedAttrs': { default: 'salary_in_cents' },
+          },
+        },
+        'x-jsf-logic': {
+          computedValues: {
+            salary_in_cents: { rule: { var: 'salary' } },
+          },
+        },
+      },
+      { salary: 123.45 },
+    );
+
+    expect(
+      form.fields
+        .filter((field) => field.type === 'money')
+        .map(({ name, default: value }) => ({ name, value })),
+    ).toEqual([{ name: 'salary', value: 12345 }]);
+  });
+});
 
 describe('parseValuesForValidation', () => {
   it('converts selected files with the converter it is given', async () => {
