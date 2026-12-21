@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 const VERSIONS_FILE = 'example/src/flows/Onboarding/jsonSchemaVersions.ts';
 const BASE_REF = 'HEAD^1';
 
-// Keep in sync with `pull_request.paths` in .github/workflows/schema-canary.yml.
+// Keep in sync with the CI schema-canary path triggers.
 // Files outside this list (docs, e2e, example app) cannot change canary results.
 export const OTHER_INPUTS = [
   'pnpm-lock.yaml',
@@ -19,13 +19,11 @@ export const OTHER_INPUTS = [
   'scripts/fill-schema.ts',
   'scripts/schema-canary.ts',
   'scripts/schema-canary-archive.ts',
-  '.github/workflows/schema-canary.yml',
 ];
 export const OTHER_INPUT_PREFIXES = [
   'packages/core/src/form/',
   'scripts/schema-canary/',
   'example/e2e/canary/',
-  '.github/actions/schema-canary-browser/',
 ];
 
 export function touchesOtherInputs(changedFiles: string[]): boolean {
