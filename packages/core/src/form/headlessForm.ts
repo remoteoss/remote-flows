@@ -16,6 +16,9 @@ import type {
 function findFieldsByType(fields: Record<string, $TSFixMe>, type: string) {
   const fieldsNames = [];
   for (const [key, value] of Object.entries(fields)) {
+    if (!isPlainObject(value) || !value['x-jsf-presentation']) {
+      continue;
+    }
     // old schemas use type, new schemas use inputType
     // as probably we need to support both for now, that's why we check both
     if (
