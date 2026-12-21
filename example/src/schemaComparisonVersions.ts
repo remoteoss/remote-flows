@@ -5,11 +5,12 @@ export const BASIC_INFO_VERSIONS: SchemaComparisonVersionOption[] = [
   { value: 3, label: 'v3' },
   { value: 4, label: 'v4' },
   { value: 5, label: 'v5' },
-  { value: 6, label: 'v6 (Recommended)' },
+  { value: 6, label: 'v6' },
+  { value: 7, label: 'v7 (Recommended)' },
 ];
 
-// AI generated from tiger
-// Last updated: 2026-11-16
+// Mirrors the SDK column of the version matrix in docs/schema-changes/eor/contract-details/countries/README.md
+// Last updated: 2026-12-18
 export const COUNTRY_CONTRACT_VERSIONS: Record<
   string,
   SchemaComparisonVersionOption[]
@@ -28,7 +29,6 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 4, label: 'v4' },
     { value: 5, label: 'v5' },
     { value: 6, label: 'v6' },
-    { value: 7, label: 'v7' },
   ],
   ARG: [
     { value: 1, label: 'v1' },
@@ -62,7 +62,6 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 6, label: 'v6' },
     { value: 7, label: 'v7' },
     { value: 8, label: 'v8' },
-    { value: 9, label: 'v9' },
   ],
   BEL: [
     { value: 1, label: 'v1' },
@@ -73,6 +72,7 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 6, label: 'v6' },
     { value: 7, label: 'v7' },
     { value: 8, label: 'v8' },
+    { value: 9, label: 'v9' },
   ],
   BGD: [
     { value: 1, label: 'v1' },
@@ -137,7 +137,6 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 6, label: 'v6' },
     { value: 7, label: 'v7' },
     { value: 8, label: 'v8' },
-    { value: 9, label: 'v9' },
   ],
   CHL: [
     { value: 1, label: 'v1' },
@@ -222,6 +221,7 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 5, label: 'v5' },
     { value: 6, label: 'v6' },
     { value: 7, label: 'v7' },
+    { value: 8, label: 'v8' },
   ],
   ECU: [
     { value: 1, label: 'v1' },
@@ -239,6 +239,7 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 4, label: 'v4' },
     { value: 5, label: 'v5' },
     { value: 6, label: 'v6' },
+    { value: 7, label: 'v7' },
   ],
   ESP: [
     { value: 1, label: 'v1' },
@@ -249,6 +250,8 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 6, label: 'v6' },
     { value: 7, label: 'v7' },
     { value: 8, label: 'v8' },
+    { value: 9, label: 'v9' },
+    { value: 10, label: 'v10' },
   ],
   EST: [
     { value: 1, label: 'v1' },
@@ -264,14 +267,7 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 4, label: 'v4' },
     { value: 5, label: 'v5' },
   ],
-  FRA: [
-    { value: 1, label: 'v1' },
-    { value: 2, label: 'v2' },
-    { value: 3, label: 'v3' },
-    { value: 4, label: 'v4' },
-    { value: 5, label: 'v5' },
-    { value: 6, label: 'v6' },
-  ],
+  FRA: [{ value: 1, label: 'v1' }],
   FRA_SAS: [
     { value: 1, label: 'v1' },
     { value: 2, label: 'v2' },
@@ -382,9 +378,6 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
   ITA: [
     { value: 1, label: 'v1' },
     { value: 2, label: 'v2' },
-    { value: 3, label: 'v3' },
-    { value: 4, label: 'v4' },
-    { value: 5, label: 'v5' },
   ],
   ITA_APL: [
     { value: 1, label: 'v1' },
@@ -521,6 +514,7 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 3, label: 'v3' },
     { value: 4, label: 'v4' },
     { value: 5, label: 'v5' },
+    { value: 6, label: 'v6' },
   ],
   NGA: [
     { value: 1, label: 'v1' },
@@ -543,6 +537,7 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 5, label: 'v5' },
     { value: 6, label: 'v6' },
     { value: 7, label: 'v7' },
+    { value: 8, label: 'v8' },
   ],
   NOR: [
     { value: 1, label: 'v1' },
@@ -564,6 +559,7 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 8, label: 'v8' },
     { value: 9, label: 'v9' },
     { value: 10, label: 'v10' },
+    { value: 11, label: 'v11' },
   ],
   PAK: [
     { value: 1, label: 'v1' },
@@ -596,6 +592,7 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 7, label: 'v7' },
     { value: 8, label: 'v8' },
     { value: 9, label: 'v9' },
+    { value: 10, label: 'v10' },
   ],
   POL: [
     { value: 1, label: 'v1' },
@@ -660,6 +657,8 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 2, label: 'v2' },
     { value: 3, label: 'v3' },
     { value: 4, label: 'v4' },
+    { value: 5, label: 'v5' },
+    { value: 6, label: 'v6' },
   ],
   SRB: [
     { value: 1, label: 'v1' },
@@ -727,6 +726,7 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 3, label: 'v3' },
     { value: 4, label: 'v4' },
     { value: 5, label: 'v5' },
+    { value: 6, label: 'v6' },
   ],
   UGA: [
     { value: 1, label: 'v1' },
@@ -751,6 +751,7 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 4, label: 'v4' },
     { value: 5, label: 'v5' },
     { value: 6, label: 'v6' },
+    { value: 7, label: 'v7' },
   ],
   USA: [
     { value: 1, label: 'v1' },
@@ -772,6 +773,7 @@ export const COUNTRY_CONTRACT_VERSIONS: Record<
     { value: 5, label: 'v5' },
     { value: 6, label: 'v6' },
     { value: 7, label: 'v7' },
+    { value: 8, label: 'v8' },
   ],
   XKX: [
     { value: 1, label: 'v1' },
