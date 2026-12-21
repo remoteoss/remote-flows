@@ -41,12 +41,14 @@ The title becomes the public commit, and the release scripts read it to pick the
 
 ## Automated accounts
 
-These are the bots and automated accounts that write to the repositories, so a maintainer knows where each comment, branch, issue or tag comes from. The scheduled reports (nightly end-to-end tests, schema canary, schema snapshots) are moving from GitHub to the internal repository: until that is done, their issues and pull requests are still on GitHub.
+These are the bots and automated accounts that write to the repositories, so a maintainer knows where each comment, branch, issue or tag comes from.
 
 In the internal repository:
 
-- The pipeline runs the checks, the coverage and bundle size reports, the preview deployments and the end-to-end tests. On `main`, it also updates the README badge values, kept in gists on GitHub.
-- An automation account posts the preview seed links on a merge request that has the `seed-preview` label (or comes from a `bump-contract-details` branch), when previews are on. Once the scheduled reports have moved, it also opens an issue when the nightly end-to-end tests fail, opens or updates an issue when the schema canary or the schema snapshots fail (and closes it when they pass again), and opens the merge request that updates the schema canary report.
+- The pipeline runs the checks, the coverage and bundle size reports, the preview deployments, the end-to-end tests, the schema canary (on matching merge requests and on schedule), the nightly end-to-end tests and the schema snapshots. On `main`, it also updates the README badge values, kept in gists on GitHub.
+- An automation account posts the preview seed links on a merge request that has the `seed-preview` label (or comes from a `bump-contract-details` branch) and opens or updates the merge request that updates the schema canary report.
+- Scheduled follow-up jobs open or update an internal ticket when a scheduled run (nightly end-to-end tests, schema canary or schema snapshots) fails, and close it when the run passes again.
+- An automated code reviewer reviews merge requests against the rules in `.opencodereview/` and can approve low-risk changes that do not touch human-review paths.
 - A release account creates the `v<version>` tag on `main` when `package.json` gets a new version. It creates no other tag: a hotfix tag is created by a maintainer, on the hotfix branch (see [DEVELOPMENT.md](./DEVELOPMENT.md#hotfix-release-from-a-specific-version)).
 - A security scan runs on every merge request and shows as a check.
 - An integration links each merge request to its internal ticket in a comment.
@@ -54,6 +56,4 @@ In the internal repository:
 On GitHub:
 
 - The mirror pushes `main` and the `v<version>` tags from the internal repository. They are not changed on GitHub directly.
-- GitHub Actions: on a new `v<version>` tag, the release workflow publishes `@remoteoss/remote-flows` to npm with provenance and creates the GitHub Release; on every push to `main`, the CI Main workflow deploys the example app, the cost calculator and the Angular app to production, without running the checks again. Until the scheduled reports have moved, it also opens the nightly, schema canary and schema snapshots issues, and a separate app opens the schema canary report pull requests.
-- Renovate opens pull requests that update dependencies. A maintainer carries the ones worth taking to the internal repository.
-- Pull requests get an automated review and the checks of the remaining GitHub workflows, which can comment on them (preview seed links, schema snapshot results).
+- GitHub Actions: on a new `v<version>` tag, the release workflow publishes `@remoteoss/remote-flows` to npm with provenance and creates the GitHub Release; on every push to `main`, the CI Main workflow deploys the example app, the cost calculator and the Angular app to production, without running the checks again; on changes to `.github/workflows/*.yml`, the security audit workflow checks the workflow files with `zizmor`.

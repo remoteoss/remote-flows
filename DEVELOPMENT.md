@@ -172,25 +172,11 @@ This generates a detailed markdown report showing:
 
 ## CI/CD
 
-### Workflows
+Merge request checks, coverage and bundle size comparisons, preview deployments, end-to-end tests, scheduled checks (nightly E2E, schema canary, schema snapshots), README badge updates and `v<version>` tag creation run in the internal repository's CI pipeline (see [CONTRIBUTING.md](./CONTRIBUTING.md#how-a-change-lands)).
 
-#### CI Workflow (`.github/workflows/ci.yml`)
+### GitHub Workflows
 
-Runs on every push and pull request:
-
-- Type checking
-- Tests
-- Build
-- Format check
-
-#### Size Check Workflow (`.github/workflows/size-check.yml`)
-
-Runs on pull requests to `main`:
-
-- Analyzes bundle size for both PR and base branch
-- Posts comparison report as PR comment
-- Fails if size limits are exceeded
-- Shows current size when comparison isn't available (e.g., when adding new features)
+Three workflows stay active on GitHub for the public mirror:
 
 #### Release Workflow (`.github/workflows/release.yml`)
 
@@ -200,49 +186,39 @@ Runs when a version tag (`v1.2.3`) reaches GitHub, never on a push to `main`:
 - Builds, tests and publishes the package to npm with provenance, unless that version is already on npm
 - Creates the GitHub release on the tag, unless it already exists
 
-The release does not bump or publish the internal core package (`@remoteoss/remote-flows-core`). Its version is changed by hand in a PR and published manually; see `packages/core/README.md`.
+The release does not bump or publish the internal core package (`@remoteoss/remote-flows-core`). Its version is changed by hand and published manually; see `packages/core/README.md`.
 
-#### PR Preview Workflow (`.github/workflows/pr-preview.yml`)
+#### Production Deploys (`.github/workflows/ci-main.yml`)
 
-Runs on pull requests carrying the `preview-pkg` label:
+Runs on every push to `main` after a merge is mirrored to GitHub:
 
-- Builds the PR and publishes it to [pkg.pr.new](https://pkg.pr.new), not to npm
-- Posts a comment on the PR with the install command, for example `npm i https://pkg.pr.new/@remoteoss/remote-flows@<pr-number>`
-- Rebuilds on every push while the label stays on the PR
-- Needs the pkg.pr.new GitHub app installed on the repository
+- Deploys the example app, the cost calculator and the Angular app to production on Vercel without re-running the checks that already passed before merge
 
-Use it to let a partner try a fix while the PR is still in review. Preview builds are not releases: they are not versioned and should not go to production.
+#### Workflow Security Audit (`.github/workflows/zizmor.yml`)
+
+Runs on pushes to `main` and pull requests that touch `.github/workflows/*.yml`:
+
+- Audits the GitHub Actions workflows with `zizmor`
 
 ### Bundle Size Reporting
 
-When you open a PR, the size-check workflow will automatically:
+On every merge request that changes the package source, `package.json`, lockfile, `tsdown.config.ts` or `.sizelimit.json`, the internal CI pipeline:
 
-1. Build and analyze your PR's bundle
-2. Build and analyze the base branch bundle
-3. Compare the two and post a detailed report
-
-The report includes:
-
-- Size changes with percentage differences
-- Current size vs limits
-- Violations (if any)
-- Largest files with changes
-- Full file breakdown in collapsible section
-
-If the comparison script doesn't exist in the base branch (e.g., when adding this feature), it will show the current PR's bundle size instead.
+1. Builds and analyzes the merge request's bundle
+2. Downloads the latest `main` bundle report (when available) and compares the two, saving the markdown report as a job artifact
+3. Fails if any size limit in `.sizelimit.json` is exceeded
 
 ### Bundle Size Badge
 
-The repository includes an automated bundle size badge in the README that updates on every push to `main`.
+The repository includes an automated bundle size badge in the README that updates when a push to `main` changes package sources or build configuration.
 
-**Badge Setup**: See [Bundle Size Badge Setup Guide](./docs/BUNDLE_SIZE_BADGE_SETUP.md) for complete setup instructions.
+**Badge Setup**: See [Bundle Size Badge Setup Guide](./docs/BUNDLE_SIZE_BADGE_SETUP.md) for the gist format and local testing instructions.
 
-The badge workflow (`.github/workflows/update-badge.yml`):
+On `main`, the internal pipeline:
 
-- Builds and analyzes the bundle on every push to `main`
-- Updates a GitHub Gist with current size and historical data
+- Builds and analyzes the bundle
+- Updates a public GitHub Gist with the current gzipped size and status color
 - Powers a shields.io badge in the README
-- Tracks the last 50 size measurements for trend analysis
 
 **Badge Colors**:
 
@@ -407,7 +383,7 @@ Follow semantic versioning:
 
 - Tree-shake unused code
 - Lazy load heavy components
-- Monitor the size report on every PR
+- Monitor the size report on every merge request
 - Consider alternatives before adding large dependencies
 
 ### Code Quality
