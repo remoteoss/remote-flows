@@ -17,6 +17,7 @@ import { useJSONSchemaForm } from '@/src/components/form/useJSONSchemaForm';
 import { Form } from '@/src/components/ui/form';
 import { JSFModify } from '@/src/flows/types';
 import { queryClient, TestProviders } from '@/src/tests/testHelpers';
+import { FORM_SCENARIOS } from '../../../packages/core/src/form/scenarios/formScenarios';
 
 const ENGINES = [
   { engine: 'jsf v0', meta: { jsfOldVersion: true } },
@@ -274,6 +275,60 @@ describe.each(ENGINES)('schema ownership on $engine', ({ meta }) => {
       await chooseInGroup(user, /Offer a signing bonus/i, 'No');
 
       expect(schema).toEqual(untouchedSchema);
+    },
+  );
+});
+
+describe.each(ENGINES)('shared form scenarios on $engine', ({ meta }) => {
+  it.each(FORM_SCENARIOS)(
+    '$name',
+    async ({ schema, initialValues, changes, expected }) => {
+      const user = userEvent.setup();
+      const onCapture = vi.fn();
+      const properties = schema.properties as Record<
+        string,
+        { title: string; oneOf?: { const: unknown; title: string }[] }
+      >;
+      render(
+        <Harness
+          schema={structuredClone(
+            meta ? { ...schema, 'x-rmt-meta': meta } : schema,
+          )}
+          strategy='buildOnce'
+          options={undefined}
+          initialValues={initialValues}
+          onCapture={onCapture}
+        />,
+        { wrapper: TestProviders },
+      );
+
+      for (const change of changes) {
+        const field = properties[change.field];
+        if (field.oneOf) {
+          const option = field.oneOf.find(
+            (option) => option.const === change.value,
+          )!;
+          await chooseInGroup(user, new RegExp(field.title), option.title);
+        } else {
+          const input = await screen.findByLabelText(field.title);
+          await user.clear(input);
+          await user.type(input, String(change.value));
+        }
+      }
+
+      await user.click(screen.getByRole('button', { name: 'Capture' }));
+      await waitFor(() => expect(onCapture).toHaveBeenCalled());
+      expect(onCapture.mock.lastCall?.[0]).toEqual(expected.parsed);
+
+      await waitFor(() => {
+        for (const [name, field] of Object.entries(properties)) {
+          if (expected.visibleFields.includes(name)) {
+            expect(screen.getByText(field.title)).toBeInTheDocument();
+          } else {
+            expect(screen.queryByText(field.title)).not.toBeInTheDocument();
+          }
+        }
+      });
     },
   );
 });
