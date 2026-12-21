@@ -41,9 +41,11 @@ Create invoice schedule's `onSubmit()` resolves a `{ status }` and never rejects
 
 `flow.bag.next()` moves to the step after the current one, `flow.bag.back()` moves to the previous step, and `flow.bag.goToStep(step)` jumps to the given step, like `next`, `back` and `goToStep` in React's admin bag. None of them saves the current form to the API. The steps are `select_country`, `contract_details`, `administrative_details` and `invite`. `select_country` collects basic information and still requires the `countryCode` input; the API form key remains `basic_information`. Submitting it again after going back or calling `goToStep('select_country')` updates the employment the flow created instead of creating a second one. `next()` does nothing on `invite`, and `back()` does nothing on `select_country` or while a submission is running. Values entered on a step are kept when you move away with `onSubmit()`, `next()`, `back()` or `goToStep()` (when not submitting), and restored when you return to that step.
 
-Use `flow.bag.isComplete()` to render completion, not the current step or invitation success. It reads the employment's onboarding status and refreshes after a successful invitation. The step stays `invite` unless the user navigated elsewhere. Pending completion, missing status data or a status-query failure means incomplete, even if the invitation succeeded.
+`flow.bag.apiSteps()` exposes the employment's onboarding steps after a successful status response, or `[]` before an employment exists, while the first request is pending or after a status-query failure. Creating the employment starts the first request. `flow.bag.isLoading()` includes this initial steps load, not background status refreshes.
 
-Render `flow.bag.onboardingStatusError()` as a nonblocking alert and keep the current form usable. `loadError()` reports only schema failures. Call `await flow.bag.refreshOnboardingStatus()` to retry the status GET without recreating the employment, sending another invitation or emitting mutation callbacks. It does nothing before an employment exists and replaces any pending status request with a fresh one.
+Use `flow.bag.isComplete()` to render completion, not the current step or invitation success. It is true only when the `completion` step's first sub-step is `completed`. Pending completion or missing completion data means incomplete. A pending first request or a status-query failure also means incomplete; a failed refresh does not reuse cached completion. The flow refreshes status after saving `select_country` for an existing employment, `contract_details` or `administrative_details`, before `onSubmit()` resolves, and after a successful invitation. The step stays `invite` after invitation unless the user navigated elsewhere.
+
+Render `flow.bag.onboardingStatusError()` as a nonblocking alert and keep the current form usable. `loadError()` reports only schema failures. Call `await flow.bag.refetchSteps()` to refresh the status GET without recreating the employment, sending another invitation or emitting mutation callbacks. `refreshOnboardingStatus()` keeps working as the same status-only refresh. Both do nothing before an employment exists and replace any pending status request with a fresh one.
 
 `flow.bag.isInvitationAccepted()` is read-only and records that the invitation POST succeeded, not that onboarding is complete. It stays true across navigation, status errors and refreshes for this flow instance. A failed invitation leaves it false and can be retried.
 
@@ -53,6 +55,7 @@ When the user moves while a step is still saving, the flow moves on from the sub
 
 Breaking changes during the alpha:
 
+- Global Payroll admin onboarding additions: `apiSteps()` and `refetchSteps()` expose onboarding status and a status-only refresh; existing `isComplete()` now reads from `apiSteps()`. `refreshOnboardingStatus()` remains available.
 - Global Payroll admin onboarding: `submitError()` was `string | null`. Use `error.message`.
 - Create invoice schedule: `submitError()` was `Error | null`. `.message` still works; `instanceof Error` and `.stack` don't.
 - Global Payroll admin onboarding: `skipToInvite()` is removed. Use `goToStep('invite')` or `next()`.

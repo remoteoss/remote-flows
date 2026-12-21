@@ -80,12 +80,10 @@ export function injectPayrollAdminOnboarding({
     select: selectGPOnboardingSteps,
   }));
 
-  const isComplete = computed(
-    () =>
-      Boolean(employmentId()) &&
-      onboardingSteps.isSuccess() &&
-      selectIsGPOnboardingComplete(onboardingSteps.data() ?? []),
+  const apiSteps = computed(() =>
+    onboardingSteps.isSuccess() ? (onboardingSteps.data() ?? []) : [],
   );
+  const isComplete = computed(() => selectIsGPOnboardingComplete(apiSteps()));
 
   const legalEntitiesQuery = injectQuery(() => ({
     ...gpLegalEntitiesOptions(client, companyId()),
@@ -206,6 +204,7 @@ export function injectPayrollAdminOnboarding({
     () =>
       !companyId() ||
       legalEntitiesQuery.isPending() ||
+      onboardingSteps.isLoading() ||
       (Boolean(currentForm()) && !schema() && !loadError()),
   );
 
@@ -221,6 +220,7 @@ export function injectPayrollAdminOnboarding({
             employmentId: id,
             basicInformation: values,
           });
+          await refetchSteps();
           return response.data;
         }
         const legalEntity = resolvedLegalEntityId();
@@ -242,6 +242,7 @@ export function injectPayrollAdminOnboarding({
           employmentId: id as string,
           contractDetails: values,
         });
+        await refetchSteps();
         return response.data;
       }
       case 'administrative_details': {
@@ -249,6 +250,7 @@ export function injectPayrollAdminOnboarding({
           employmentId: id as string,
           administrativeDetails: values,
         });
+        await refetchSteps();
         return response.data;
       }
       default:
@@ -295,16 +297,25 @@ export function injectPayrollAdminOnboarding({
     }
   }
 
-  async function refreshOnboardingStatus() {
+  let latestStepsRefresh = Promise.resolve();
+
+  async function refetchSteps() {
     const id = employmentId();
     if (!id) {
       return;
     }
-    await queryClient.cancelQueries({
-      queryKey: gpOnboardingStepsOptions(client, id).queryKey,
-      exact: true,
-    });
-    await onboardingSteps.refetch();
+    latestStepsRefresh = (async () => {
+      await queryClient.cancelQueries({
+        queryKey: gpOnboardingStepsOptions(client, id).queryKey,
+        exact: true,
+      });
+      await onboardingSteps.refetch();
+    })();
+    let observedRefresh: Promise<void>;
+    do {
+      observedRefresh = latestStepsRefresh;
+      await observedRefresh;
+    } while (observedRefresh !== latestStepsRefresh);
   }
 
   async function sendInvite() {
@@ -324,7 +335,7 @@ export function injectPayrollAdminOnboarding({
         onError?.(toGPStepError(error));
         return;
       }
-      await refreshOnboardingStatus();
+      await refetchSteps();
     } finally {
       isSendingInvite.set(false);
     }
@@ -396,11 +407,13 @@ export function injectPayrollAdminOnboarding({
     isFetchingOnboardingStatus: onboardingSteps.isFetching,
     submitError,
     isSubmitting,
+    apiSteps,
     isComplete,
     isInvitationAccepted: isInvitationAccepted.asReadonly(),
     onSubmit,
     sendInvite,
-    refreshOnboardingStatus,
+    refetchSteps,
+    refreshOnboardingStatus: refetchSteps,
     next,
     back,
     goToStep,
