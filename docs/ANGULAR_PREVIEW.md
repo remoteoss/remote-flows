@@ -156,7 +156,7 @@ When the user moves while a step is still saving, the flow moves on from the sub
 
 Extend `FieldComponent` and render the field with your own markup. It gives you:
 
-- `meta()`: the field's `label`, `description`, `required`, `disabled`, `options` (for selects, multi-selects, countries, radios and tel fields), `type` and `additionalProps` (for example the `currency` of a money field).
+- `meta()`: the field's `label`, `description`, `required`, `multiple` (`true` when the field takes several values, such as a `countries` field), `disabled`, `options` (for selects, multi-selects, countries, radios and tel fields), `type` and `additionalProps` (for example the `currency` of a money field).
 - `formControl()`: the control to bind with `[formControl]`.
 - `visibleError()`: the error message once the field has been touched or the form submitted, otherwise `null`.
 
@@ -198,7 +198,7 @@ The map is keyed by the field's type, the same keys as React's field components:
 Global Payroll admin onboarding needs a component for `text`, `email`, `number`, `money`, `date`, `tel`, `textarea`, `select`, `multi-select`, `countries`, `radio`, `checkbox`, `fieldset` and `group-array`. This list comes from the sandbox schemas of every Global Payroll country for basic and administrative details; contract details could only be checked for France, Germany and the United States. What each new one holds, as in React:
 
 - `multi-select`: an array of option values. Its value is `''` until the user picks something, so treat `''`, `null` and `undefined` as no selection, and always write an array. Angular Material's `mat-select multiple` does both. A multi-select the user never touched is left out of the request, as in React.
-- `countries`: the chosen option's `value`, a country name. Some `countries` fields take several countries, but `meta()` doesn't say which yet, so the demo shows every `countries` field as a single choice. No field component can fill a field that takes several countries until `FieldMeta` has `multiple`, which is tracked separately.
+- `countries`: the chosen option's `value`, a country name, or an array of country names when `meta().multiple` is `true`. A multiple `countries` field starts with `''` before any selection: treat `''`, `null` and `undefined` as no selection, and always write an array. The demo renders a multiple select for those fields and keeps an array value.
 - `checkbox`: `true` or `false`.
 - `tel`: the full international number, for example `+61412345678`. The demo uses a plain `type="tel"` input.
 

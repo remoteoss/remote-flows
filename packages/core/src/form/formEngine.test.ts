@@ -104,3 +104,52 @@ describe('createFormEngine', () => {
     expect(await validation?.parse(submittedValues)).toEqual(submittedValues);
   });
 });
+
+const countriesSchema = {
+  type: 'object',
+  properties: {
+    tax_servicing_countries: {
+      title: 'Tax servicing countries',
+      type: 'array',
+      items: { type: 'string', enum: ['France', 'Germany'] },
+      'x-jsf-presentation': {
+        inputType: 'countries',
+        options: [
+          { label: 'France', value: 'France' },
+          { label: 'Germany', value: 'Germany' },
+        ],
+      },
+    },
+  },
+};
+
+describe.each([
+  { engine: 'JSF v0', meta: { jsfOldVersion: true } },
+  { engine: 'JSF v1', meta: undefined },
+])('countries field on $engine', ({ meta }) => {
+  const schemaWithMeta = meta
+    ? { ...countriesSchema, 'x-rmt-meta': meta }
+    : countriesSchema;
+
+  it('reports the field as multiple', () => {
+    const form = createFormEngine().sync(schemaWithMeta);
+    const node = form?.nodes.find(
+      (candidate) => candidate.name === 'tax_servicing_countries',
+    );
+
+    expect(node?.meta({}).multiple).toBe(true);
+  });
+
+  it('submits several countries', async () => {
+    const engine = createFormEngine();
+    const form = engine.sync(schemaWithMeta);
+    const values = { tax_servicing_countries: ['France', 'Germany'] };
+
+    expect(await form?.parse(values)).toEqual(values);
+
+    const validation = await engine.validate(values);
+
+    expect(validation?.errors).toEqual({});
+    expect(await validation?.parse(values)).toEqual(values);
+  });
+});
