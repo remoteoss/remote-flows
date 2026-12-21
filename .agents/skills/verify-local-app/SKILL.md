@@ -24,6 +24,11 @@ file name only picks the credentials.
 
 ## Step 1: Pick the env and confirm it exists
 
+If the user points to a PR/MR or comment with a QA checklist and the current
+checkout is not on that branch, spin up a temporary worktree for it
+(`pnpm run worktree --pr <number>`), run Steps 1–6 inside that worktree, and
+remove it in Step 6.
+
 Use the env the user named. If they didn't, ask which one rather than guessing
 — different envs are different companies, and the result only means something
 against the one they care about.
@@ -74,19 +79,33 @@ Default `COUNTRY=DEU` unless the ask implies another. Seeding stops at
 ## Step 5: Write a one-off Playwright script
 
 Write a small Node script per task and run it with `node` from `example/`
-(Playwright is already installed there). It should:
+(`@playwright/test` is installed in `example/node_modules`; if the script lives
+outside `example/`, load it via `createRequire('<worktree>/example/package.json')`).
+It should:
 
-1. Launch headless Chromium (`playwright`'s `chromium.launch()`).
+1. Launch headless Chromium (`chromium.launch()`).
 2. Open `http://localhost:<port>/?demo=onboarding-basic&employmentId=<id>`.
 3. Click "Start Onboarding", then drive whatever steps reach the state to check
-   (selectors follow `example/e2e/helpers/onboarding.ts`).
-4. Perform the actual check: DOM text/attributes for a specific claim, or
-   `page.screenshot({ path: ... })` for a visual one.
+   (selectors follow `example/e2e/helpers/general.ts` and `onboarding.ts`):
+   - Fields are wrapped in `[data-field="<field_name>"]`:
+     - radio: `[data-field="<name>"] button[role="radio"][value="<value>"]`
+     - checkbox: `[data-field="<name>"] button[role="checkbox"]`
+     - text/number/textarea: `[data-field="<name>"] :is(input, textarea)`
+     - combobox: click `[data-field="<name>"]` → `getByRole('combobox')`, then select via `page.getByRole('option', { name })` (options render in a portal outside the field wrapper)
+   - Field validation errors render in `[data-field="<name>"] [data-slot="form-message"]`.
+     Avoid matching generic `destructive` / `error` classes, which also match `<label>`.
+   - To verify hidden or computed fields on submit, intercept the
+     `PATCH /v1/employments/:id` request and assert on `req.postDataJSON()` and
+     the response status.
+4. Perform the actual check: DOM text/attributes/validation errors for a
+   specific claim or QA checklist, or `page.screenshot({ path: ... })` for a
+   visual one.
 5. Close the browser.
 
 ## Step 6: Report back and clean up
 
 State plainly what you checked, against which env, and pass/fail against the
-user's actual claim — not just "the page loaded." Attach or describe any
-screenshot. Then stop the dev server you started in Step 3; leave any server
-you didn't start alone.
+user's actual claim (a pass/fail table works well for checklists) — not just
+"the page loaded." Attach or describe any screenshot. Then stop the dev server
+you started in Step 3 (and remove any temporary worktree/script you created);
+leave any server you didn't start alone.
