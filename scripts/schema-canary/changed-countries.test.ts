@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import {
   OTHER_INPUT_PREFIXES,
   OTHER_INPUTS,
@@ -113,8 +113,6 @@ describe('touchesOtherInputs', () => {
     'example/src/flows/Onboarding/constants.ts',
     'example/playwright.canary.config.ts',
     'example/e2e/canary/contract-details.spec.ts',
-    '.github/actions/schema-canary-browser/action.yml',
-    '.github/workflows/schema-canary.yml',
   ])('treats %s as a canary input', (file) => {
     expect(
       touchesOtherInputs([
@@ -126,28 +124,13 @@ describe('touchesOtherInputs', () => {
 });
 
 describe('canary input list', () => {
-  it('matches the pull_request paths in the workflow', () => {
-    const workflow = readFileSync(
-      '.github/workflows/schema-canary.yml',
-      'utf8',
-    );
-    const block = workflow.slice(
-      workflow.indexOf('pull_request:'),
-      workflow.indexOf('concurrency:'),
-    );
-    const paths = [...block.matchAll(/- '([^']+)'/g)].map((match) => match[1]);
+  it('only lists files and directories that exist in the repository', () => {
+    const missing = [
+      ...OTHER_INPUTS,
+      ...OTHER_INPUT_PREFIXES,
+      'example/src/flows/Onboarding/jsonSchemaVersions.ts',
+    ].filter((entry) => !existsSync(entry));
 
-    const files = paths.filter((path) => !path.includes('**'));
-    const prefixes = paths
-      .filter((path) => path.includes('**'))
-      .map((path) => path.replace('**', ''));
-
-    expect(
-      [
-        ...OTHER_INPUTS,
-        'example/src/flows/Onboarding/jsonSchemaVersions.ts',
-      ].sort(),
-    ).toEqual(files.sort());
-    expect([...OTHER_INPUT_PREFIXES].sort()).toEqual(prefixes.sort());
+    expect(missing).toEqual([]);
   });
 });
