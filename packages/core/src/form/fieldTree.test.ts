@@ -50,6 +50,30 @@ describe('toFieldNodes', () => {
     expect(node.meta({}).type).toBe('multi-select');
   });
 
+  it('marks a field as multiple when it takes several values', () => {
+    const country = {
+      type: 'countries',
+      inputType: 'countries',
+    };
+    const fields = [
+      { ...country, name: 'multiple_flag', multiple: true },
+      { ...country, name: 'array_type', jsonType: 'array' },
+      { ...country, name: 'nullable_array', jsonType: ['array', 'null'] },
+      { ...country, name: 'nullable_string', jsonType: ['string', 'null'] },
+      { ...country, name: 'country' },
+    ];
+
+    const nodes = toFieldNodes(() => fields);
+
+    expect(nodes.map((node) => node.meta({}).multiple)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
   it('gives the field type, not its input type', () => {
     const fields = [{ name: 'salary', type: 'text', inputType: 'money' }];
 

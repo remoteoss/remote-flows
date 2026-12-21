@@ -23,6 +23,7 @@ export type FieldMeta = {
   description: string | null;
   type: string;
   required: boolean;
+  multiple: boolean;
   disabled: boolean;
   minDate: string | null;
   options: FieldOption[];
@@ -55,6 +56,8 @@ type JsfField = {
   label?: string;
   description?: string;
   required?: boolean;
+  multiple?: boolean;
+  jsonType?: string | string[];
   disabled?: boolean;
   readOnly?: boolean;
   minDate?: string;
@@ -92,6 +95,11 @@ function toMeta(
     description: field.description ?? null,
     type: isStatement ? 'statement' : getFieldRenderType(field),
     required: field.required === true,
+    multiple:
+      field.multiple === true ||
+      (Array.isArray(field.jsonType)
+        ? field.jsonType.includes('array')
+        : field.jsonType === 'array'),
     disabled: isLocked(field),
     minDate: field.minDate ?? null,
     options: field.options ?? [],

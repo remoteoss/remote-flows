@@ -157,6 +157,19 @@ export class MultiSelectField extends FieldComponent {
   );
 }
 
+@Component({
+  selector: 'app-countries-field',
+  imports: [MultiSelectField, SelectField],
+  template: `
+    @if (meta().multiple) {
+      <app-multi-select-field [meta]="meta()" [control]="control()" />
+    } @else {
+      <app-select-field [meta]="meta()" [control]="control()" />
+    }
+  `,
+})
+export class CountriesField extends FieldComponent {}
+
 let radioCount = 0;
 
 @Component({
@@ -302,7 +315,7 @@ export const MATERIAL_FIELD_COMPONENTS: FieldComponents = {
   textarea: TextareaField,
   select: SelectField,
   'multi-select': MultiSelectField,
-  countries: SelectField,
+  countries: CountriesField,
   radio: RadioField,
   checkbox: CheckboxField,
   statement: StatementField,
