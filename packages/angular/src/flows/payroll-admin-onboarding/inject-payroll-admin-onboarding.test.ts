@@ -57,11 +57,12 @@ async function ready(bag: ReturnType<typeof createGPFlow>) {
   });
 }
 
-function fillName(bag: ReturnType<typeof createGPFlow>) {
-  bag
-    .fields()
-    .find((field) => field.key === 'name')!
-    .control!.setValue('Example');
+function nameControl(bag: ReturnType<typeof createGPFlow>) {
+  return bag.fields().find((field) => field.key === 'name')!.control!;
+}
+
+function fillName(bag: ReturnType<typeof createGPFlow>, value = 'Example') {
+  nameControl(bag).setValue(value);
 }
 
 function respondWithLegalEntities(
@@ -1115,5 +1116,470 @@ describe('Global Payroll legal entity', () => {
       gpLegalEntitiesOptions(client, 'company-1').queryKey,
     );
     expect(listRequests).toBe(1);
+  });
+});
+
+describe('Global Payroll back navigation', () => {
+  it('restores the typed name on select_country when going back from contract_details', async () => {
+    acceptEmployment();
+    const bag = createGPFlow();
+    await ready(bag);
+    fillName(bag, 'Ada Lovelace');
+    await bag.onSubmit();
+    expect(bag.step()).toBe('contract_details');
+    await ready(bag);
+
+    bag.back();
+    expect(bag.step()).toBe('select_country');
+    await ready(bag);
+
+    expect(nameControl(bag).value).toBe('Ada Lovelace');
+  });
+
+  it('updates basic information with PUT instead of creating a second employment when resubmitting select_country after back', async () => {
+    const creates = acceptEmployment();
+    const updates: unknown[] = [];
+    server.use(
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/basic-information',
+        async ({ params, request }) => {
+          updates.push({
+            employmentId: params.employmentId,
+            body: await request.json(),
+          });
+          return HttpResponse.json({ data: { updated: true } });
+        },
+      ),
+    );
+    const bag = createGPFlow();
+    await ready(bag);
+    fillName(bag, 'Ada Lovelace');
+    await bag.onSubmit();
+    await ready(bag);
+
+    bag.back();
+    await ready(bag);
+    fillName(bag, 'Ada Byron');
+    await bag.onSubmit();
+
+    expect(creates).toHaveLength(1);
+    expect(updates).toEqual([
+      {
+        employmentId: 'employment-1',
+        body: { basic_information: { name: 'Ada Byron' } },
+      },
+    ]);
+    expect(bag.employmentId()).toBe('employment-1');
+    expect(bag.step()).toBe('contract_details');
+  });
+
+  it('retains values typed on contract_details after going back and moving forward again', async () => {
+    acceptEmployment();
+    server.use(
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/basic-information',
+        () => HttpResponse.json({ data: { updated: true } }),
+      ),
+    );
+    const bag = createGPFlow();
+    await ready(bag);
+    fillName(bag, 'Ada Lovelace');
+    await bag.onSubmit();
+    await ready(bag);
+
+    fillName(bag, 'Senior Engineer');
+    bag.back();
+    await ready(bag);
+    expect(nameControl(bag).value).toBe('Ada Lovelace');
+
+    await bag.onSubmit();
+    expect(bag.step()).toBe('contract_details');
+    await ready(bag);
+
+    expect(nameControl(bag).value).toBe('Senior Engineer');
+  });
+
+  it('does nothing when back is called on select_country', async () => {
+    server.use(
+      http.post('https://gateway.test/v1/employments', () =>
+        HttpResponse.json({ message: 'Invalid request' }, { status: 422 }),
+      ),
+    );
+    const snapshot = vi.spyOn(stepState, 'setStepFieldValues');
+    const bag = createGPFlow();
+    await ready(bag);
+    fillName(bag);
+    await bag.onSubmit().catch(() => undefined);
+    expect(bag.submitError()?.message).toBe('Invalid request');
+
+    bag.back();
+    TestBed.tick();
+
+    expect(bag.step()).toBe('select_country');
+    expect(bag.submitError()?.message).toBe('Invalid request');
+    expect(snapshot).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when back is called while a submission is pending', async () => {
+    const pendingContract: { respond?: () => void } = {};
+    const pendingInvite: { respond?: () => void } = {};
+    acceptEmployment();
+    server.use(
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        async () => {
+          await new Promise<void>((resolve) => {
+            pendingContract.respond = resolve;
+          });
+          return HttpResponse.json({ data: {} });
+        },
+      ),
+      http.post(
+        'https://gateway.test/v1/employments/:employmentId/invite',
+        async () => {
+          await new Promise<void>((resolve) => {
+            pendingInvite.respond = resolve;
+          });
+          return HttpResponse.json({ status: 'invited' });
+        },
+      ),
+    );
+    const bag = createGPFlow();
+    await ready(bag);
+    fillName(bag);
+    await bag.onSubmit();
+    await ready(bag);
+    fillName(bag, 'Contract draft');
+
+    const submitting = bag.onSubmit();
+    await vi.waitFor(() => expect(pendingContract.respond).toBeDefined());
+    bag.back();
+    TestBed.tick();
+    expect(bag.step()).toBe('contract_details');
+
+    pendingContract.respond?.();
+    await submitting;
+    expect(bag.step()).toBe('administrative_details');
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(bag.isSubmitting()).toBe(false);
+    });
+
+    bag.goToStep('invite');
+    TestBed.tick();
+    const inviting = bag.sendInvite();
+    await vi.waitFor(() => expect(pendingInvite.respond).toBeDefined());
+    bag.back();
+    TestBed.tick();
+    expect(bag.step()).toBe('invite');
+
+    pendingInvite.respond?.();
+    await inviting;
+  });
+
+  it('clears the submit error when going back from a rejected step', async () => {
+    acceptEmployment();
+    server.use(
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        () =>
+          HttpResponse.json(
+            { errors: { contract_details: { name: ['is invalid'] } } },
+            { status: 422 },
+          ),
+      ),
+    );
+    const bag = createGPFlow();
+    await ready(bag);
+    fillName(bag);
+    await bag.onSubmit();
+    await ready(bag);
+    fillName(bag, 'Bad contract');
+    await bag.onSubmit().catch(() => undefined);
+    expect(bag.submitError()).not.toBeNull();
+    expect(nameControl(bag).errors).toEqual({ server: 'is invalid' });
+
+    bag.back();
+    TestBed.tick();
+
+    expect(bag.step()).toBe('select_country');
+    expect(bag.submitError()).toBeNull();
+  });
+
+  it('restores administrative details values when going back from invite', async () => {
+    acceptEmployment();
+    server.use(
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        () => HttpResponse.json({ data: {} }),
+      ),
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/administrative-details',
+        () => HttpResponse.json({ data: {} }),
+      ),
+    );
+    const bag = createGPFlow();
+    await ready(bag);
+    fillName(bag, 'Ada Lovelace');
+    await bag.onSubmit();
+    await ready(bag);
+    fillName(bag, 'Contract value');
+    await bag.onSubmit();
+    await ready(bag);
+    fillName(bag, 'Administrative value');
+    await bag.onSubmit();
+    expect(bag.step()).toBe('invite');
+
+    bag.back();
+    expect(bag.step()).toBe('administrative_details');
+    await ready(bag);
+
+    expect(nameControl(bag).value).toBe('Administrative value');
+  });
+
+  it('preserves money fields and cleared defaults across back and forward navigation on contract_details', async () => {
+    const contractSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        annual_gross_salary: {
+          title: 'Annual gross salary',
+          type: ['integer', 'null'],
+          'x-jsf-presentation': { inputType: 'money', currency: 'USD' },
+        },
+        signing_bonus: {
+          title: 'Signing bonus',
+          type: ['integer', 'null'],
+          'x-jsf-presentation': { inputType: 'money', currency: 'USD' },
+        },
+        note: {
+          title: 'Note',
+          type: 'string',
+          default: 'Default note',
+        },
+      },
+      required: ['annual_gross_salary'],
+    };
+    const contractUpdates: unknown[] = [];
+    acceptEmployment();
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_contract_details',
+        () => HttpResponse.json({ data: contractSchema }),
+      ),
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/basic-information',
+        () => HttpResponse.json({ data: { updated: true } }),
+      ),
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        async ({ request }) => {
+          contractUpdates.push(await request.json());
+          return HttpResponse.json({ data: {} });
+        },
+      ),
+    );
+    const bag = createGPFlow();
+    await ready(bag);
+    fillName(bag, 'Ada Lovelace');
+    await bag.onSubmit();
+    await ready(bag);
+
+    const control = (key: string) =>
+      bag.fields().find((field) => field.key === key)!.control!;
+
+    expect(control('note').value).toBe('Default note');
+    control('annual_gross_salary').setValue('50000');
+    control('note').setValue('');
+
+    bag.back();
+    await ready(bag);
+    await bag.onSubmit();
+    expect(bag.step()).toBe('contract_details');
+    await ready(bag);
+
+    expect(control('annual_gross_salary').value).toBe('50000');
+    expect(control('signing_bonus').value).toBe('');
+    expect(control('note').value).toBe('');
+
+    await bag.onSubmit();
+    expect(contractUpdates).toEqual([
+      {
+        contract_details: {
+          annual_gross_salary: 5000000,
+        },
+      },
+    ]);
+  });
+
+  it('restores administrative details values when skipping with goToStep and going back', async () => {
+    acceptEmployment();
+    server.use(
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        () => HttpResponse.json({ data: {} }),
+      ),
+    );
+    const bag = createGPFlow();
+    await ready(bag);
+    fillName(bag, 'Ada Lovelace');
+    await bag.onSubmit();
+    await ready(bag);
+    fillName(bag, 'Contract value');
+    await bag.onSubmit();
+    await ready(bag);
+    expect(bag.step()).toBe('administrative_details');
+
+    fillName(bag, 'Skipped draft');
+    bag.goToStep('invite');
+    TestBed.tick();
+    expect(bag.step()).toBe('invite');
+
+    bag.back();
+    expect(bag.step()).toBe('administrative_details');
+    await ready(bag);
+
+    expect(nameControl(bag).value).toBe('Skipped draft');
+  });
+
+  it('keeps the active control, unsaved edits and server error when a window-focus refetch returns an unchanged schema', async () => {
+    const basicWithEmailSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        name: { type: 'string', title: 'Name' },
+        email: { type: 'string', title: 'Email' },
+      },
+      required: ['name'],
+    };
+    let schemaFetches = 0;
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_basic_information',
+        () => {
+          schemaFetches += 1;
+          return HttpResponse.json({ data: basicWithEmailSchema });
+        },
+      ),
+      http.post('https://gateway.test/v1/employments', () =>
+        HttpResponse.json(
+          {
+            errors: {
+              basic_information: { email: ['is already taken'] },
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    const bag = createGPFlow();
+    await ready(bag);
+
+    const control = (key: string) =>
+      bag.fields().find((field) => field.key === key)!.control!;
+
+    const name = control('name');
+    const email = control('email');
+    name.setValue('Ada Lovelace');
+    email.setValue('ada@example.com');
+    await bag.onSubmit().catch(() => undefined);
+
+    expect(email.errors).toEqual({ server: 'is already taken' });
+    expect(bag.submitError()?.message).toBe('Some fields need a correction.');
+
+    name.setValue('Unsaved draft');
+
+    const fetchedQueries: Query[] = [];
+    const focus: { handled?: () => void } = {};
+    const focusHandled = new Promise<void>((resolve) => {
+      focus.handled = resolve;
+    });
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'fetch') {
+        fetchedQueries.push(event.query);
+        focus.handled?.();
+      }
+    });
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await focusHandled;
+    unsubscribe();
+    await Promise.all(fetchedQueries.map((query) => query.promise));
+    TestBed.tick();
+
+    expect(schemaFetches).toBe(2);
+    expect(control('name')).toBe(name);
+    expect(control('email')).toBe(email);
+    expect(name.value).toBe('Unsaved draft');
+    expect(email.errors).toEqual({ server: 'is already taken' });
+    expect(bag.submitError()?.message).toBe('Some fields need a correction.');
+  });
+
+  it('clears loadError immediately when going back from a step whose schema failed to load', async () => {
+    acceptEmployment();
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_contract_details',
+        () =>
+          HttpResponse.json(
+            { message: 'Contract schema unavailable' },
+            { status: 500 },
+          ),
+      ),
+    );
+    const bag = createGPFlow();
+    await ready(bag);
+    fillName(bag, 'Ada Lovelace');
+    await bag.onSubmit();
+    expect(bag.step()).toBe('contract_details');
+
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(bag.loadError()).not.toBeNull();
+    });
+    expect(bag.isLoading()).toBe(false);
+
+    bag.back();
+
+    expect(bag.step()).toBe('select_country');
+    expect(bag.loadError()).toBeNull();
+    expect(bag.isLoading()).toBe(true);
+
+    await ready(bag);
+    expect(bag.loadError()).toBeNull();
+    expect(nameControl(bag).value).toBe('Ada Lovelace');
+  });
+
+  it('clears loadError when moving to invite after select_country schema fails to load', async () => {
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_basic_information',
+        () =>
+          HttpResponse.json(
+            { message: 'Basic schema unavailable' },
+            { status: 500 },
+          ),
+      ),
+    );
+    const bag = createGPFlow();
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(bag.loadError()).not.toBeNull();
+      expect(bag.isLoading()).toBe(false);
+    });
+
+    bag.goToStep('invite');
+
+    expect(bag.step()).toBe('invite');
+    expect(bag.loadError()).toBeNull();
+    expect(bag.isLoading()).toBe(false);
+
+    TestBed.tick();
+    await Promise.resolve();
+    TestBed.tick();
+
+    expect(bag.loadError()).toBeNull();
+    expect(bag.isLoading()).toBe(false);
   });
 });

@@ -25,18 +25,57 @@ const MAX_VALIDATION_PASSES = 5;
 
 type CreateFormStoreArgs = {
   schema: Signal<Schema | undefined>;
+  key?: Signal<unknown>;
   /** A function must be pure: it reads the step's values, does not read this store and does not write signals. */
   defaultValues?: Values | (() => Values);
+  draftValues?: () => Values;
   options?: HeadlessFormOptions;
 };
 
+const isPlainObject = (value: unknown): value is Values =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const hasOwn = (values: Values, key: string) =>
+  Object.prototype.hasOwnProperty.call(values, key);
+
 const asObject = (value: unknown): Values =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Values)
-    : {};
+  isPlainObject(value) ? value : {};
 
 const asArray = (value: unknown): Values[] =>
   Array.isArray(value) ? (value as Values[]) : [];
+
+function mergeDraftValues(
+  nodes: FieldNode[],
+  initial: Values,
+  draft: Values,
+): Values {
+  const merged: Values = { ...initial };
+  for (const node of nodes) {
+    if (node.kind === 'statement' || !hasOwn(draft, node.name)) {
+      continue;
+    }
+    const draftValue = draft[node.name];
+    if (node.kind === 'fieldset') {
+      if (isPlainObject(draftValue)) {
+        merged[node.name] = mergeDraftValues(
+          node.children,
+          asObject(initial[node.name]),
+          draftValue,
+        );
+      }
+    } else if (node.kind === 'array' && node.array) {
+      if (Array.isArray(draftValue)) {
+        const { itemFields, blankRow } = node.array;
+        merged[node.name] = draftValue.map((row: unknown) =>
+          mergeDraftValues(itemFields, blankRow(), asObject(row)),
+        );
+      }
+    } else if (draftValue !== undefined) {
+      merged[node.name] = draftValue;
+    }
+  }
+  return merged;
+}
 
 function buildGroup(nodes: FieldNode[], values: Values): FormGroup {
   const controls: Record<string, AbstractControl> = {};
@@ -174,7 +213,9 @@ function applyErrors(control: AbstractControl, errors: Values) {
 
 export function createFormStore({
   schema,
+  key,
   defaultValues = {},
+  draftValues,
   options,
 }: CreateFormStoreArgs) {
   const engine = createFormEngine(options);
@@ -182,9 +223,18 @@ export function createFormStore({
   // Bumped after each validation (which follows every value change) and after a row is added or removed.
   // fields() reads the raw form values, which are not a signal, so this is what makes it recompute.
   const revision = signal(0);
+  let lastKey: unknown;
+  let hasKey = false;
 
   const form = computed(() => {
     const current = schema();
+    const currentKey = key?.();
+    const keyChanged = hasKey && !Object.is(currentKey, lastKey);
+    lastKey = currentKey;
+    hasKey = true;
+    if (keyChanged) {
+      engine.sync(undefined);
+    }
     const startingValues = current
       ? untracked(() =>
           typeof defaultValues === 'function' ? defaultValues() : defaultValues,
@@ -194,10 +244,15 @@ export function createFormStore({
     if (!synced) {
       return null;
     }
-    const group = buildGroup(
-      synced.nodes,
-      synced.initialValues(startingValues),
-    );
+    const initial = synced.initialValues(startingValues);
+    const values = draftValues
+      ? mergeDraftValues(
+          synced.nodes,
+          initial,
+          untracked(() => draftValues()),
+        )
+      : initial;
+    const group = buildGroup(synced.nodes, values);
     return {
       nodes: synced.nodes,
       group,

@@ -31,17 +31,13 @@ const STEP_TITLES: Record<string, string> = {
         @if (flow.bag.employmentId(); as id) {
           <p class="rf-mode">Employment: {{ id }}</p>
         }
-        @if (flow.bag.loadError(); as error) {
-          <app-alert severity="error">
-            {{ error.message }}
-          </app-alert>
-        } @else if (flow.bag.isLoading()) {
-          <mat-spinner diameter="32" />
-        } @else if (flow.bag.isErrorLegalEntities()) {
+        @if (flow.bag.isErrorLegalEntities()) {
           <app-alert severity="error">
             Could not load the legal entities of company {{ companyId }}.
           </app-alert>
-        } @else if (flow.bag.legalEntities().length === 0) {
+        } @else if (
+          !flow.bag.isLoading() && flow.bag.legalEntities().length === 0
+        ) {
           <app-alert severity="error">
             Company {{ companyId }} has no legal entity with Global Payroll
             enabled.
@@ -49,30 +45,64 @@ const STEP_TITLES: Record<string, string> = {
         } @else if (flow.bag.isComplete()) {
           <app-alert severity="success"> Invitation sent. </app-alert>
         } @else {
-          @if (flow.bag.onboardingStatusError(); as error) {
+          @if (flow.bag.loadError(); as error) {
             <app-alert severity="error">
               {{ error.message }}
-              <button
-                mat-stroked-button
-                type="button"
-                [disabled]="
-                  flow.bag.isFetchingOnboardingStatus() ||
-                  flow.bag.isSubmitting()
-                "
-                (click)="flow.bag.refreshOnboardingStatus()"
-              >
-                Retry status
-              </button>
             </app-alert>
+          } @else if (flow.bag.isLoading()) {
+            <mat-spinner diameter="32" />
+          } @else {
+            @if (flow.bag.onboardingStatusError(); as error) {
+              <app-alert severity="error">
+                {{ error.message }}
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="
+                    flow.bag.isFetchingOnboardingStatus() ||
+                    flow.bag.isSubmitting()
+                  "
+                  (click)="flow.bag.refreshOnboardingStatus()"
+                >
+                  Retry status
+                </button>
+              </app-alert>
+            }
+            @switch (flow.bag.step()) {
+              @case ('invite') {
+                @if (flow.bag.isInvitationAccepted()) {
+                  <p>
+                    Invitation sent. Onboarding completion has not been
+                    confirmed.
+                  </p>
+                }
+              }
+              @default {
+                <rf-payroll-admin-onboarding-form />
+              }
+            }
           }
-          @switch (flow.bag.step()) {
-            @case ('invite') {
-              @if (flow.bag.isInvitationAccepted()) {
-                <p>
-                  Invitation sent. Onboarding completion has not been confirmed.
-                </p>
-                @if (!flow.bag.onboardingStatusError()) {
-                  <div class="rf-actions">
+          @if (
+            flow.bag.step() !== 'select_country' ||
+            (!flow.bag.loadError() && !flow.bag.isLoading())
+          ) {
+            <div class="rf-actions">
+              @if (flow.bag.step() !== 'select_country') {
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="flow.bag.isSubmitting()"
+                  (click)="flow.bag.back()"
+                >
+                  Back
+                </button>
+              }
+              @if (!flow.bag.loadError() && !flow.bag.isLoading()) {
+                @if (flow.bag.step() === 'invite') {
+                  @if (
+                    flow.bag.isInvitationAccepted() &&
+                    !flow.bag.onboardingStatusError()
+                  ) {
                     <button
                       mat-stroked-button
                       type="button"
@@ -84,42 +114,45 @@ const STEP_TITLES: Record<string, string> = {
                     >
                       Refresh status
                     </button>
-                  </div>
-                }
-              } @else if (!flow.bag.onboardingStatusError()) {
-                <div class="rf-actions">
-                  <button
-                    mat-flat-button
-                    [disabled]="
-                      flow.bag.isSubmitting() ||
-                      flow.bag.isFetchingOnboardingStatus()
-                    "
-                    (click)="flow.bag.sendInvite()"
-                  >
-                    Send invitation
+                  } @else if (
+                    !flow.bag.isInvitationAccepted() &&
+                    !flow.bag.onboardingStatusError()
+                  ) {
+                    <button
+                      mat-flat-button
+                      [disabled]="
+                        flow.bag.isSubmitting() ||
+                        flow.bag.isFetchingOnboardingStatus()
+                      "
+                      (click)="flow.bag.sendInvite()"
+                    >
+                      Send invitation
+                    </button>
+                  }
+                } @else {
+                  @if (flow.bag.step() === 'administrative_details') {
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      [disabled]="flow.bag.isSubmitting()"
+                      (click)="flow.bag.goToStep('invite')"
+                    >
+                      Skip
+                    </button>
+                  }
+                  <button mat-flat-button rfPayrollAdminOnboardingSubmit>
+                    Continue
                   </button>
-                </div>
+                }
               }
-            }
-            @default {
-              <rf-payroll-admin-onboarding-form />
-              <div class="rf-actions">
-                @if (flow.bag.step() === 'administrative_details') {
-                  <button
-                    mat-stroked-button
-                    type="button"
-                    (click)="flow.bag.goToStep('invite')"
-                  >
-                    Skip
-                  </button>
-                }
-                <button mat-flat-button rfPayrollAdminOnboardingSubmit>
-                  Continue
-                </button>
-              </div>
-            }
+            </div>
           }
-          @if (flow.bag.submitError(); as error) {
+          @if (
+            !flow.bag.loadError() &&
+              !flow.bag.isLoading() &&
+              flow.bag.submitError();
+            as error
+          ) {
             <app-alert severity="error">
               {{ error.message }}
             </app-alert>

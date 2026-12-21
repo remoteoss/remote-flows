@@ -630,4 +630,192 @@ describe('createFormStore', () => {
     expect(store.fields()[0]?.control).toBe(name);
     expect(name?.value).toBe('Ada');
   });
+
+  it('restores display-unit money drafts without dividing by 100 or turning empty fields into 0', async () => {
+    const compensationSchema = {
+      ...signingBonusSchema,
+      properties: {
+        ...signingBonusSchema.properties,
+        relocation_allowance: money('Relocation allowance'),
+        other_allowance: money('Other allowance'),
+      },
+      'x-jsf-order': [
+        ...signingBonusSchema['x-jsf-order'],
+        'relocation_allowance',
+        'other_allowance',
+      ],
+    };
+    const key = signal('step-1');
+    let draft: Record<string, unknown> = {
+      annual_gross_salary: '50000',
+      has_signing_bonus: 'yes',
+      signing_bonus_amount: '5000',
+      relocation_allowance: '',
+      other_allowance: 'abc',
+    };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(compensationSchema),
+        key,
+        draftValues: () => draft,
+      }),
+    );
+    TestBed.tick();
+
+    const field = (name: string) =>
+      store.fields().find((view) => view.key === name);
+
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(field('signing_bonus_amount')?.control?.value).toBe('5000');
+    });
+    expect(field('annual_gross_salary')?.control?.value).toBe('50000');
+    expect(field('relocation_allowance')?.control?.value).toBe('');
+    expect(field('other_allowance')?.control?.value).toBe('abc');
+
+    field('other_allowance')?.control?.setValue('');
+    draft = store.rawValues();
+    key.set('step-2');
+    TestBed.tick();
+
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(field('signing_bonus_amount')?.control?.value).toBe('5000');
+    });
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: {
+        annual_gross_salary: 5000000,
+        has_signing_bonus: 'yes',
+        signing_bonus_amount: 500000,
+      },
+    });
+  });
+
+  it('keeps cleared draft values over schema defaults while applying defaults when the draft is empty', () => {
+    const noteWithDefaultSchema = {
+      type: 'object',
+      properties: {
+        note: { title: 'Note', type: 'string', default: 'Default note' },
+      },
+    };
+    const key = signal('initial');
+    let draft: Record<string, unknown> = {};
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(noteWithDefaultSchema),
+        key,
+        draftValues: () => draft,
+      }),
+    );
+    TestBed.tick();
+
+    expect(store.fields()[0]?.control?.value).toBe('Default note');
+
+    draft = { note: '' };
+    key.set('cleared');
+    TestBed.tick();
+
+    expect(store.fields()[0]?.control?.value).toBe('');
+  });
+
+  it('restores nested fieldset and group-array rows from draft values in display units', async () => {
+    const nestedDraftSchema = {
+      type: 'object',
+      properties: {
+        details: {
+          title: 'Details',
+          type: 'object',
+          properties: {
+            salary: money('Salary'),
+            note: { title: 'Note', type: 'string', default: 'Default note' },
+          },
+          'x-jsf-presentation': { inputType: 'fieldset' },
+        },
+        bonuses: {
+          title: 'Bonuses',
+          type: 'array',
+          minItems: 1,
+          items: {
+            type: 'object',
+            properties: {
+              label: { title: 'Label', type: 'string' },
+              amount: money('Amount'),
+            },
+          },
+          'x-jsf-presentation': { inputType: 'group-array' },
+        },
+      },
+    };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(nestedDraftSchema),
+        draftValues: () => ({
+          details: { salary: '75000', note: '' },
+          bonuses: [
+            { label: 'Q1', amount: '1200' },
+            { label: 'Q2', amount: '' },
+          ],
+        }),
+      }),
+    );
+    TestBed.tick();
+
+    const details = store.fields().find((view) => view.key === 'details');
+    expect(
+      details?.children.find((child) => child.key === 'details.salary')?.control
+        ?.value,
+    ).toBe('75000');
+    expect(
+      details?.children.find((child) => child.key === 'details.note')?.control
+        ?.value,
+    ).toBe('');
+
+    const rows =
+      store.fields().find((view) => view.key === 'bonuses')?.array?.rows ?? [];
+    expect(rows).toHaveLength(2);
+    expect(
+      rows[0]?.fields.map((child) => [child.key, child.control?.value]),
+    ).toEqual([
+      ['bonuses.0.label', 'Q1'],
+      ['bonuses.0.amount', '1200'],
+    ]);
+    expect(
+      rows[1]?.fields.map((child) => [child.key, child.control?.value]),
+    ).toEqual([
+      ['bonuses.1.label', 'Q2'],
+      ['bonuses.1.amount', ''],
+    ]);
+
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: {
+        details: { salary: 7500000 },
+        bonuses: [{ label: 'Q1', amount: 120000 }, { label: 'Q2' }],
+      },
+    });
+  });
+
+  it('rebuilds the form from fresh draft values when key changes even with the same schema reference', () => {
+    const key = signal('step-a');
+    let draft: Record<string, unknown> = { name: 'Ada' };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(nameSchema),
+        key,
+        draftValues: () => draft,
+      }),
+    );
+    TestBed.tick();
+    const initialControl = store.fields()[0]?.control;
+    expect(initialControl?.value).toBe('Ada');
+
+    draft = { name: 'Grace' };
+    key.set('step-b');
+    TestBed.tick();
+
+    const rebuiltControl = store.fields()[0]?.control;
+    expect(rebuiltControl).not.toBe(initialControl);
+    expect(rebuiltControl?.value).toBe('Grace');
+  });
 });
