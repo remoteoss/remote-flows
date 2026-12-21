@@ -4,11 +4,35 @@ Schema versions for employee onboarding in Egypt.
 
 ## Current Version
 
-**Contract Details:** v7
+**Contract Details:** v8
 
 ## Contract Details
 
-### v7 - Current
+### v8 - Current
+
+**Type of change:** compliance
+
+**What changed:**
+
+- For EOR onboarding with a resolved minimum-salary date on or after 2027-01-01, `annual_gross_salary` requires at least EGP 102,000 per year when `work_schedule` is `full_time`, or `EGP 34 × work_hours_per_week × 52` (computed via `x-jsf-logic`) when `work_schedule` is `part_time`. Contracts in `USD` use the converted minimum.
+- The default currency presentation for `annual_gross_salary` changes from `USD` to `EGP` (switching to `USD` when `compensation_currency_code` is `USD`).
+- For part-time onboarding, send `annual_gross_salary` for the employee's agreed `work_hours_per_week` (not a full-time equivalent).
+
+**Migration:**
+
+```tsx
+<OnboardingFlow
+  options={{
+    jsonSchemaVersionByCountry: {
+      EGY: { contract_details: 8 },
+    },
+  }}
+/>
+```
+
+---
+
+### v7
 
 **Type of change:** product
 
