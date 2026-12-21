@@ -1,6 +1,9 @@
 import { Component, inject, input, output } from '@angular/core';
 import type { GPStepError } from '@remoteoss/remote-flows-core';
-import { injectPayrollAdminOnboarding } from './inject-payroll-admin-onboarding';
+import {
+  injectPayrollAdminOnboarding,
+  type PayrollAdminInitialValues,
+} from './inject-payroll-admin-onboarding';
 
 let flowCount = 0;
 
@@ -13,6 +16,9 @@ export class PayrollAdminOnboardingFlowComponent {
   readonly companyId = input.required<string>();
   readonly countryCode = input.required<string>();
   readonly legalEntityId = input<string | undefined>(undefined);
+  readonly initialValues = input<PayrollAdminInitialValues | undefined>(
+    undefined,
+  );
   readonly success = output<unknown>();
   readonly error = output<GPStepError>();
 
@@ -21,6 +27,7 @@ export class PayrollAdminOnboardingFlowComponent {
     companyId: this.companyId,
     countryCode: this.countryCode,
     legalEntityId: this.legalEntityId,
+    initialValues: this.initialValues,
     onSuccess: (data) => this.success.emit(data),
     onError: (error) => this.error.emit(error),
   });

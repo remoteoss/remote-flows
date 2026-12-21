@@ -51,6 +51,14 @@ On `invite`, show a waiting message and Refresh status when the invitation is ac
 
 When the user moves while a step is still saving, the flow moves on from the submitted step once the API accepts it, as in React: `next()` during the administrative details save still ends on `invite`. The saved values are the ones submitted.
 
+## Global Payroll initial values
+
+`rf-payroll-admin-onboarding-flow` accepts an optional `initialValues` input of type `PayrollAdminInitialValues` (exported by the package): `{ basic_information?, contract_details?, administrative_details? }`. `basic_information` pre-fills the `select_country` step, matching React's `initialValues` shape.
+
+Pre-filled values override schema defaults and are evaluated before rendering conditional fields, so dependent fields appear right away. Once the user edits or clears a field on a step, those in-session values win over `initialValues` when navigating away and back.
+
+Pass `money` amounts in cents (API units), for example `500000` for `5000`. The flow converts them to display units in the form and back to cents on submit.
+
 Breaking changes during the alpha:
 
 - Global Payroll admin onboarding: `submitError()` was `string | null`. Use `error.message`.

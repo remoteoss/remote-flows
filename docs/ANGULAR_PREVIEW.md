@@ -133,6 +133,33 @@ On `invite`, show a waiting message and Refresh status when the invitation is ac
 
 When the user moves while a step is still saving, the flow moves on from the submitted step once the API accepts it, as in React: `next()` during the administrative details save still ends on `invite`. The saved values are the ones submitted.
 
+### Global Payroll initial values
+
+`rf-payroll-admin-onboarding-flow` accepts an optional `initialValues` input of type `PayrollAdminInitialValues` (exported by the package), grouped by step: `{ basic_information?, contract_details?, administrative_details? }`. `basic_information` pre-fills the `select_country` step, matching React's `initialValues` shape.
+
+```ts
+protected readonly initialValues: PayrollAdminInitialValues = {
+  basic_information: { full_name: 'Ada Lovelace' },
+  contract_details: { annual_salary: 500000 },
+  administrative_details: { tax_number: '123-456' },
+};
+```
+
+```html
+<rf-payroll-admin-onboarding-flow
+  #flow="rfPayrollAdminOnboardingFlow"
+  [companyId]="companyId"
+  [countryCode]="countryCode"
+  [initialValues]="initialValues"
+>
+  ...
+</rf-payroll-admin-onboarding-flow>
+```
+
+Pre-filled values override schema defaults and seed conditional fields so dependent fields render right away. Once the user edits or clears a field, those in-session values take precedence over `initialValues` across step navigation.
+
+Pass `money` amounts in cents (API units) — for example `500000` renders as `5000` in the form and submits `500000`.
+
 **Breaking changes during the alpha:**
 
 - Global Payroll admin onboarding: `submitError()` was `string | null`. Replace `{{ error }}` with `{{ error.message }}`.

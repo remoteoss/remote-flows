@@ -31,4 +31,7 @@ export {
   PayrollAdminOnboardingFormComponent,
   PayrollAdminOnboardingSubmitDirective,
 } from './flows/payroll-admin-onboarding';
-export type { PayrollAdminStep } from './flows/payroll-admin-onboarding';
+export type {
+  PayrollAdminInitialValues,
+  PayrollAdminStep,
+} from './flows/payroll-admin-onboarding';
