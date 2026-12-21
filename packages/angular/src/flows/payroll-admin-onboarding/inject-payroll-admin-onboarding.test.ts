@@ -751,6 +751,7 @@ describe('Global Payroll submit', () => {
         expect(bag.onboardingStatusError()?.message).toBe(
           'Onboarding status unavailable',
         );
+        expect(bag.apiSteps()).toEqual([]);
         expect(bag.isComplete()).toBe(false);
       });
 
@@ -858,6 +859,253 @@ describe('Global Payroll submit', () => {
     expect(bag.step()).toBe('administrative_details');
   });
 
+  it('loads steps for the created employment and refreshes them without initial loading again', async () => {
+    const pending: { respond?: () => void } = {};
+    function respondToStatusRequest() {
+      const respond = pending.respond;
+      pending.respond = undefined;
+      respond?.();
+    }
+    const requests: string[] = [];
+    const steps = [
+      { type: 'completion', sub_steps: [{ status: 'completed' }] },
+    ];
+    acceptEmployment();
+    server.use(
+      http.get(
+        'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+        async ({ request }) => {
+          requests.push(new URL(request.url).pathname);
+          await new Promise<void>((resolve) => {
+            pending.respond = resolve;
+          });
+          return HttpResponse.json({ data: { steps } });
+        },
+      ),
+    );
+    const bag = createGPFlow();
+    await ready(bag);
+    fillName(bag);
+    await bag.onSubmit();
+
+    try {
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(pending.respond).toBeDefined();
+      });
+      bag.goToStep('invite');
+      TestBed.tick();
+      expect(bag.isLoading()).toBe(true);
+      expect(bag.apiSteps()).toEqual([]);
+      expect(bag.isComplete()).toBe(false);
+    } finally {
+      respondToStatusRequest();
+    }
+    await ready(bag);
+
+    expect(requests).toEqual(['/v1/employments/employment-1/onboarding-steps']);
+    expect(bag.apiSteps()).toEqual(steps);
+    expect(bag.isComplete()).toBe(true);
+
+    const refreshing = bag.refetchSteps();
+    try {
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(pending.respond).toBeDefined();
+        expect(bag.isFetchingOnboardingStatus()).toBe(true);
+      });
+      expect(bag.isLoading()).toBe(false);
+    } finally {
+      respondToStatusRequest();
+      await refreshing;
+    }
+
+    expect(requests).toEqual([
+      '/v1/employments/employment-1/onboarding-steps',
+      '/v1/employments/employment-1/onboarding-steps',
+    ]);
+  });
+
+  it.each([
+    'select_country',
+    'contract_details',
+    'administrative_details',
+  ] as const)(
+    'waits for refreshed steps before resolving the saved %s response',
+    async (submittedStep) => {
+      const pending: { respond?: () => void } = {};
+      let statusRequests = 0;
+      const savedResponse = { data: { saved: true } };
+      acceptEmployment();
+      server.use(
+        http.put(
+          'https://gateway.test/v2/employments/:employmentId/:form',
+          () => HttpResponse.json(savedResponse),
+        ),
+        http.get(
+          'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+          async () => {
+            statusRequests += 1;
+            if (statusRequests === 1) {
+              return HttpResponse.json({ data: { steps: [] } });
+            }
+            await new Promise<void>((resolve) => {
+              pending.respond = resolve;
+            });
+            return HttpResponse.json({
+              data: {
+                steps: [
+                  {
+                    type: 'completion',
+                    sub_steps: [{ status: 'completed' }],
+                  },
+                ],
+              },
+            });
+          },
+        ),
+      );
+      const onSuccess = vi.fn();
+      const bag = createGPFlow({ onSuccess });
+      await ready(bag);
+      fillName(bag);
+      await bag.onSubmit();
+      await ready(bag);
+      expect(statusRequests).toBe(1);
+      bag.goToStep(submittedStep);
+      await ready(bag);
+      fillName(bag);
+
+      const submitting = bag.onSubmit();
+      try {
+        await vi.waitFor(() => {
+          TestBed.tick();
+          expect(pending.respond).toBeDefined();
+          expect(queryClient.isMutating()).toBe(0);
+        });
+        expect(bag.isSubmitting()).toBe(true);
+        expect(bag.step()).toBe(submittedStep);
+        expect(onSuccess).toHaveBeenCalledTimes(1);
+      } finally {
+        pending.respond?.();
+        await expect(submitting).resolves.toEqual(savedResponse);
+      }
+
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(bag.isComplete()).toBe(true);
+      });
+      expect(statusRequests).toBe(2);
+      expect(onSuccess).toHaveBeenLastCalledWith(savedResponse);
+    },
+  );
+
+  it.each(
+    (
+      ['select_country', 'contract_details', 'administrative_details'] as const
+    ).flatMap((submittedStep) =>
+      [1, 2].map((overlaps) => [submittedStep, overlaps] as const),
+    ),
+  )(
+    'waits for the latest status after saving %s with %i overlapping refreshes',
+    async (submittedStep, overlaps) => {
+      const pending = new Map<number, () => void>();
+      function respondToStatusRequest(request: number) {
+        const respond = pending.get(request);
+        pending.delete(request);
+        respond?.();
+      }
+      let statusRequests = 0;
+      const savedResponse = { data: { saved: true } };
+      acceptEmployment();
+      server.use(
+        http.put(
+          'https://gateway.test/v2/employments/:employmentId/:form',
+          () => HttpResponse.json(savedResponse),
+        ),
+        http.get(
+          'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+          async () => {
+            const request = ++statusRequests;
+            if (request === 1) {
+              return HttpResponse.json({ data: { steps: [] } });
+            }
+            await new Promise<void>((resolve) => {
+              pending.set(request, resolve);
+            });
+            return HttpResponse.json({
+              data: {
+                steps: [
+                  {
+                    type: 'completion',
+                    sub_steps: [{ status: 'completed' }],
+                  },
+                ],
+              },
+            });
+          },
+        ),
+      );
+      const onSuccess = vi.fn();
+      const bag = createGPFlow({ onSuccess });
+      await ready(bag);
+      fillName(bag);
+      await bag.onSubmit();
+      await ready(bag);
+      expect(statusRequests).toBe(1);
+      bag.goToStep(submittedStep);
+      await ready(bag);
+      fillName(bag);
+
+      const submitting = bag.onSubmit();
+      const refreshes: Promise<void>[] = [];
+      const settledRefreshes: number[] = [];
+      try {
+        await vi.waitFor(() => {
+          TestBed.tick();
+          expect(pending.has(2)).toBe(true);
+          expect(queryClient.isMutating()).toBe(0);
+        });
+        for (let index = 0; index < overlaps; index += 1) {
+          const refreshing =
+            index === 0 ? bag.refetchSteps() : bag.refreshOnboardingStatus();
+          refreshes.push(
+            refreshing.then(() => {
+              settledRefreshes.push(index);
+            }),
+          );
+          await vi.waitFor(() => {
+            TestBed.tick();
+            expect(pending.has(index + 3)).toBe(true);
+            expect(bag.isFetchingOnboardingStatus()).toBe(true);
+          });
+          expect(bag.isSubmitting()).toBe(true);
+          expect(bag.step()).toBe(submittedStep);
+          expect(bag.isComplete()).toBe(false);
+          expect(onSuccess).toHaveBeenCalledTimes(1);
+          expect(settledRefreshes).toEqual([]);
+        }
+
+        respondToStatusRequest(overlaps + 2);
+        await expect(submitting).resolves.toEqual(savedResponse);
+        await Promise.all(refreshes);
+        await vi.waitFor(() => {
+          TestBed.tick();
+          expect(bag.isComplete()).toBe(true);
+        });
+        expect(statusRequests).toBe(overlaps + 2);
+        expect(onSuccess).toHaveBeenCalledTimes(2);
+        expect(onSuccess).toHaveBeenLastCalledWith(savedResponse);
+        expect(settledRefreshes).toHaveLength(overlaps);
+      } finally {
+        for (const request of pending.keys()) {
+          respondToStatusRequest(request);
+        }
+        await Promise.all([submitting, ...refreshes]);
+      }
+    },
+  );
+
   it('does not refresh status before an employment exists', async () => {
     let statusRequests = 0;
     server.use(
@@ -874,10 +1122,13 @@ describe('Global Payroll submit', () => {
     await ready(bag);
 
     await expect(bag.refreshOnboardingStatus()).resolves.toBeUndefined();
+    await expect(bag.refetchSteps()).resolves.toBeUndefined();
     TestBed.tick();
 
     expect(statusRequests).toBe(0);
     expect(employments).toHaveLength(0);
+    expect(bag.apiSteps()).toEqual([]);
+    expect(bag.isComplete()).toBe(false);
     expect(bag.onboardingStatusError()).toBeNull();
     expect(bag.isFetchingOnboardingStatus()).toBe(false);
   });
