@@ -50,14 +50,14 @@ Click a country name to open its migration guide. Countries without a link are o
 | [Chile](./CHL.md)                  | CHL  | v7  | v7              | Yes        | October 2026  |
 | [China](./CHN.md)                  | CHN  | v9  | v9              | Yes        | November 2026 |
 | [Colombia](./COL.md)               | COL  | v7  | v7              | Yes        | November 2026 |
-| [Costa Rica](./CRI.md)             | CRI  | v6  | v6              | Yes        | November 2026 |
+| [Costa Rica](./CRI.md)             | CRI  | v7  | v7              | Yes        | December 2026 |
 | [Croatia](./HRV.md)                | HRV  | v6  | v6              | Yes        | November 2026 |
 | [Cyprus](./CYP.md)                 | CYP  | v7  | v7              | Yes        | October 2026  |
 | [Czech Republic](./CZE.md)         | CZE  | v7  | v7              | Yes        | October 2026  |
 | [Denmark](./DNK.md)                | DNK  | v6  | v6              | Yes        | October 2026  |
 | [Dominican Republic](./DOM.md)     | DOM  | v8  | v8              | Yes        | December 2026 |
 | [Ecuador](./ECU.md)                | ECU  | v7  | v7              | Yes        | November 2026 |
-| [Egypt](./EGY.md)                  | EGY  | v7  | v7              | Yes        | December 2026 |
+| [Egypt](./EGY.md)                  | EGY  | v8  | v8              | Yes        | December 2026 |
 | [El Salvador](./SLV.md)            | SLV  | v6  | v6              | Yes        | December 2026 |
 | [Estonia](./EST.md)                | EST  | v5  | v5              | Yes        | October 2026  |
 | [Finland](./FIN.md)                | FIN  | v5  | v5              | Yes        | October 2026  |
@@ -84,7 +84,7 @@ Click a country name to open its migration guide. Countries without a link are o
 | [Lithuania](./LTU.md)              | LTU  | v6  | v6              | Yes        | October 2026  |
 | [Luxembourg](./LUX.md)             | LUX  | v5  | v5              | Yes        | October 2026  |
 | [Malaysia](./MYS.md)               | MYS  | v6  | v6              | Yes        | November 2026 |
-| [Malta](./MLT.md)                  | MLT  | v5  | v5              | Yes        | October 2026  |
+| [Malta](./MLT.md)                  | MLT  | v6  | v6              | Yes        | December 2026 |
 | [Mauritius](./MUS.md)              | MUS  | v6  | v5              | Yes        | October 2026  |
 | [Mexico](./MEX.md)                 | MEX  | v9  | v9              | Yes        | October 2026  |
 | [Moldova](./MDA.md)                | MDA  | v6  | v6              | Yes        | November 2026 |

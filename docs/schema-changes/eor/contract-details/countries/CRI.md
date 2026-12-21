@@ -4,11 +4,33 @@ Schema versions for employee onboarding in Costa Rica.
 
 ## Current Version
 
-**Contract Details:** v6
+**Contract Details:** v7
 
 ## Contract Details
 
-### v6 - Current
+### v7 - Current
+
+**Type of change:** compliance
+
+**What changed:**
+
+- For contract amendments and for employments created before 2026-07-31, `has_probation_period` and `probation_length` are refused when `contract_duration_type` is `fixed_term`, because Costa Rica does not allow probation on fixed-term contracts. Indefinite contracts and employments created on or after 2026-07-31 are unchanged.
+
+**Migration:**
+
+```tsx
+<OnboardingFlow
+  options={{
+    jsonSchemaVersionByCountry: {
+      CRI: { contract_details: 7 },
+    },
+  }}
+/>
+```
+
+---
+
+### v6
 
 **Type of change:** compliance
 

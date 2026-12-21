@@ -4,11 +4,38 @@ Schema versions for employee onboarding in Malta.
 
 ## Current Version
 
-**Contract Details:** v5
+**Contract Details:** v6
 
 ## Contract Details
 
-### v5 - Current
+### v6 - Current
+
+**Type of change:** product
+
+**What changed:**
+
+- Adds the optional `annual_leave_carry_forward` radio field (`"yes"`, `"no"`, or `null`).
+- Adds the `carryover_details` object, required when `annual_leave_carry_forward` is `"yes"` and omitted otherwise:
+  - `carry_over_pto_days` (required): number in steps of `0.5`, minimum `1`, and at most 50% of `available_pto` (enforced via `x-jsf-logic`).
+  - `can_expire` (required): `"yes"` or `"no"`.
+  - `expiry_months`: whole number of at least `1` (e.g. `12`, not `12.0`), required when `can_expire` is `"yes"` and omitted otherwise.
+- Additive change: no action required if you do not offer annual leave carry-over (omit both fields or send `annual_leave_carry_forward: "no"`).
+
+**Migration:**
+
+```tsx
+<OnboardingFlow
+  options={{
+    jsonSchemaVersionByCountry: {
+      MLT: { contract_details: 6 },
+    },
+  }}
+/>
+```
+
+---
+
+### v5
 
 **Type of change:** compliance
 

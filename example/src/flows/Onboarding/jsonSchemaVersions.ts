@@ -73,7 +73,7 @@ export const ONBOARDING_JSON_SCHEMA_VERSION_BY_COUNTRY = {
   },
   CRI: {
     // Costa Rica
-    contract_details: 6,
+    contract_details: 7,
   },
   CYP: {
     // Cyprus
@@ -101,7 +101,7 @@ export const ONBOARDING_JSON_SCHEMA_VERSION_BY_COUNTRY = {
   },
   EGY: {
     // Egypt
-    contract_details: 7,
+    contract_details: 8,
   },
   ESP: {
     // Spain
@@ -229,7 +229,7 @@ export const ONBOARDING_JSON_SCHEMA_VERSION_BY_COUNTRY = {
   },
   MLT: {
     // Malta
-    contract_details: 5,
+    contract_details: 6,
   },
   MUS: {
     // Mauritius
