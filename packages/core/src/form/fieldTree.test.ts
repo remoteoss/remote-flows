@@ -82,6 +82,88 @@ describe('toFieldNodes', () => {
     expect(node.meta({}).type).toBe('text');
   });
 
+  it('gives the forced-value type and the forced value for a field whose value is fixed', () => {
+    const fields = [{ ...textField('currency'), const: 'EUR', default: 'EUR' }];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.meta({}).type).toBe('forced-value');
+    expect(node.meta({}).forcedValue).toBe('EUR');
+  });
+
+  it('keeps the checkbox type for a checkbox whose value is fixed', () => {
+    const fields = [
+      {
+        name: 'accept_terms',
+        type: 'checkbox',
+        inputType: 'checkbox',
+        const: true,
+        default: true,
+      },
+    ];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.meta({}).type).toBe('checkbox');
+    expect(node.meta({}).forcedValue).toBeNull();
+  });
+
+  it('keeps the field type when the default differs from the only allowed value', () => {
+    const fields = [{ ...textField('currency'), const: 'EUR', default: 'USD' }];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.meta({}).type).toBe('text');
+    expect(node.meta({}).forcedValue).toBeNull();
+  });
+
+  it('gives the forced-value type for a field whose only allowed value is null', () => {
+    const fields = [{ ...textField('note'), const: null, default: null }];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.meta({}).type).toBe('forced-value');
+    expect(node.lockedDefault({})).toBeNull();
+  });
+
+  it('keeps the field type and does not force the value of a field with a fixed value in an array row', () => {
+    const fields = [
+      {
+        name: 'payments',
+        type: 'group-array',
+        inputType: 'group-array',
+        fields: [{ ...textField('currency'), const: 'EUR', default: 'EUR' }],
+      },
+    ];
+
+    const [payments] = toFieldNodes(() => fields);
+    const [currency] = payments.array?.itemFields ?? [];
+
+    expect(currency.meta({}).type).toBe('text');
+    expect(currency.meta({}).forcedValue).toBeNull();
+    expect(currency.lockedDefault({})).toBeUndefined();
+  });
+
+  it('gives the forced-value type for a fieldset child whose value is fixed', () => {
+    const fields = [
+      {
+        name: 'salary',
+        type: 'fieldset',
+        inputType: 'fieldset',
+        fields: [
+          { ...textField('currency'), const: 'EUR', default: 'EUR' },
+          textField('amount'),
+        ],
+      },
+    ];
+
+    const [salary] = toFieldNodes(() => fields);
+    const [currency, amount] = salary.children;
+
+    expect(currency.meta({}).type).toBe('forced-value');
+    expect(amount.meta({}).type).toBe('text');
+  });
+
   it('gives a control node with the field label, required flag and description', () => {
     const fields = [
       {
@@ -277,6 +359,14 @@ describe('toFieldNodes', () => {
 
     expect(locked.lockedDefault({})).toBe('fixed');
     expect(editable.lockedDefault({})).toBeUndefined();
+  });
+
+  it('gives the forced value as the locked default of a field whose value is fixed', () => {
+    const fields = [{ ...textField('currency'), const: 'EUR', default: 'EUR' }];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.lockedDefault({})).toBe('EUR');
   });
 
   it('locks a default through dynamic properties only outside array rows', () => {

@@ -134,6 +134,18 @@ const companyCurrencyModify = {
   },
 };
 
+const fixedCurrencySchema = {
+  type: 'object',
+  properties: {
+    currency: {
+      title: 'Currency',
+      type: 'string',
+      const: 'EUR',
+      default: 'EUR',
+    },
+  },
+};
+
 const approvalSteps = ['step_1', 'step_2', 'step_3', 'step_4', 'step_5'];
 
 const approvalChainSchema = {
@@ -426,6 +438,45 @@ describe('createFormStore', () => {
     });
     expect(field('step_5')?.control?.value).toBe('yes');
     expect(field('step_5')?.control?.errors).toBeNull();
+  });
+
+  it('submits the forced value of a field shown as text, whatever value it starts from', async () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(fixedCurrencySchema),
+        defaultValues: { currency: 'USD' },
+      }),
+    );
+    TestBed.tick();
+
+    expect(store.fields()[0]?.meta.type).toBe('forced-value');
+
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(store.fields()[0]?.control?.value).toBe('EUR');
+    });
+    expect(await store.parse()).toEqual({ currency: 'EUR' });
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: { currency: 'EUR' },
+    });
+  });
+
+  it('keeps the server error of a field shown as text for the form message', () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({ schema: signal(fixedCurrencySchema) }),
+    );
+    TestBed.tick();
+    const fieldError = {
+      field: 'currency',
+      messages: ['is invalid'],
+      userFriendlyLabel: 'currency',
+    };
+
+    store.showServerErrors([fieldError]);
+
+    expect(store.isShownOnField(fieldError)).toBe(false);
+    expect(store.fields()[0]?.control?.errors).toBeNull();
   });
 
   it('locks a field whose dynamic properties read the value a locked field was forced to on the last pass', async () => {

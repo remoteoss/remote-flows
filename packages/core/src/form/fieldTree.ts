@@ -1,4 +1,5 @@
 import {
+  checkFieldHasForcedValue,
   getBlankRowValues,
   getFieldRenderType,
   isFieldSkipped,
@@ -29,6 +30,7 @@ export type FieldMeta = {
   options: FieldOption[];
   additionalProps: Record<string, unknown>;
   statement: FieldStatement | null;
+  forcedValue: unknown | null;
 };
 
 export type ArrayConfig = {
@@ -62,6 +64,7 @@ type JsfField = {
   readOnly?: boolean;
   minDate?: string;
   default?: unknown;
+  const?: unknown;
   isVisible?: boolean;
   deprecated?: boolean;
   options?: FieldOption[];
@@ -79,21 +82,31 @@ type ResolveField = (
   values: Record<string, unknown>,
 ) => JsfField;
 
+type HasForcedValue = (field: JsfField) => boolean;
+
 const isLocked = (field: JsfField) =>
   field.disabled === true || field.readOnly === true;
 
 const withoutDynamicProperties: ResolveField = (field) => field;
 
+const neverForced: HasForcedValue = () => false;
+
 function toMeta(
   field: JsfField,
   isStatement: boolean,
   inheritedProps: () => Record<string, unknown>,
+  hasForcedValue: HasForcedValue,
 ): FieldMeta {
+  const isForced = hasForcedValue(field);
   return {
     label: field.label ?? field.name,
     hideLabel: field.hideLabel === true,
     description: field.description ?? null,
-    type: isStatement ? 'statement' : getFieldRenderType(field),
+    type: isStatement
+      ? 'statement'
+      : isForced
+        ? 'forced-value'
+        : getFieldRenderType(field),
     required: field.required === true,
     multiple:
       field.multiple === true ||
@@ -111,6 +124,7 @@ function toMeta(
           severity: field.statement.severity ?? 'info',
         }
       : null,
+    forcedValue: isForced ? field.const : null,
   };
 }
 
@@ -118,6 +132,7 @@ export function toFieldNodes(
   getFields: () => JsfField[],
   inheritedProps: () => Record<string, unknown> = () => ({}),
   resolve: ResolveField = resolveFieldDynamicProperties,
+  hasForcedValue: HasForcedValue = checkFieldHasForcedValue,
 ): FieldNode[] {
   return getFields().flatMap((initial): FieldNode[] => {
     if (initial.deprecated === true) {
@@ -136,9 +151,17 @@ export function toFieldNodes(
       kind: isStatement ? 'statement' : 'control',
       isVisible: (values) => !isFieldSkipped(resolve(live(), values)),
       meta: (values) =>
-        toMeta(resolve(live(), values), isStatement, inheritedProps),
+        toMeta(
+          resolve(live(), values),
+          isStatement,
+          inheritedProps,
+          hasForcedValue,
+        ),
       lockedDefault: (values) => {
         const resolved = resolve(live(), values);
+        if (hasForcedValue(resolved)) {
+          return resolved.const;
+        }
         return isLocked(resolved) ? resolved.default : undefined;
       },
       children: [],
@@ -151,6 +174,7 @@ export function toFieldNodes(
         () => live().fields ?? [],
         undefined,
         resolve,
+        hasForcedValue,
       );
     }
 
@@ -164,6 +188,7 @@ export function toFieldNodes(
           () => live().fields ?? [],
           () => live().additionalProps ?? {},
           withoutDynamicProperties,
+          neverForced,
         ),
         blankRow: () => getBlankRowValues(live().fields ?? []),
       };
