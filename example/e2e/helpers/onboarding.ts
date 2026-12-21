@@ -310,7 +310,6 @@ interface fillOnboardingStep3SpainFormOptions {
   available_pto_type?: string;
   available_pto?: string;
   role_description?: string;
-  experience_level?: string;
   role_is_onsite?: string;
   role_requires_license?: string;
   work_address_is_home_address?: string;
@@ -378,11 +377,6 @@ export async function fillOnboardingStep3SpainForm(
       type: 'textField',
       value: options.role_description,
       name: 'role_description',
-    },
-    {
-      type: 'radio',
-      value: options.experience_level,
-      name: 'experience_level',
     },
     // Contributed by the job-title eligibility check, which is gated per feature source on
     // `job_title_eligibility_check_v2_remote_api`. With the flag off the whole rule set drops

@@ -4,11 +4,35 @@ Schema versions for employee onboarding in Spain.
 
 ## Current Version
 
-**Contract Details:** v9
+**Contract Details:** v10
 
 ## Contract Details
 
-### v9 - Current
+### v10 - Current
+
+**Type of change:** compliance
+
+**What changed:**
+
+- Minimum annual gross salary and maximum probation period are now derived from the employee's collective bargaining agreement classification (`cba_categories`) instead of `experience_level`. The minimum salary comes from the area, group and level; the probation cap comes from the area and group only (3 or 4 months for some combinations).
+- `experience_level` is no longer chosen by hand: it is hidden in the onboarding form, filled in from `cba_group`, and still required. Partners with a custom UI must send the `experience_level` option matching `cba_group` (e.g. group `A` → `"Group Level A - …"`), along with a valid `cba_categories` area, group and level combination (group `A` has level `1`; groups `B` and `E` have levels `1` to `2`; groups `C` and `D` have levels `1` to `3`). Mismatched, missing or `null` values are rejected.
+- Part-time contracts are now subject to the minimum salary as well, prorated from the annual CBA minimum by `work_hours_per_week` against a 40-hour full-time comparator and floored to whole cents.
+
+**Migration:**
+
+```tsx
+<OnboardingFlow
+  options={{
+    jsonSchemaVersionByCountry: {
+      ESP: { contract_details: 10 },
+    },
+  }}
+/>
+```
+
+---
+
+### v9
 
 **Type of change:** compliance
 
