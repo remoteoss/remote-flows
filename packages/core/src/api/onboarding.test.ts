@@ -2,15 +2,17 @@ import { createClient } from '../client/client';
 import {
   onboardingBasicInformationSchemaOptions,
   onboardingContractDetailsSchemaOptions,
+  selectBasicInformationSchema,
+  selectContractDetailsSchema,
 } from './onboarding';
 
-function fakeClient() {
+function fakeClient(body: unknown = { data: {} }) {
   const urls: URL[] = [];
   const client = createClient({
     baseUrl: 'https://gateway.test',
     fetch: async (input: RequestInfo | URL) => {
       urls.push(new URL((input as Request).url));
-      return new Response(JSON.stringify({ data: {} }), {
+      return new Response(JSON.stringify(body), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -72,5 +74,61 @@ describe('onboardingContractDetailsSchemaOptions', () => {
     }).queryFn();
 
     expect(urls[0].searchParams.get('json_schema_version')).toBe('2');
+  });
+});
+
+describe('selectBasicInformationSchema', () => {
+  it('filters prohibited tax servicing countries from the returned schema', async () => {
+    const { client } = fakeClient({
+      data: {
+        properties: {
+          tax_servicing_countries: {
+            items: { enum: ['Portugal', 'Russia', 'Spain'] },
+          },
+        },
+      },
+    });
+
+    const response = await onboardingBasicInformationSchemaOptions(
+      client,
+      'PRT',
+    ).queryFn();
+
+    expect(selectBasicInformationSchema(response)).toEqual({
+      properties: {
+        tax_servicing_countries: {
+          items: { enum: ['Portugal', 'Spain'] },
+        },
+      },
+    });
+  });
+});
+
+describe('selectContractDetailsSchema', () => {
+  it('injects the job title eligibility risk acknowledgement rule into the returned schema', async () => {
+    const { client } = fakeClient({
+      data: {
+        properties: {
+          additional_job_title_eligibility_check_slug: { type: 'string' },
+          employer_acknowledges_risk: { type: 'boolean' },
+        },
+      },
+    });
+
+    const response = await onboardingContractDetailsSchemaOptions(
+      client,
+      'PRT',
+    ).queryFn();
+
+    expect(selectContractDetailsSchema(response)).toMatchObject({
+      properties: {
+        additional_job_title_eligibility_check_slug: { type: 'string' },
+        employer_acknowledges_risk: { type: 'boolean' },
+        additional_job_title_eligibility_check_result: {
+          type: ['string', 'null'],
+          'x-jsf-presentation': { inputType: 'hidden' },
+        },
+      },
+    });
   });
 });

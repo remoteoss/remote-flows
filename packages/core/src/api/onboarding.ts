@@ -11,6 +11,10 @@ import type {
   EmploymentCreateParams,
   EmploymentFullParams,
 } from '../client/types.gen';
+import {
+  withJobTitleEligibilityRiskAcknowledgement,
+  withoutProhibitedTaxServicingCountries,
+} from '../domains/onboarding/schemaTransforms';
 
 export const companyOptions = (client: Client, companyId: string) => ({
   queryKey: ['company', companyId] as const,
@@ -109,8 +113,22 @@ type OnboardingSchemaResponse = Awaited<
   >
 >;
 
-export const selectOnboardingSchema = (response: OnboardingSchemaResponse) =>
+const selectOnboardingSchema = (response: OnboardingSchemaResponse) =>
   response.data?.data;
+
+export const selectBasicInformationSchema = (
+  response: OnboardingSchemaResponse,
+) => {
+  const schema = selectOnboardingSchema(response);
+  return schema && withoutProhibitedTaxServicingCountries(schema);
+};
+
+export const selectContractDetailsSchema = (
+  response: OnboardingSchemaResponse,
+) => {
+  const schema = selectOnboardingSchema(response);
+  return schema && withJobTitleEligibilityRiskAcknowledgement(schema);
+};
 
 export const createEmploymentMutation = (
   client: Client,

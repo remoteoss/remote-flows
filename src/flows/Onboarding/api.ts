@@ -15,6 +15,7 @@ import {
   benefitOffersSchemaOptions,
   companyOptions,
   convertCurrencyMutation,
+  countriesOptions,
   createEmploymentMutation,
   createReserveInvoiceMutation,
   employmentAgreementPreviewOptions,
@@ -25,15 +26,17 @@ import {
   jobTitleEligibilityCheckOptions as coreJobTitleEligibilityCheckOptions,
   onboardingBasicInformationSchemaOptions,
   onboardingContractDetailsSchemaOptions,
+  selectBasicInformationSchema,
   selectBenefitOffers,
   selectBenefitOffersSchema,
   selectCompany,
+  selectContractDetailsSchema,
   selectEmploymentAgreementPreview,
   selectEmploymentEngagementAgreementDetails,
   selectEmploymentOnboardingReservesStatus,
   selectEngagementAgreementDetailsSchema,
   selectJobTitleEligibilityCheck,
-  selectOnboardingSchema,
+  selectOnboardingCountries,
   updateBenefitsOffersMutation,
   updateEmploymentEngagementAgreementDetailsMutation,
   updateEmploymentMutation,
@@ -44,7 +47,6 @@ import { withClient as withPreOnboardingClient } from '@/src/lib/withClient';
 import { EorHiringModel } from '@/src/client/types.gen';
 import { CreateJobTitleEligibilityCheckParams } from '@/src/client';
 
-import { useClient } from '@/src/context';
 import { selectCountryStepSchema } from '@/src/common/selectCountryStep';
 import { toOneOf } from '@/src/common/headlessForm';
 import {
@@ -60,11 +62,8 @@ import {
   getContractDetailsSchemaVersion,
   getBasicInformationSchemaVersion,
   getBenefitOffersSchemaVersion,
-  withJobTitleEligibilityRiskAcknowledgement,
-  withoutProhibitedTaxServicingCountries,
 } from '@/src/flows/Onboarding/utils';
 import { HeadlessForm, useHeadlessForm } from '@/src/common/useHeadlessForm';
-import { countriesOptions } from '@/src/common/api/countries';
 import { useMemo } from 'react';
 import { $TSFixMe } from '@/scripts/types';
 import {
@@ -109,20 +108,7 @@ const useEmploymentOnboardingReservesStatusOptions = withClient(
 const useEmploymentAgreementPreviewOptions = withClient(
   employmentAgreementPreviewOptions,
 );
-
-const selectBasicInformationSchema = (
-  response: Parameters<typeof selectOnboardingSchema>[0],
-) => {
-  const schema = selectOnboardingSchema(response);
-  return schema && withoutProhibitedTaxServicingCountries(schema);
-};
-
-const selectContractDetailsSchema = (
-  response: Parameters<typeof selectOnboardingSchema>[0],
-) => {
-  const schema = selectOnboardingSchema(response);
-  return schema && withJobTitleEligibilityRiskAcknowledgement(schema);
-};
+const useCountriesOptions = withClient(countriesOptions);
 
 export const useCompany = (companyId: string) => {
   return useQuery({
@@ -329,23 +315,9 @@ export const useCountriesSchemaField = (
     queryOptions?: { enabled?: boolean };
   },
 ) => {
-  const { client } = useClient();
   const { data: countries, isLoading } = useQuery({
-    ...countriesOptions(client as Client, 'onboarding-countries'),
-    select: (response) => {
-      return (
-        response.data?.data
-          ?.filter((country) => country.eor_onboarding)
-          .map((country) => {
-            return {
-              label: country.name,
-              value: country.code,
-              employment_agreement_preview_available:
-                country.employment_agreement_preview_available,
-            };
-          }) || []
-      );
-    },
+    ...useCountriesOptions('onboarding-countries'),
+    select: selectOnboardingCountries,
     enabled: options?.queryOptions?.enabled,
   });
 
