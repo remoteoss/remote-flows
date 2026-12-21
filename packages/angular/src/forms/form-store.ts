@@ -105,7 +105,11 @@ function fieldControls(
   controls = new Set<AbstractControl>(),
 ) {
   for (const view of views) {
-    if (view.control && !(view.control instanceof FormGroup)) {
+    if (
+      view.control &&
+      !(view.control instanceof FormGroup) &&
+      view.meta.type !== 'forced-value'
+    ) {
       controls.add(view.control);
     }
     fieldControls(view.children, controls);

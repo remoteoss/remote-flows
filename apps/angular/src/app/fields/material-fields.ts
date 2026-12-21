@@ -246,6 +246,37 @@ export class CheckboxField extends FieldComponent {
 })
 export class StatementField extends FieldComponent {}
 
+let forcedValueCount = 0;
+
+@Component({
+  selector: 'app-forced-value-field',
+  template: `
+    @if (description() || meta().statement?.title) {
+      <div
+        role="group"
+        [attr.aria-labelledby]="titleId"
+        [attr.aria-describedby]="description() ? descriptionId : null"
+      >
+        <p [id]="titleId" [innerHTML]="title()"></p>
+        @if (description(); as description) {
+          <p class="rf-hint" [id]="descriptionId" [innerHTML]="description"></p>
+        }
+      </div>
+    }
+  `,
+})
+export class ForcedValueField extends FieldComponent {
+  private readonly id = forcedValueCount++;
+  protected readonly titleId = `rf-forced-value-title-${this.id}`;
+  protected readonly descriptionId = `rf-forced-value-description-${this.id}`;
+  protected readonly title = computed(
+    () => this.meta().statement?.title || this.meta().label,
+  );
+  protected readonly description = computed(
+    () => this.meta().statement?.description || this.meta().description,
+  );
+}
+
 @Component({
   selector: 'app-fieldset-field',
   imports: [FieldOutlet],
@@ -319,6 +350,7 @@ export const MATERIAL_FIELD_COMPONENTS: FieldComponents = {
   radio: RadioField,
   checkbox: CheckboxField,
   statement: StatementField,
+  'forced-value': ForcedValueField,
   fieldset: FieldsetField,
   'group-array': GroupArrayField,
 };
