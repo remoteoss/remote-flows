@@ -5,6 +5,8 @@ import {
   BrowserTestingModule,
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
+// oxlint-disable-next-line no-restricted-imports -- Angular tests build real engine descriptors directly; this package has no useHeadlessForm wrapper.
+import { createHeadlessForm } from '@remoteoss/remote-flows-core';
 import { createFormStore } from './form-store';
 
 const nameSchema = {
@@ -146,6 +148,42 @@ const fixedCurrencySchema = {
   },
 };
 
+const inventionsSchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    inventions: {
+      title: 'Imaginary inventions',
+      type: 'array',
+      minItems: 1,
+      maxItems: 2,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          title: {
+            title: 'Invention title',
+            type: 'string',
+            minLength: 1,
+            default: 'Untitled invention',
+          },
+          budget: money('Prototype budget'),
+        },
+        required: ['title'],
+        'x-jsf-order': ['title', 'budget'],
+      },
+      'x-jsf-presentation': {
+        inputType: 'group-array',
+        addFieldText: 'Add invention',
+        // JSF v0 reads row limits from presentation rather than JSON Schema constraints.
+        minItems: 1,
+        maxItems: 2,
+      },
+    },
+  },
+  required: ['inventions'],
+};
+
 const approvalSteps = ['step_1', 'step_2', 'step_3', 'step_4', 'step_5'];
 
 const approvalChainSchema = {
@@ -211,6 +249,179 @@ afterEach(() => TestBed.resetTestingModule());
 afterAll(() => TestBed.resetTestEnvironment());
 
 describe('createFormStore', () => {
+  it.each([
+    { engine: 'JSF v0', meta: { jsfOldVersion: true }, rowFields: 'function' },
+    { engine: 'JSF v1', meta: { jsfVersion: '1' }, rowFields: 'array' },
+  ])(
+    'builds and submits editable group-array rows from $rowFields fields on $engine',
+    async ({ meta, rowFields }) => {
+      const schema = { ...inventionsSchema, 'x-rmt-meta': meta };
+      const built = createHeadlessForm(schema);
+      const inventions = built.fields.find(
+        (field) => field.name === 'inventions',
+      );
+      expect(inventions?.type).toBe('group-array');
+      expect(
+        Array.isArray(inventions?.fields) ? 'array' : typeof inventions?.fields,
+      ).toBe(rowFields);
+
+      const store = TestBed.runInInjectionContext(() =>
+        createFormStore({
+          schema: signal(schema),
+          defaultValues: {
+            inventions: [{ title: 'Cloud lantern', budget: 12500 }],
+          },
+        }),
+      );
+      TestBed.tick();
+      const array = () => {
+        const view = store.fields()[0]?.array;
+        if (!view) {
+          throw new Error('The inventions array is not shown');
+        }
+        return view;
+      };
+
+      expect(store.rawValues()).toEqual({
+        inventions: [{ title: 'Cloud lantern', budget: 125 }],
+      });
+      expect(
+        array().rows[0]?.fields.map((field) => [
+          field.key,
+          field.control?.value,
+        ]),
+      ).toEqual([
+        ['inventions.0.title', 'Cloud lantern'],
+        ['inventions.0.budget', 125],
+      ]);
+      expect(array().addFieldText).toBe('Add invention');
+      expect(array().canAdd).toBe(true);
+      expect(array().rows[0].canRemove).toBe(false);
+
+      array().add();
+
+      expect(array().rows).toHaveLength(2);
+      expect(array().canAdd).toBe(false);
+      expect(array().rows.map((row) => row.canRemove)).toEqual([true, true]);
+      expect(store.rawValues()).toEqual({
+        inventions: [
+          { title: 'Cloud lantern', budget: 125 },
+          { title: '', budget: '' },
+        ],
+      });
+      expect(await store.submit()).toEqual({ hasErrors: true, values: {} });
+      const addedRow = array().rows[1];
+      expect(addedRow.fields[0].control?.errors?.engine).toBe('Required field');
+      expect(addedRow.fields[1].control?.errors).toBeNull();
+      expect(addedRow.fields[0].control?.touched).toBe(true);
+
+      addedRow.fields[0].control?.setValue('Clockwork kite');
+      addedRow.fields[1].control?.setValue('48.25');
+
+      expect(await store.validate()).toEqual({});
+      expect(addedRow.fields[0].control?.errors).toBeNull();
+      expect(await store.submit()).toEqual({
+        hasErrors: false,
+        values: {
+          inventions: [
+            { title: 'Cloud lantern', budget: 12500 },
+            { title: 'Clockwork kite', budget: 4825 },
+          ],
+        },
+      });
+
+      array().rows[0].fields[0].control?.setValue('');
+      expect(await store.submit()).toEqual({ hasErrors: true, values: {} });
+      expect(array().rows[0].fields[0].control?.errors?.engine).toBe(
+        'Required field',
+      );
+      expect(array().rows[0].fields[1].control?.errors).toBeNull();
+
+      array().rows[0].remove();
+
+      expect(await store.validate()).toEqual({});
+      expect(array().rows).toHaveLength(1);
+      expect(array().rows[0].id).toBe(addedRow.id);
+      expect(array().rows[0].canRemove).toBe(false);
+      expect(array().canAdd).toBe(true);
+      expect(
+        array().rows[0].fields.map((field) => [
+          field.key,
+          field.control?.value,
+          field.control?.errors,
+        ]),
+      ).toEqual([
+        ['inventions.0.title', 'Clockwork kite', null],
+        ['inventions.0.budget', '48.25', null],
+      ]);
+      expect(await store.submit()).toEqual({
+        hasErrors: false,
+        values: { inventions: [{ title: 'Clockwork kite', budget: 4825 }] },
+      });
+    },
+  );
+
+  it('reveals function-valued group-array rows after a conditional answer', async () => {
+    const schema = {
+      type: 'object',
+      'x-rmt-meta': { jsfOldVersion: true },
+      properties: {
+        include_inventions: yesNo('List imaginary inventions?'),
+        ...inventionsSchema.properties,
+      },
+      required: ['include_inventions'],
+      allOf: [
+        {
+          if: {
+            properties: { include_inventions: { const: 'yes' } },
+            required: ['include_inventions'],
+          },
+          then: { required: ['inventions'] },
+          else: { properties: { inventions: false } },
+        },
+      ],
+      'x-jsf-order': ['include_inventions', 'inventions'],
+    };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(schema),
+        defaultValues: { include_inventions: 'no' },
+      }),
+    );
+    TestBed.tick();
+
+    expect(fieldKeys(store)).toEqual(['include_inventions']);
+    store.fields()[0].control?.setValue('yes');
+
+    expect(await store.validate()).toEqual({});
+    expect(fieldKeys(store)).toEqual(['include_inventions', 'inventions']);
+    const inventions = store.fields()[1];
+    expect(
+      inventions.array?.rows[0].fields.map((field) => [
+        field.key,
+        field.control?.value,
+      ]),
+    ).toEqual([
+      ['inventions.0.title', 'Untitled invention'],
+      ['inventions.0.budget', ''],
+    ]);
+    inventions.array?.rows[0].fields[0].control?.setValue('Pocket observatory');
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: {
+        include_inventions: 'yes',
+        inventions: [{ title: 'Pocket observatory' }],
+      },
+    });
+
+    store.fields()[0].control?.setValue('no');
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: { include_inventions: 'no' },
+    });
+    expect(fieldKeys(store)).toEqual(['include_inventions']);
+  });
+
   it('shows a conditional field once the answer it depends on is given', async () => {
     const store = TestBed.runInInjectionContext(() =>
       createFormStore({ schema: signal(signingBonusSchema) }),
