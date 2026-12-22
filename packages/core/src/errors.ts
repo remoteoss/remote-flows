@@ -10,7 +10,7 @@ export type SubmitError = {
 
 type ErrorRecord = Record<string, unknown>;
 
-const GENERIC_MESSAGE = 'Something went wrong. Please try again later.';
+export const GENERIC_MESSAGE = 'Something went wrong. Please try again later.';
 const FIELDS_NEED_CORRECTION = 'Some fields need a correction.';
 const DESCRIPTOR_KEYS = [
   'code',
@@ -52,6 +52,11 @@ function readable(value: unknown): string | undefined {
 function errorLevel(value: unknown): ErrorRecord | undefined {
   const record = asRecord(value);
   return record?.error ? asRecord(record.error) : record;
+}
+
+function errorEnvelope(value: unknown): ErrorRecord | undefined {
+  const record = asRecord(value);
+  return asRecord(record?.error) ?? record;
 }
 
 function nestedMessage(
@@ -103,11 +108,17 @@ function apiMessage(body: unknown): string | undefined {
   );
 }
 
-export function stepErrorMessage(body: unknown): string {
+function reactStepMessage(body: unknown): string | undefined {
   const level = errorLevel(body);
-  return (
-    readable(level?.message) ?? messageWithoutField(level) ?? GENERIC_MESSAGE
-  );
+  return readable(level?.message) ?? messageWithoutField(level);
+}
+
+export function stepErrorMessage(body: unknown): string {
+  return reactStepMessage(body) ?? GENERIC_MESSAGE;
+}
+
+export function readableStepErrorMessage(body: unknown): string | undefined {
+  return reactStepMessage(body) ?? apiMessage(errorEnvelope(body));
 }
 
 export class RequestError extends Error {

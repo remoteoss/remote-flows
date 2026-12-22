@@ -2,7 +2,9 @@ import {
   extractFieldErrors,
   normalizeFieldErrors,
   readableErrorMessage,
+  readableStepErrorMessage,
   RequestError,
+  stepErrorMessage,
   toFieldPath,
   toSubmitError,
   unwrapOrThrow,
@@ -31,6 +33,15 @@ describe('RequestError', () => {
     expect(new RequestError(500, { errors: '[object Object]' }).message).toBe(
       'Request failed with status 500',
     );
+  });
+
+  it('keeps the outer message ahead of a nested message', () => {
+    expect(
+      new RequestError(422, {
+        message: 'Outer summary',
+        error: { message: { message: 'Already exists' } },
+      }).message,
+    ).toBe('Outer summary');
   });
 
   it('never takes its message from a body that is not JSON', () => {
@@ -65,6 +76,55 @@ describe('unwrapOrThrow', () => {
       errors: { name: ['is required'] },
     });
   });
+});
+
+describe('stepErrorMessage', () => {
+  it.each([
+    [{ message: 'Outer', error: { message: 'Inner' } }, 'Inner'],
+    [{ error: 'Not allowed' }, 'Something went wrong. Please try again later.'],
+  ])(
+    'reads %j with React first and falls back to the generic sentence',
+    (body, message) => {
+      expect(stepErrorMessage(body)).toBe(message);
+    },
+  );
+});
+
+describe('readableStepErrorMessage', () => {
+  it.each([
+    [{ error: 'Not allowed' }, 'Not allowed'],
+    [
+      { errors: { code: 'not_found', message: 'Company not found' } },
+      'Company not found',
+    ],
+    [{ message: 'Outer', error: { message: 'Inner' } }, 'Inner'],
+    [
+      {
+        message: 'Outer summary',
+        error: { message: { message: 'Already exists' } },
+      },
+      'Already exists',
+    ],
+    [
+      {
+        message: 'Outer summary',
+        error: {
+          message: {
+            code: 'parameter_value_invalid',
+            message: 'Bad role',
+            param: 'role_description',
+          },
+        },
+      },
+      undefined,
+    ],
+    [{ error: { message: { code: 'boom' } } }, undefined],
+  ])(
+    'reads %j with React first and the wider API reading second',
+    (body, message) => {
+      expect(readableStepErrorMessage(body)).toBe(message);
+    },
+  );
 });
 
 describe('toFieldPath', () => {

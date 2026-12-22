@@ -530,25 +530,41 @@ describe('Global Payroll nested API errors', () => {
     });
   });
 
-  it('keeps the top-level message in the submit error while onError gets the message React reads', async () => {
-    const body = {
-      message: 'Outer summary',
-      error: { message: { message: 'Already exists' } },
-    };
-    rejectEmploymentWith(body);
-    const onError = vi.fn();
-    const bag = createGPFlow({ onError });
-    await ready(bag);
+  it.each([
+    [{ error: 'Not allowed' }, 'Not allowed'],
+    [
+      { errors: { code: 'not_found', message: 'Company not found' } },
+      'Company not found',
+    ],
+    [
+      {
+        message: 'Outer summary',
+        error: { message: { message: 'Already exists' } },
+      },
+      'Already exists',
+    ],
+  ])(
+    'gives submitError and onError the same API message for %j',
+    async (body, message) => {
+      rejectEmploymentWith(body);
+      const onError = vi.fn();
+      const bag = createGPFlow({ onError });
+      await ready(bag);
 
-    await expect(bag.onSubmit()).rejects.toThrow();
+      await expect(bag.onSubmit()).rejects.toThrow();
 
-    expect(bag.submitError()).toEqual({
-      message: 'Outer summary',
-      fieldErrors: [],
-    });
-    expect(onError).toHaveBeenCalledTimes(1);
-    expect(onError.mock.calls[0][0].error.message).toBe('Already exists');
-  });
+      expect(bag.submitError()).toEqual({
+        message,
+        fieldErrors: [],
+      });
+      expect(onError).toHaveBeenCalledExactlyOnceWith({
+        error: expect.any(Error),
+        rawError: body,
+        fieldErrors: [],
+      });
+      expect(onError.mock.calls[0][0].error.message).toBe(message);
+    },
+  );
 });
 
 describe('Global Payroll step callbacks', () => {
