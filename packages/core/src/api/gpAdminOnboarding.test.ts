@@ -374,6 +374,29 @@ describe('toGPSubmitError', () => {
   const shownOnField = ({ field }: { field: string }) =>
     field === 'name' || field === 'address.city';
 
+  it.each([
+    [{ error: 'Not allowed' }, 'Not allowed'],
+    [
+      { errors: { code: 'not_found', message: 'Company not found' } },
+      'Company not found',
+    ],
+    [
+      {
+        message: 'Outer summary',
+        error: { message: { message: 'Already exists' } },
+      },
+      'Already exists',
+    ],
+  ])('uses the same API message as the step error for %j', (body, message) => {
+    const requestError = new RequestError(422, body);
+
+    expect(toGPSubmitError(requestError)).toEqual({ message, fieldErrors: [] });
+    expect(toGPSubmitError(body)).toEqual({ message, fieldErrors: [] });
+    expect(toGPSubmitError(requestError).message).toBe(
+      toGPStepError(requestError).error.message,
+    );
+  });
+
   it('removes the submitted request key from the field paths', () => {
     expect(
       toGPSubmitError(error, 'global_payroll_basic_information').fieldErrors,
@@ -583,11 +606,11 @@ describe('toGPStepError', () => {
       { errors: {}, error: { message: roleDescriptionError } },
       genericMessage,
     ],
-    ['an error given as a string', { error: 'Not allowed' }, genericMessage],
+    ['an error given as a string', { error: 'Not allowed' }, 'Not allowed'],
     [
       'a code and a message inside the errors map',
       { errors: { code: 'not_found', message: 'Company not found' } },
-      genericMessage,
+      'Company not found',
     ],
     [
       'an HTML body',
@@ -597,7 +620,7 @@ describe('toGPStepError', () => {
     ['a plain-text body', 'Service Unavailable', genericMessage],
     ['an empty body', {}, genericMessage],
   ])(
-    'gives the error the message React gives onError for %s',
+    'reads the step message with React first and the wider API reading second for %s',
     (_, body, message) => {
       const stepError = toGPStepError(new RequestError(422, body));
 

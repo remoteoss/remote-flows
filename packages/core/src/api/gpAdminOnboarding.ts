@@ -15,11 +15,12 @@ import {
   asRecord,
   extractFieldErrors,
   formatSubmitErrorMessage,
+  GENERIC_MESSAGE,
   type NormalizedFieldError,
   normalizeFieldErrors,
   readableErrorMessage,
+  readableStepErrorMessage,
   RequestError,
-  stepErrorMessage,
   type SubmitError,
   unwrapOrThrow,
 } from '../errors';
@@ -71,7 +72,11 @@ export function toGPSubmitError(
   return {
     message: withoutRequestKeys(
       formatSubmitErrorMessage(
-        readableErrorMessage(error),
+        error instanceof RequestError
+          ? readableStepErrorMessage(error.body)
+          : error instanceof Error
+            ? readableErrorMessage(error)
+            : readableStepErrorMessage(error),
         fieldErrors,
         isShownOnField,
       ),
@@ -87,7 +92,11 @@ export function toGPStepError(
   const { message, fieldErrors } = toGPSubmitError(error, submittedForm);
   const stepError =
     error instanceof RequestError
-      ? new RequestError(error.status, error.body, stepErrorMessage(error.body))
+      ? new RequestError(
+          error.status,
+          error.body,
+          readableStepErrorMessage(error.body) ?? GENERIC_MESSAGE,
+        )
       : error instanceof Error
         ? error
         : new Error(message);
