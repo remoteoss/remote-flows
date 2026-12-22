@@ -1,6 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import { FieldValues } from 'react-hook-form';
 import {
+  checkFieldHasForcedValue,
+  getInitialValues,
+} from '@remoteoss/remote-flows-core';
+import {
   getV1EmploymentsEmploymentId,
   patchV1EmploymentsEmploymentId2,
 } from '@/src/client';
@@ -11,11 +15,7 @@ import {
   parseValuesForValidation,
   withFieldsetObjects,
 } from '@/src/common/headlessForm';
-import {
-  checkFieldHasForcedValue,
-  getInitialValues,
-  parseJSFToValidate,
-} from '@/src/components/form/utils';
+import { parseJSFToValidate } from '@/src/components/form/utils';
 import { fillSchema } from '../fill-schema';
 
 export type SubmitResult =

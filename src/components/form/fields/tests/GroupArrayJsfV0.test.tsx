@@ -8,10 +8,10 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { getInitialValues } from '@remoteoss/remote-flows-core';
 import { useHeadlessForm } from '@/src/common/useHeadlessForm';
 import { JSONSchemaFormFields } from '@/src/components/form/JSONSchemaForm';
 import { useJSONSchemaForm } from '@/src/components/form/useJSONSchemaForm';
-import { getInitialValues } from '@/src/components/form/utils';
 import { Form } from '@/src/components/ui/form';
 import { queryClient, TestProviders } from '@/src/tests/testHelpers';
 

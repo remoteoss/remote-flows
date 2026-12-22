@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import mergeWith from 'lodash.mergewith';
 import { FieldValues } from 'react-hook-form';
-import { getInitialValues } from '@/src/components/form/utils';
+import { getInitialValues } from '@remoteoss/remote-flows-core';
 import {
   useBenefitOffers,
   useBenefitOffersSchema,

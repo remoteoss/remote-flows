@@ -1,4 +1,4 @@
-import { getInitialValues } from '@/src/components/form/utils';
+import { getInitialValues } from '@remoteoss/remote-flows-core';
 import type { EmployeeStepKey } from '@/src/flows/PayrollEmployeeOnboarding/hooks';
 import type { JSFFields } from '@/src/types/remoteFlows';
 

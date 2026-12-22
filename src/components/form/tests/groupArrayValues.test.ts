@@ -1,8 +1,8 @@
-import { createHeadlessForm } from '@/src/common/createHeadlessForm';
 import {
   getBlankRowValues,
   getInitialValues,
-} from '@/src/components/form/utils';
+} from '@remoteoss/remote-flows-core';
+import { createHeadlessForm } from '@/src/common/createHeadlessForm';
 import { $TSFixMe } from '@/src/types/remoteFlows';
 import { groupArraySchema as schema } from './fixtures';
 

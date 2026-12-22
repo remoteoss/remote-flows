@@ -1,6 +1,6 @@
 import { FieldValues } from 'react-hook-form';
+import { enableAckFields } from '@remoteoss/remote-flows-core';
 import { Employment } from '@/src/client';
-import { enableAckFields } from '@/src/components/form/utils';
 import {
   disabledInviteButtonEmploymentStatus,
   reviewStepAllowedEmploymentStatus,

@@ -1,4 +1,4 @@
-import { getStepValues } from '@remoteoss/remote-flows-core';
+import { getInitialValues, getStepValues } from '@remoteoss/remote-flows-core';
 import { ValidationResult } from '@remoteoss/remote-json-schema-form-kit';
 import { EmploymentCreateParams, EmploymentFullParams } from '@/src/client';
 import { useStepState, Step } from '@/src/common/useStepState';
@@ -10,7 +10,6 @@ import {
   StepKeys,
 } from '@/src/flows/Onboarding/utils';
 import { prettifyFormValues } from '@/src/lib/utils';
-import { getInitialValues } from '@/src/components/form/utils';
 import { mutationToPromise } from '@/src/lib/mutations';
 import { FieldValues } from 'react-hook-form';
 import { OnboardingFlowProps } from '@/src/flows/Onboarding/types';

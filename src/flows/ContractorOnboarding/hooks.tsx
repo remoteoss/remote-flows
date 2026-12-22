@@ -2,17 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FieldValues } from 'react-hook-form';
 import equal from 'fast-deep-equal';
 import omit from 'lodash.omit';
+import {
+  buildCreateInvoiceSchedulePayload,
+  buildInvoiceScheduleFormValues,
+  getInitialValues,
+  selectContractorInvoicePreview,
+} from '@remoteoss/remote-flows-core';
+import { ValidationResult } from '@remoteoss/remote-json-schema-form-kit';
 import { $TSFixMe, JSFFields, NestedMeta } from '@/src/types/remoteFlows';
 import {
   CreateContractDocument,
   Employment,
   EmploymentCreateParams,
 } from '@/src/client/types.gen';
-import {
-  getInitialValues,
-  parseJSFToValidate,
-} from '@/src/components/form/utils';
-import { ValidationResult } from '@remoteoss/remote-json-schema-form-kit';
+import { parseJSFToValidate } from '@/src/components/form/utils';
 import {
   useContractorFormSchema,
   useGetContractDocumentSignatureSchema,
@@ -43,11 +46,6 @@ import {
   useUpdateInvoiceSchedule,
 } from '@/src/common/invoice-schedules/api';
 import { useCompanyOpenTasks } from '@/src/common/api/companies';
-import {
-  buildCreateInvoiceSchedulePayload,
-  buildInvoiceScheduleFormValues,
-  selectContractorInvoicePreview,
-} from '@remoteoss/remote-flows-core';
 import { useContractorContractDetailsSchema } from '@/src/common/api/contractor-contract-details';
 import {
   useCreateContractorContractDocument,

@@ -1,6 +1,13 @@
 import { useFormContext } from 'react-hook-form';
 import { Fragment, useEffect, useRef } from 'react';
 import omit from 'lodash.omit';
+import {
+  checkFieldHasForcedValue,
+  fieldsetHasVisibleContent,
+  getFieldRenderType,
+  isFieldSkipped,
+  resolveFieldDynamicProperties,
+} from '@remoteoss/remote-flows-core';
 import { baseFields } from '@/src/components/form/fields/baseFields';
 import { cn } from '@/src/lib/utils';
 import { $TSFixMe, Components } from '@/src/types/remoteFlows';
@@ -12,13 +19,6 @@ import { ZendeskTriggerButton } from '@/src/components/shared/zendesk-drawer/Zen
 import { FieldsetToggleButtonDefault } from '@/src/components/form/fields/default/FieldsetToggleButtonDefault';
 import { BaseTypes, SupportedTypes } from './types';
 import { StatementComponentProps } from '@/src/types/fields';
-import {
-  checkFieldHasForcedValue,
-  fieldsetHasVisibleContent,
-  getFieldRenderType,
-  isFieldSkipped,
-  resolveFieldDynamicProperties,
-} from '@/src/components/form/utils';
 import { ForcedValueField } from '@/src/components/form/fields/ForcedValueField';
 import { GroupArrayField } from '@/src/components/form/fields/GroupArrayField';
 import { BaseFormDescription } from '@/src/components/ui/form';
