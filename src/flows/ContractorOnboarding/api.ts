@@ -560,17 +560,13 @@ export const useGetIR35File = (
 
 export const useGetEligibilityQuestionnaire = ({
   options,
-  fieldValues,
+  initialValues,
 }: {
   options?: FlowOptions & { queryOptions?: { enabled?: boolean } };
-  fieldValues: FieldValues;
+  initialValues?: FieldValues;
 }) => {
   const { client } = useClient();
-  return useQuery<
-    EligibilityQuestionnaireJsonSchemaResponse['data'],
-    Error,
-    JSONSchemaFormResultWithFieldsets
-  >({
+  const { data: schema, ...query } = useQuery({
     queryKey: ['eligibility-questionnaire'],
     queryFn: async (): Promise<
       EligibilityQuestionnaireJsonSchemaResponse['data']
@@ -592,13 +588,26 @@ export const useGetEligibilityQuestionnaire = ({
         .data as EligibilityQuestionnaireJsonSchemaResponse['data'];
     },
     select: (data: EligibilityQuestionnaireJsonSchemaResponse['data']) => {
-      const schema = data?.schema || {};
-      return createHeadlessForm(schema, fieldValues, {
-        jsfModify: options?.jsfModify,
-      });
+      return data?.schema;
     },
     enabled: options?.queryOptions?.enabled,
   });
+
+  const { form, handleValidation, onValuesChange, parseFormValues } =
+    useHeadlessForm({
+      schema,
+      initialValues,
+      options: { jsfModify: options?.jsfModify },
+      strategy: 'buildOnce',
+    });
+
+  return {
+    ...query,
+    data: form,
+    handleValidation,
+    onValuesChange,
+    parseFormValues,
+  };
 };
 
 export const usePostCreateEligibilityQuestionnaire = () => {

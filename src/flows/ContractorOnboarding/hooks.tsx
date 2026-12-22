@@ -700,19 +700,12 @@ export const useContractorOnboarding = ({
     }
   }, [options?.features, selectedPricingPlan]);
 
-  const eligibilityFields = useMemo(() => {
+  const eligibilityQuestionnaireSavedValues = useMemo(() => {
     return {
-      ...eligibilityAnswers,
       ...onboardingInitialValues,
-      ...stepState.values?.eligibility_questionnaire,
-      ...fieldValues,
+      ...eligibilityAnswers,
     };
-  }, [
-    eligibilityAnswers,
-    onboardingInitialValues,
-    stepState.values?.eligibility_questionnaire,
-    fieldValues,
-  ]);
+  }, [onboardingInitialValues, eligibilityAnswers]);
 
   const isEligibilityQuestionnaireEnabled = useMemo(() => {
     return (
@@ -732,6 +725,9 @@ export const useContractorOnboarding = ({
   const {
     data: eligibilityQuestionnaireForm,
     isLoading: isLoadingEligibilityQuestionnaire,
+    handleValidation: handleEligibilityQuestionnaireValidation,
+    onValuesChange: onEligibilityQuestionnaireValuesChange,
+    parseFormValues: parseEligibilityQuestionnaireValues,
   } = useGetEligibilityQuestionnaire({
     options: {
       queryOptions: {
@@ -739,7 +735,7 @@ export const useContractorOnboarding = ({
       },
       jsfModify: options?.jsfModify?.eligibility_questionnaire,
     },
-    fieldValues: eligibilityFields,
+    initialValues: eligibilityQuestionnaireSavedValues,
   });
 
   const isContractorOnboardingDetailsEnabled = Boolean(
@@ -1107,18 +1103,13 @@ export const useContractorOnboarding = ({
   }, [stepFields.pricing_plan, onboardingInitialValues, selectedPricingPlan]);
 
   const eligibilityQuestionnaireInitialValues = useMemo(() => {
-    const initialValues = {
-      ...onboardingInitialValues,
-      ...eligibilityAnswers,
-    };
     return getInitialValues(
       stepFields.eligibility_questionnaire,
-      initialValues,
+      eligibilityQuestionnaireSavedValues,
     );
   }, [
     stepFields.eligibility_questionnaire,
-    onboardingInitialValues,
-    eligibilityAnswers,
+    eligibilityQuestionnaireSavedValues,
   ]);
 
   const initialValues = useMemo(() => {
@@ -1309,13 +1300,7 @@ export const useContractorOnboarding = ({
       eligibilityQuestionnaireForm &&
       stepState.currentStep.name === 'eligibility_questionnaire'
     ) {
-      return await parseJSFToValidate(
-        values,
-        eligibilityQuestionnaireForm?.fields,
-        {
-          isPartialValidation: false,
-        },
-      );
+      return await parseEligibilityQuestionnaireValues(values);
     }
 
     if (
@@ -1908,12 +1893,7 @@ export const useContractorOnboarding = ({
         eligibilityQuestionnaireForm &&
         stepState.currentStep.name === 'eligibility_questionnaire'
       ) {
-        const parsedValues = await parseJSFToValidate(
-          values,
-          eligibilityQuestionnaireForm?.fields,
-          { isPartialValidation: false },
-        );
-        return eligibilityQuestionnaireForm?.handleValidation(parsedValues);
+        return handleEligibilityQuestionnaireValidation(values);
       }
 
       if (
@@ -1949,6 +1929,7 @@ export const useContractorOnboarding = ({
       selectContractorSubscriptionForm,
       handleSubscriptionValidation,
       eligibilityQuestionnaireForm,
+      handleEligibilityQuestionnaireValidation,
       contractOriginForm,
       handleContractOriginValidation,
       invoiceScheduleForm,
@@ -1966,6 +1947,9 @@ export const useContractorOnboarding = ({
       }
       if (stepState.currentStep.name === 'pricing_plan') {
         await onSubscriptionValuesChange(values);
+      }
+      if (stepState.currentStep.name === 'eligibility_questionnaire') {
+        await onEligibilityQuestionnaireValuesChange(values);
       }
       if (stepState.currentStep.name === 'contract_origin') {
         await onContractOriginValuesChange(values);
@@ -1985,6 +1969,7 @@ export const useContractorOnboarding = ({
       stepState.currentStep.name,
       onSelectCountryValuesChange,
       onSubscriptionValuesChange,
+      onEligibilityQuestionnaireValuesChange,
       onContractOriginValuesChange,
       onInvoiceScheduleValuesChange,
       onCreateInvoiceScheduleValuesChange,
