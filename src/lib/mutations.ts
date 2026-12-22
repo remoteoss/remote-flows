@@ -1,3 +1,4 @@
+import { RequestError } from '@remoteoss/remote-flows-core';
 import { $TSFixMe, NestedMeta } from '@/src/types/remoteFlows';
 import { UseMutationResult } from '@tanstack/react-query';
 
@@ -106,7 +107,7 @@ function readErrorMessage(errorData: $TSFixMe): string {
  * @returns Array of field errors with field name and messages
  */
 export function extractFieldErrors(error: $TSFixMe): FieldError[] {
-  const errors = error.error || error;
+  const errors = error?.error || error;
   if (!errors || !errors.errors || typeof errors.errors !== 'object') {
     const detail = readNestedMessage(errors);
     return detail?.param
@@ -145,6 +146,26 @@ export function extractFieldErrors(error: $TSFixMe): FieldError[] {
   });
   return fieldErrors;
 }
+
+function buildMutationError(
+  rawError: $TSFixMe,
+  response?: Response,
+): MutationErrorStructure {
+  const fieldErrors = extractFieldErrors(rawError);
+  const errorData = rawError?.error || rawError;
+  const normalizedErrors =
+    (errorData && typeof errorData === 'object' && 'errors' in errorData
+      ? errorData.errors
+      : undefined) || {};
+  return {
+    error: new Error(readErrorMessage(errorData)),
+    rawError,
+    normalizedErrors,
+    fieldErrors,
+    response,
+  };
+}
+
 /**
  * Converts a mutation to a promise-based API. We avoid using the
  * `mutateAsync` method from react-query for 2 reasons:
@@ -173,20 +194,19 @@ export function mutationToPromise<
             ) {
               resolve(response.data as UnwrapData<Data>);
             } else {
-              const fieldErrors = extractFieldErrors(response.error);
-              const errorData = response.error.error || response.error;
-              const { response: httpResponse } = response;
-              const errorMessage = readErrorMessage(errorData);
-              reject({
-                error: new Error(errorMessage),
-                rawError: response.error,
-                normalizedErrors: errorData.errors || {},
-                fieldErrors,
-                response: httpResponse,
-              } as MutationErrorStructure);
+              reject(buildMutationError(response.error, response.response));
             }
           },
           onError: (error) => {
+            if (error instanceof RequestError) {
+              reject(
+                buildMutationError(
+                  error.body,
+                  error.response as Response | undefined,
+                ),
+              );
+              return;
+            }
             const fieldErrors = extractFieldErrors(error);
             const errorData = error.error || error;
             reject({

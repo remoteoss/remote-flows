@@ -1,5 +1,5 @@
 export { convertFromCents, convertToCents, round } from './money';
-export { toSubmitError } from './errors';
+export { RequestError, toSubmitError } from './errors';
 export type { FieldError, NormalizedFieldError, SubmitError } from './errors';
 export {
   checkFieldHasForcedValue,
@@ -115,6 +115,7 @@ export {
 } from './api/onboardingCompletion';
 export {
   createGPEmploymentMutation,
+  createGPEmploymentResponseMutation,
   gpFormSchemaOptions,
   gpLegalEntitiesOptions,
   gpOnboardingStepsOptions,

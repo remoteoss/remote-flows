@@ -40,7 +40,10 @@ const basicInformationSchema = {
 function SelectCountryWithModal({
   adminBag,
   components,
-}: PayrollAdminOnboardingRenderProps) {
+  onError,
+}: PayrollAdminOnboardingRenderProps & {
+  onError?: (error: unknown) => void;
+}) {
   const { SelectCountryStep, SubmitButton } = components;
   const [isModalOpen, setIsModalOpen] = useState(false);
   const countryOptions = adminBag.fields[0]?.options as unknown[] | undefined;
@@ -51,7 +54,7 @@ function SelectCountryWithModal({
 
   return (
     <>
-      <SelectCountryStep />
+      <SelectCountryStep onError={onError} />
       <SubmitButton>Continue</SubmitButton>
       <p>{`Countries: ${countryOptions?.length ?? 0}`}</p>
       <button
@@ -101,11 +104,13 @@ describe('PayrollAdminOnboardingFlow select country step', () => {
     );
   });
 
-  const renderFlow = () =>
+  const renderFlow = (onError?: (error: unknown) => void) =>
     render(
       <PayrollAdminOnboardingFlow
         companyId='company-1'
-        render={(props) => <SelectCountryWithModal {...props} />}
+        render={(props) => (
+          <SelectCountryWithModal {...props} onError={onError} />
+        )}
       />,
       { wrapper: TestProviders },
     );
@@ -155,5 +160,49 @@ describe('PayrollAdminOnboardingFlow select country step', () => {
       basic_information: { name: 'Ada Lovelace' },
     });
     expect(employmentReads).toBe(0);
+  });
+
+  it('shows the server field error under the field when create returns 422', async () => {
+    const onError = vi.fn();
+    const errorBody = {
+      errors: {
+        basic_information: {
+          name: ['must be a full legal name'],
+        },
+      },
+    };
+    server.use(
+      http.post('*/v1/employments', () =>
+        HttpResponse.json(errorBody, { status: 422 }),
+      ),
+    );
+    renderFlow(onError);
+
+    await screen.findByTestId('country_code');
+    await fillSelect('country_code', 'PRT');
+
+    const nameInput = await screen.findByLabelText('Full name');
+    fireEvent.change(nameInput, {
+      target: { value: 'Ada' },
+    });
+    fireEvent.click(screen.getByText('Continue'));
+
+    const fieldError = await screen.findByText('must be a full legal name');
+    expect(fieldError).toBeInTheDocument();
+    expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+    expect(
+      screen.queryByText('Step: contract_details'),
+    ).not.toBeInTheDocument();
+    expect(onError).toHaveBeenCalledWith({
+      error: new Error('Something went wrong. Please try again later.'),
+      rawError: errorBody,
+      fieldErrors: [
+        {
+          field: 'name',
+          messages: ['must be a full legal name'],
+          userFriendlyLabel: 'name',
+        },
+      ],
+    });
   });
 });

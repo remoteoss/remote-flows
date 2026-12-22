@@ -2,6 +2,7 @@ import { createClient } from '../client/client';
 import { RequestError } from '../errors';
 import {
   createGPEmploymentMutation,
+  createGPEmploymentResponseMutation,
   gpAdminCountriesOptions,
   gpFormSchemaOptions,
   gpOnboardingStepsOptions,
@@ -203,6 +204,53 @@ describe('gpFormSchemaOptions', () => {
     ).queryFn();
 
     expect(requests[0].url.searchParams.get('employment_id')).toBe('emp-1');
+  });
+});
+
+describe('createGPEmploymentResponseMutation', () => {
+  const args = {
+    countryCode: 'PRI',
+    legalEntityId: 'pri',
+    basicInformation: { name: 'Ana' },
+  };
+
+  it('creates a global payroll employee and returns the raw API response', async () => {
+    const { client, requests } = fakeClient(201, {
+      data: { employment: { id: 'emp-1' } },
+    });
+
+    const response =
+      await createGPEmploymentResponseMutation(client).mutationFn(args);
+
+    expect(response.data).toEqual({ data: { employment: { id: 'emp-1' } } });
+    expect(requests[0].method).toBe('POST');
+    expect(requests[0].url.pathname).toBe('/v1/employments');
+    expect(requests[0].body).toEqual({
+      type: 'global_payroll_employee',
+      country_code: 'PRI',
+      engaged_by_entity_slug: 'pri',
+      basic_information: { name: 'Ana' },
+    });
+  });
+
+  it('rejects with a RequestError when the API refuses the creation', async () => {
+    const body = {
+      message: 'Unprocessable Entity',
+      errors: { basic_information: { personal_email: ['is invalid'] } },
+    };
+    const { client } = fakeClient(422, body);
+
+    const error = await createGPEmploymentResponseMutation(client)
+      .mutationFn(args)
+      .catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(RequestError);
+    expect(error).toMatchObject({
+      status: 422,
+      message: 'Unprocessable Entity',
+      body,
+      errors: body.errors,
+    });
   });
 });
 
