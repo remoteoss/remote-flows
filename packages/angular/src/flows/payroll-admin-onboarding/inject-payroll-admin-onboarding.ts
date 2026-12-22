@@ -46,20 +46,44 @@ import { createFormStore } from '../../forms/form-store';
 
 export type PayrollAdminStep = GPAdminStepName;
 
+export type PayrollAdminInitialValues = {
+  basic_information?: Record<string, unknown>;
+  contract_details?: Record<string, unknown>;
+  administrative_details?: Record<string, unknown>;
+};
+
 type FormSchema = ReturnType<typeof selectGPFormSchema>;
 
 type PayrollAdminOnboardingOptions = {
   companyId: Signal<string>;
   countryCode: Signal<string>;
   legalEntityId: Signal<string | undefined>;
+  initialValues?: Signal<PayrollAdminInitialValues | undefined>;
   onSuccess?: (data: unknown) => void;
   onError?: (error: GPStepError) => void;
 };
+
+function initialValuesForStep(
+  values: PayrollAdminInitialValues | undefined,
+  currentStep: PayrollAdminStep,
+): Record<string, unknown> {
+  switch (currentStep) {
+    case 'select_country':
+      return values?.basic_information ?? {};
+    case 'contract_details':
+      return values?.contract_details ?? {};
+    case 'administrative_details':
+      return values?.administrative_details ?? {};
+    default:
+      return {};
+  }
+}
 
 export function injectPayrollAdminOnboarding({
   companyId,
   countryCode,
   legalEntityId,
+  initialValues,
   onSuccess,
   onError,
 }: PayrollAdminOnboardingOptions) {
@@ -144,6 +168,7 @@ export function injectPayrollAdminOnboarding({
   const store = createFormStore({
     schema,
     key: formKey,
+    defaultValues: () => initialValuesForStep(initialValues?.(), step()),
     draftValues: () => getStepValues(state(), step()),
   });
 

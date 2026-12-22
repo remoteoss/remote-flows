@@ -13,4 +13,7 @@ export {
   PayrollAdminOnboardingFormComponent,
   PayrollAdminOnboardingSubmitDirective,
 };
-export type { PayrollAdminStep } from './inject-payroll-admin-onboarding';
+export type {
+  PayrollAdminInitialValues,
+  PayrollAdminStep,
+} from './inject-payroll-admin-onboarding';

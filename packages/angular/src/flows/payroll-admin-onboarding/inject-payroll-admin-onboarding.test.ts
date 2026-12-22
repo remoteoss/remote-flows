@@ -1,5 +1,12 @@
 import '@angular/compiler';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  Component,
+  Input,
+  Output,
+  provideZonelessChangeDetection,
+  signal,
+  ɵsetClassMetadata as setClassMetadata,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
   BrowserTestingModule,
@@ -21,7 +28,11 @@ import { createClient } from '@remoteoss/remote-flows-core/client/client';
 import * as stepState from '@/packages/core/src/steps/stepState';
 import { server } from '@/src/tests/server';
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
-import { injectPayrollAdminOnboarding } from './inject-payroll-admin-onboarding';
+import {
+  injectPayrollAdminOnboarding,
+  type PayrollAdminInitialValues,
+} from './inject-payroll-admin-onboarding';
+import { PayrollAdminOnboardingFlowComponent } from './payroll-admin-onboarding-flow';
 
 const basicInformationSchema = {
   type: 'object',
@@ -36,6 +47,7 @@ let queryClient: QueryClient;
 
 function createGPFlow({
   legalEntityId = signal('entity-1'),
+  initialValues,
   onSuccess,
   onError,
 }: Partial<Parameters<typeof injectPayrollAdminOnboarding>[0]> = {}) {
@@ -44,6 +56,7 @@ function createGPFlow({
       companyId: signal('company-1'),
       countryCode: signal('PRI'),
       legalEntityId,
+      initialValues,
       onSuccess,
       onError,
     }),
@@ -1832,5 +1845,379 @@ describe('Global Payroll back navigation', () => {
 
     expect(bag.loadError()).toBeNull();
     expect(bag.isLoading()).toBe(false);
+  });
+});
+
+function fieldControl(bag: ReturnType<typeof createGPFlow>, key: string) {
+  return bag.fields().find((field) => field.key === key)!.control!;
+}
+
+describe('Global Payroll initial values', () => {
+  it('pre-fills basic information and sends it when submitted without edits', async () => {
+    const requests = acceptEmployment();
+    const bag = createGPFlow({
+      initialValues: signal({ basic_information: { name: 'Ada' } }),
+    });
+    await ready(bag);
+
+    expect(nameControl(bag).value).toBe('Ada');
+
+    await bag.onSubmit();
+
+    expect(requests).toEqual([
+      {
+        type: 'global_payroll_employee',
+        country_code: 'PRI',
+        engaged_by_entity_slug: 'entity-1',
+        basic_information: { name: 'Ada' },
+      },
+    ]);
+    expect(bag.step()).toBe('contract_details');
+  });
+
+  it('pre-fills contract details and administrative details and submits them without edits', async () => {
+    const contractDetailsSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        job_title: { type: 'string', title: 'Job title' },
+      },
+      required: ['job_title'],
+    };
+    const administrativeDetailsSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        tax_number: { type: 'string', title: 'Tax number' },
+      },
+      required: ['tax_number'],
+    };
+    const updates: { form: string; body: unknown }[] = [];
+    acceptEmployment();
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_contract_details',
+        () => HttpResponse.json({ data: contractDetailsSchema }),
+      ),
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_administrative_details',
+        () => HttpResponse.json({ data: administrativeDetailsSchema }),
+      ),
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/:form',
+        async ({ params, request }) => {
+          updates.push({
+            form: String(params.form),
+            body: await request.json(),
+          });
+          return HttpResponse.json({ data: {} });
+        },
+      ),
+    );
+    const bag = createGPFlow({
+      initialValues: signal({
+        basic_information: { name: 'Ada' },
+        contract_details: { job_title: 'Payroll analyst' },
+        administrative_details: { tax_number: '123-456' },
+      }),
+    });
+    await ready(bag);
+
+    await bag.onSubmit();
+    expect(bag.step()).toBe('contract_details');
+    await ready(bag);
+    expect(fieldControl(bag, 'job_title').value).toBe('Payroll analyst');
+
+    await bag.onSubmit();
+    expect(bag.step()).toBe('administrative_details');
+    await ready(bag);
+    expect(fieldControl(bag, 'tax_number').value).toBe('123-456');
+
+    await bag.onSubmit();
+    expect(bag.step()).toBe('invite');
+    expect(updates).toEqual([
+      {
+        form: 'contract-details',
+        body: { contract_details: { job_title: 'Payroll analyst' } },
+      },
+      {
+        form: 'administrative-details',
+        body: { administrative_details: { tax_number: '123-456' } },
+      },
+    ]);
+  });
+
+  it('keeps edited and cleared values over initialValues and schema defaults when navigating back', async () => {
+    const basicWithNoteSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        name: { type: 'string', title: 'Name' },
+        note: { type: 'string', title: 'Note', default: 'Schema default' },
+      },
+      required: ['name'],
+    };
+    const updates: unknown[] = [];
+    acceptEmployment();
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_basic_information',
+        () => HttpResponse.json({ data: basicWithNoteSchema }),
+      ),
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/basic-information',
+        async ({ request }) => {
+          updates.push(await request.json());
+          return HttpResponse.json({ data: { updated: true } });
+        },
+      ),
+    );
+    const bag = createGPFlow({
+      initialValues: signal({
+        basic_information: { name: 'Ada', note: 'Partner note' },
+      }),
+    });
+    await ready(bag);
+    expect(fieldControl(bag, 'name').value).toBe('Ada');
+    expect(fieldControl(bag, 'note').value).toBe('Partner note');
+
+    fieldControl(bag, 'name').setValue('Grace');
+    fieldControl(bag, 'note').setValue('');
+    await bag.onSubmit();
+    expect(bag.step()).toBe('contract_details');
+    await ready(bag);
+
+    bag.back();
+    expect(bag.step()).toBe('select_country');
+    await ready(bag);
+
+    expect(fieldControl(bag, 'name').value).toBe('Grace');
+    expect(fieldControl(bag, 'note').value).toBe('');
+
+    await bag.onSubmit();
+    expect(updates).toEqual([{ basic_information: { name: 'Grace' } }]);
+  });
+
+  it('converts initialValues money amounts from cents and preserves display edits across navigation', async () => {
+    const contractDetailsSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      additionalProperties: false,
+      properties: {
+        annual_salary: {
+          title: 'Annual salary',
+          type: ['integer', 'null'],
+          'x-jsf-presentation': { inputType: 'money', currency: 'CAD' },
+        },
+      },
+      required: ['annual_salary'],
+      'x-jsf-order': ['annual_salary'],
+    };
+    const contractUpdates: unknown[] = [];
+    acceptEmployment();
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_contract_details',
+        () => HttpResponse.json({ data: contractDetailsSchema }),
+      ),
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        async ({ request }) => {
+          contractUpdates.push(await request.json());
+          return HttpResponse.json({ data: {} });
+        },
+      ),
+    );
+    const bag = createGPFlow({
+      initialValues: signal({
+        basic_information: { name: 'Ada' },
+        contract_details: { annual_salary: 500000 },
+      }),
+    });
+    await ready(bag);
+    await bag.onSubmit();
+    expect(bag.step()).toBe('contract_details');
+    await ready(bag);
+
+    expect(fieldControl(bag, 'annual_salary').value).toBe(5000);
+
+    await bag.onSubmit();
+    expect(contractUpdates).toEqual([
+      { contract_details: { annual_salary: 500000 } },
+    ]);
+    expect(bag.step()).toBe('administrative_details');
+
+    bag.back();
+    expect(bag.step()).toBe('contract_details');
+    await ready(bag);
+    expect(fieldControl(bag, 'annual_salary').value).toBe(5000);
+
+    fieldControl(bag, 'annual_salary').setValue('6000');
+    bag.next();
+    expect(bag.step()).toBe('administrative_details');
+    bag.back();
+    expect(bag.step()).toBe('contract_details');
+    await ready(bag);
+
+    expect(fieldControl(bag, 'annual_salary').value).toBe('6000');
+
+    await bag.onSubmit();
+    expect(contractUpdates).toEqual([
+      { contract_details: { annual_salary: 500000 } },
+      { contract_details: { annual_salary: 600000 } },
+    ]);
+  });
+
+  it('shows conditional fields seeded by initialValues and submits them without edits', async () => {
+    const conditionalSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        kind: {
+          type: 'string',
+          title: 'Kind',
+          oneOf: [
+            { const: 'a', title: 'A' },
+            { const: 'b', title: 'B' },
+          ],
+          'x-jsf-presentation': { inputType: 'select' },
+        },
+        detail: {
+          type: 'string',
+          title: 'Detail',
+          oneOf: [
+            { const: 'x', title: 'X' },
+            { const: 'y', title: 'Y' },
+          ],
+          'x-jsf-presentation': { inputType: 'select' },
+        },
+      },
+      required: ['kind'],
+      allOf: [
+        {
+          if: { properties: { kind: { const: 'a' } }, required: ['kind'] },
+          then: { required: ['detail'] },
+          else: { properties: { detail: false } },
+        },
+      ],
+    };
+    const contractUpdates: unknown[] = [];
+    acceptEmployment();
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_contract_details',
+        () => HttpResponse.json({ data: conditionalSchema }),
+      ),
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        async ({ request }) => {
+          contractUpdates.push(await request.json());
+          return HttpResponse.json({ data: {} });
+        },
+      ),
+    );
+    const bag = createGPFlow({
+      initialValues: signal({
+        basic_information: { name: 'Ada' },
+        contract_details: { kind: 'a', detail: 'x' },
+      }),
+    });
+    await ready(bag);
+    await bag.onSubmit();
+    expect(bag.step()).toBe('contract_details');
+    await ready(bag);
+
+    expect(bag.fields().map((field) => field.key)).toEqual(['kind', 'detail']);
+    expect(fieldControl(bag, 'kind').value).toBe('a');
+    expect(fieldControl(bag, 'detail').value).toBe('x');
+
+    await bag.onSubmit();
+    expect(contractUpdates).toEqual([
+      { contract_details: { kind: 'a', detail: 'x' } },
+    ]);
+    expect(bag.step()).toBe('administrative_details');
+  });
+});
+
+function signalInputForJit(required: boolean) {
+  return [
+    { type: Input, args: [{ isSignal: true, required, transform: undefined }] },
+  ];
+}
+
+describe('Global Payroll flow component initialValues', () => {
+  beforeAll(() => {
+    setClassMetadata(PayrollAdminOnboardingFlowComponent, null, null, {
+      companyId: signalInputForJit(true),
+      countryCode: signalInputForJit(true),
+      legalEntityId: signalInputForJit(false),
+      initialValues: signalInputForJit(false),
+      success: [{ type: Output }],
+      error: [{ type: Output }],
+    });
+  });
+
+  @Component({
+    imports: [PayrollAdminOnboardingFlowComponent],
+    template: `
+      <rf-payroll-admin-onboarding-flow
+        companyId="company-1"
+        countryCode="PRI"
+        legalEntityId="entity-1"
+      />
+    `,
+  })
+  class DefaultHostComponent {}
+
+  @Component({
+    imports: [PayrollAdminOnboardingFlowComponent],
+    template: `
+      <rf-payroll-admin-onboarding-flow
+        companyId="company-1"
+        countryCode="PRI"
+        legalEntityId="entity-1"
+        [initialValues]="initialValues"
+      />
+    `,
+  })
+  class PrefilledHostComponent {
+    readonly initialValues: PayrollAdminInitialValues = {
+      basic_information: { name: 'Ada' },
+    };
+  }
+
+  it('defaults initialValues to undefined and forwards bound values to the flow bag', async () => {
+    const requests = acceptEmployment();
+
+    const defaultFixture = TestBed.createComponent(DefaultHostComponent);
+    defaultFixture.detectChanges();
+    const defaultFlow = defaultFixture.debugElement.children[0]
+      .componentInstance as PayrollAdminOnboardingFlowComponent;
+    await ready(defaultFlow.bag);
+
+    expect(defaultFlow.initialValues()).toBeUndefined();
+    expect(nameControl(defaultFlow.bag).value).toBe('');
+    defaultFixture.destroy();
+
+    const prefilledFixture = TestBed.createComponent(PrefilledHostComponent);
+    prefilledFixture.detectChanges();
+    const prefilledFlow = prefilledFixture.debugElement.children[0]
+      .componentInstance as PayrollAdminOnboardingFlowComponent;
+    await ready(prefilledFlow.bag);
+
+    expect(prefilledFlow.initialValues()).toEqual({
+      basic_information: { name: 'Ada' },
+    });
+    expect(nameControl(prefilledFlow.bag).value).toBe('Ada');
+
+    await prefilledFlow.bag.onSubmit();
+    expect(requests).toEqual([
+      {
+        type: 'global_payroll_employee',
+        country_code: 'PRI',
+        engaged_by_entity_slug: 'entity-1',
+        basic_information: { name: 'Ada' },
+      },
+    ]);
   });
 });
