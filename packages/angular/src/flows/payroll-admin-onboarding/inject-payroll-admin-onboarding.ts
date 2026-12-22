@@ -15,6 +15,7 @@ import {
   buildGPAdminSteps,
   createGPEmploymentMutation,
   createStepState,
+  employmentOptions,
   GP_ADMIN_FORM_BY_STEP,
   type GPAdminForm,
   type GPAdminStepName,
@@ -28,6 +29,7 @@ import {
   gpOnboardingStepsOptions,
   inviteGPEmployeeMutation,
   selectDefaultGPLegalEntityId,
+  selectEmployment,
   selectGPFormSchema,
   selectGPLegalEntities,
   selectGPOnboardingSteps,
@@ -121,6 +123,61 @@ export function injectPayrollAdminOnboarding({
     select: selectGPOnboardingSteps,
   }));
 
+  const employmentQuery = injectQuery(() => {
+    const id = inputEmploymentId();
+    return {
+      ...employmentOptions(client, id ?? ''),
+      enabled: Boolean(id),
+      refetchOnWindowFocus: false,
+      select: selectEmployment,
+    };
+  });
+
+  const settledEmploymentId = signal<string | null>(null);
+  effect(() => {
+    const id = inputEmploymentId();
+    if (id && employmentQuery.isPending()) {
+      settledEmploymentId.update((settledId) => (settledId === id ? id : null));
+    } else {
+      settledEmploymentId.set(id);
+    }
+  });
+
+  const isSavedValuesStep = computed(
+    () => step() === 'contract_details' || step() === 'administrative_details',
+  );
+
+  const hasSettledEmployment = computed(
+    () =>
+      inputEmploymentId() !== null &&
+      settledEmploymentId() === inputEmploymentId(),
+  );
+  const isLoadingSavedValues = computed(
+    () =>
+      isSavedValuesStep() &&
+      inputEmploymentId() !== null &&
+      !hasSettledEmployment(),
+  );
+
+  const savedValuesForStep = computed<Record<string, unknown>>(() => {
+    if (!isSavedValuesStep() || !hasSettledEmployment()) {
+      return {};
+    }
+    const employment = employmentQuery.data();
+    const section =
+      step() === 'contract_details'
+        ? employment?.contract_details
+        : employment?.administrative_details;
+    if (!section) {
+      return {};
+    }
+    return Object.fromEntries(
+      Object.entries(section).filter(
+        ([, value]) => value !== undefined && value !== null && value !== '',
+      ),
+    );
+  });
+
   const apiSteps = computed(() =>
     onboardingSteps.isSuccess() ? (onboardingSteps.data() ?? []) : [],
   );
@@ -180,14 +237,20 @@ export function injectPayrollAdminOnboarding({
     hasSettledSchema() ? schemaQuery.data() : undefined,
   );
 
+  const formSchema = computed(() =>
+    isLoadingSavedValues() ? undefined : schema(),
+  );
   const formKey = computed(
     () => `${step()}:${countryCode()}:${employmentId() ?? ''}`,
   );
 
   const store = createFormStore({
-    schema,
+    schema: formSchema,
     key: formKey,
-    defaultValues: () => initialValuesForStep(initialValues?.(), step()),
+    defaultValues: () => ({
+      ...initialValuesForStep(initialValues?.(), step()),
+      ...savedValuesForStep(),
+    }),
     draftValues: () => getStepValues(state(), step()),
   });
 
@@ -257,6 +320,7 @@ export function injectPayrollAdminOnboarding({
       !companyId() ||
       legalEntitiesQuery.isPending() ||
       onboardingSteps.isLoading() ||
+      isLoadingSavedValues() ||
       (Boolean(currentForm()) && !schema() && !loadError()),
   );
 
@@ -311,7 +375,7 @@ export function injectPayrollAdminOnboarding({
   }
 
   async function onSubmit() {
-    if (!schema() || isSubmitting()) {
+    if (!formSchema() || isSubmitting()) {
       return;
     }
     const submittedEmploymentId = employmentId();
@@ -335,6 +399,14 @@ export function injectPayrollAdminOnboarding({
         submittedEmploymentId,
         isCurrentEmployment,
       );
+      if (
+        submittedEmploymentId &&
+        submittedInputEmploymentId &&
+        (submittedStep === 'contract_details' ||
+          submittedStep === 'administrative_details')
+      ) {
+        await refetchSavedEmployment(submittedEmploymentId);
+      }
       if (!isCurrentEmployment()) {
         return;
       }
@@ -377,6 +449,15 @@ export function injectPayrollAdminOnboarding({
   }
 
   let latestStepsRefresh = Promise.resolve();
+
+  async function refetchSavedEmployment(id: string) {
+    const filters = {
+      queryKey: employmentOptions(client, id).queryKey,
+      exact: true,
+    };
+    await queryClient.cancelQueries(filters);
+    await queryClient.invalidateQueries(filters);
+  }
 
   async function refetchSteps() {
     const id = employmentId();
