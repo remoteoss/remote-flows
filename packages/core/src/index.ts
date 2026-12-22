@@ -139,6 +139,7 @@ export type { GPAdminStepName } from './domains/gp-admin-onboarding/steps';
 export {
   buildGPAdminSteps,
   GP_ADMIN_FORM_BY_STEP,
+  shouldSkipGPCountrySelection,
 } from './domains/gp-admin-onboarding/steps';
 export {
   buildCreateInvoiceSchedulePayload,

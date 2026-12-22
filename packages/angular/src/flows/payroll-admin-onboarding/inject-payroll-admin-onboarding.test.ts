@@ -46,7 +46,9 @@ const basicInformationSchema = {
 let queryClient: QueryClient;
 
 function createGPFlow({
+  countryCode = signal('PRI'),
   legalEntityId = signal('entity-1'),
+  employmentId,
   initialValues,
   onSuccess,
   onError,
@@ -54,8 +56,9 @@ function createGPFlow({
   return TestBed.runInInjectionContext(() =>
     injectPayrollAdminOnboarding({
       companyId: signal('company-1'),
-      countryCode: signal('PRI'),
+      countryCode,
       legalEntityId,
+      employmentId,
       initialValues,
       onSuccess,
       onError,
@@ -150,6 +153,378 @@ afterEach(() => {
 });
 
 afterAll(() => TestBed.resetTestEnvironment());
+
+describe('Global Payroll resume employment', () => {
+  it('starts on contract_details with the employment schema and cannot go back to country selection', async () => {
+    const creates = acceptEmployment();
+    const schemas: { form: string; employmentId: string | null }[] = [];
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/:form',
+        ({ params, request }) => {
+          schemas.push({
+            form: String(params.form),
+            employmentId: new URL(request.url).searchParams.get(
+              'employment_id',
+            ),
+          });
+          return HttpResponse.json({ data: basicInformationSchema });
+        },
+      ),
+    );
+    const bag = createGPFlow({ employmentId: signal('employment-existing') });
+    await ready(bag);
+
+    expect(bag.step()).toBe('contract_details');
+    expect(bag.employmentId()).toBe('employment-existing');
+    expect(schemas).toEqual([
+      {
+        form: 'global_payroll_contract_details',
+        employmentId: 'employment-existing',
+      },
+    ]);
+
+    bag.back();
+    TestBed.tick();
+
+    expect(bag.step()).toBe('contract_details');
+    expect(creates).toEqual([]);
+  });
+
+  it('saves contract details to the provided employment without creating one', async () => {
+    const creates = acceptEmployment();
+    const updates: { employmentId: string; body: unknown }[] = [];
+    server.use(
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        async ({ params, request }) => {
+          updates.push({
+            employmentId: String(params.employmentId),
+            body: await request.json(),
+          });
+          return HttpResponse.json({ data: {} });
+        },
+      ),
+    );
+    const bag = createGPFlow({ employmentId: signal('employment-existing') });
+    await ready(bag);
+    fillName(bag, 'Payroll analyst');
+
+    await bag.onSubmit();
+
+    expect(updates).toEqual([
+      {
+        employmentId: 'employment-existing',
+        body: { contract_details: { name: 'Payroll analyst' } },
+      },
+    ]);
+    expect(creates).toEqual([]);
+    expect(bag.step()).toBe('administrative_details');
+  });
+
+  it('resets the step and saved drafts when switching to another employment', async () => {
+    const creates = acceptEmployment();
+    const employmentId = signal('employment-a');
+    const bag = createGPFlow({ employmentId });
+    await ready(bag);
+    fillName(bag, 'Employment A draft');
+    bag.next();
+    await ready(bag);
+    expect(bag.step()).toBe('administrative_details');
+
+    employmentId.set('employment-b');
+    await ready(bag);
+
+    expect(bag.step()).toBe('contract_details');
+    expect(bag.employmentId()).toBe('employment-b');
+    expect(nameControl(bag).value).toBe('');
+    expect(creates).toEqual([]);
+  });
+
+  it('clears the current draft and server errors when the employment changes on the same step', async () => {
+    server.use(
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        () =>
+          HttpResponse.json(
+            { errors: { contract_details: { name: ['is invalid'] } } },
+            { status: 422 },
+          ),
+      ),
+    );
+    const employmentId = signal('employment-a');
+    const bag = createGPFlow({ employmentId });
+    await ready(bag);
+    fillName(bag, 'Employment A draft');
+    await bag.onSubmit().catch(() => undefined);
+    expect(bag.submitError()).not.toBeNull();
+    expect(nameControl(bag).errors).toEqual({ server: 'is invalid' });
+
+    employmentId.set('employment-b');
+    await ready(bag);
+
+    expect(bag.submitError()).toBeNull();
+    expect(nameControl(bag).value).toBe('');
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(nameControl(bag).errors).toEqual({ engine: 'Required field' });
+    });
+  });
+
+  it.each([200, 422])(
+    'ignores an in-flight contract save returning HTTP %s after the employment changes',
+    async (status) => {
+      const pending: { respond?: () => void } = {};
+      const creates = acceptEmployment();
+      const updates: { employmentId: string; body: unknown }[] = [];
+      const statusRequests: string[] = [];
+      server.use(
+        http.put(
+          'https://gateway.test/v2/employments/:employmentId/contract-details',
+          async ({ params, request }) => {
+            updates.push({
+              employmentId: String(params.employmentId),
+              body: await request.json(),
+            });
+            await new Promise<void>((resolve) => {
+              pending.respond = resolve;
+            });
+            return status === 200
+              ? HttpResponse.json({ data: {} })
+              : HttpResponse.json(
+                  { errors: { contract_details: { name: ['is invalid'] } } },
+                  { status },
+                );
+          },
+        ),
+        http.get(
+          'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+          ({ params }) => {
+            statusRequests.push(String(params.employmentId));
+            return HttpResponse.json({ data: { steps: [] } });
+          },
+        ),
+      );
+      const employmentId = signal('employment-a');
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+      const bag = createGPFlow({ employmentId, onSuccess, onError });
+      await ready(bag);
+      fillName(bag, 'Employment A draft');
+
+      const submitting = bag.onSubmit();
+      try {
+        await vi.waitFor(() => expect(pending.respond).toBeDefined());
+        employmentId.set('employment-b');
+        await ready(bag);
+      } finally {
+        pending.respond?.();
+        await expect(submitting).resolves.toBeUndefined();
+      }
+
+      expect(bag.employmentId()).toBe('employment-b');
+      expect(bag.step()).toBe('contract_details');
+      expect(nameControl(bag).value).toBe('');
+      expect(bag.submitError()).toBeNull();
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+      expect(updates).toEqual([
+        {
+          employmentId: 'employment-a',
+          body: { contract_details: { name: 'Employment A draft' } },
+        },
+      ]);
+      expect(creates).toEqual([]);
+      expect(statusRequests).toEqual(['employment-a', 'employment-b']);
+    },
+  );
+
+  it('does not save when the employment changes during validation', async () => {
+    const creates = acceptEmployment();
+    const updates: string[] = [];
+    server.use(
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        ({ params }) => {
+          updates.push(String(params.employmentId));
+          return HttpResponse.json({ data: {} });
+        },
+      ),
+    );
+    const employmentId = signal('employment-a');
+    const onSuccess = vi.fn();
+    const bag = createGPFlow({ employmentId, onSuccess });
+    await ready(bag);
+    fillName(bag, 'Employment A draft');
+
+    const submitting = bag.onSubmit();
+    employmentId.set('employment-b');
+    await expect(submitting).resolves.toBeUndefined();
+    await ready(bag);
+
+    expect(updates).toEqual([]);
+    expect(creates).toEqual([]);
+    expect(bag.employmentId()).toBe('employment-b');
+    expect(bag.step()).toBe('contract_details');
+    expect(nameControl(bag).value).toBe('');
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it('does not replace the provided employment with an in-flight creation', async () => {
+    const pending: { respond?: () => void } = {};
+    server.use(
+      http.post('https://gateway.test/v1/employments', async () => {
+        await new Promise<void>((resolve) => {
+          pending.respond = resolve;
+        });
+        return HttpResponse.json(employmentResponse);
+      }),
+    );
+    const employmentId = signal<string | undefined>(undefined);
+    const onSuccess = vi.fn();
+    const bag = createGPFlow({ employmentId, onSuccess });
+    await ready(bag);
+    fillName(bag);
+
+    const submitting = bag.onSubmit();
+    try {
+      await vi.waitFor(() => expect(pending.respond).toBeDefined());
+      employmentId.set('employment-b');
+      await ready(bag);
+    } finally {
+      pending.respond?.();
+      await expect(submitting).resolves.toBeUndefined();
+    }
+
+    expect(bag.employmentId()).toBe('employment-b');
+    expect(bag.step()).toBe('contract_details');
+    expect(nameControl(bag).value).toBe('');
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it.each([200, 422])(
+    'ignores an in-flight invitation returning HTTP %s after the employment changes',
+    async (status) => {
+      const pending: { respond?: () => void } = {};
+      const invitations: string[] = [];
+      const statusRequests: string[] = [];
+      server.use(
+        http.post(
+          'https://gateway.test/v1/employments/:employmentId/invite',
+          async ({ params }) => {
+            invitations.push(String(params.employmentId));
+            await new Promise<void>((resolve) => {
+              pending.respond = resolve;
+            });
+            return status === 200
+              ? HttpResponse.json({ status: 'invited' })
+              : HttpResponse.json(
+                  { message: 'Invitation refused' },
+                  { status },
+                );
+          },
+        ),
+        http.get(
+          'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+          ({ params }) => {
+            statusRequests.push(String(params.employmentId));
+            return HttpResponse.json({ data: { steps: [] } });
+          },
+        ),
+      );
+      const employmentId = signal('employment-a');
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+      const bag = createGPFlow({ employmentId, onSuccess, onError });
+      await ready(bag);
+      bag.goToStep('invite');
+      TestBed.tick();
+
+      const inviting = bag.sendInvite();
+      try {
+        await vi.waitFor(() => expect(pending.respond).toBeDefined());
+        employmentId.set('employment-b');
+        await ready(bag);
+      } finally {
+        pending.respond?.();
+        await expect(inviting).resolves.toBeUndefined();
+      }
+
+      expect(bag.employmentId()).toBe('employment-b');
+      expect(bag.step()).toBe('contract_details');
+      expect(bag.isInvitationAccepted()).toBe(false);
+      expect(bag.submitError()).toBeNull();
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+      expect(invitations).toEqual(['employment-a']);
+      expect(statusRequests).toEqual(['employment-a', 'employment-b']);
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(bag.isSubmitting()).toBe(false);
+      });
+    },
+  );
+
+  it('treats an empty employmentId as absent', async () => {
+    const bag = createGPFlow({ employmentId: signal('') });
+    await ready(bag);
+
+    expect(bag.step()).toBe('select_country');
+    expect(bag.employmentId()).toBeNull();
+  });
+
+  it('clears invitation acceptance and invites the newly provided employment', async () => {
+    const invitations: string[] = [];
+    server.use(
+      http.post(
+        'https://gateway.test/v1/employments/:employmentId/invite',
+        ({ params }) => {
+          invitations.push(String(params.employmentId));
+          return HttpResponse.json({ status: 'invited' });
+        },
+      ),
+    );
+    const employmentId = signal('employment-a');
+    const bag = createGPFlow({ employmentId });
+    await ready(bag);
+    bag.goToStep('invite');
+    TestBed.tick();
+    await bag.sendInvite();
+    expect(bag.isInvitationAccepted()).toBe(true);
+
+    employmentId.set('employment-b');
+    await ready(bag);
+    expect(bag.isInvitationAccepted()).toBe(false);
+    bag.goToStep('invite');
+    TestBed.tick();
+    await bag.sendInvite();
+
+    expect(invitations).toEqual(['employment-a', 'employment-b']);
+    expect(bag.isInvitationAccepted()).toBe(true);
+  });
+
+  it('keeps the standard step sequence when no employmentId is provided', async () => {
+    acceptEmployment();
+    const countryCode = signal('PRI');
+    const bag = createGPFlow({ countryCode });
+    await ready(bag);
+
+    expect(bag.step()).toBe('select_country');
+    expect(bag.employmentId()).toBeNull();
+
+    fillName(bag);
+    await bag.onSubmit();
+    await ready(bag);
+
+    countryCode.set('USA');
+    await ready(bag);
+
+    expect(bag.step()).toBe('contract_details');
+    bag.back();
+    await ready(bag);
+    expect(nameControl(bag).value).toBe('Example');
+  });
+});
 
 describe('Global Payroll submit', () => {
   it('resolves undefined and sends nothing when a required field is missing', async () => {
@@ -2046,6 +2421,10 @@ describe('Global Payroll initial values', () => {
       { contract_details: { annual_salary: 500000 } },
     ]);
     expect(bag.step()).toBe('administrative_details');
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(bag.isSubmitting()).toBe(false);
+    });
 
     bag.back();
     expect(bag.step()).toBe('contract_details');
@@ -2145,12 +2524,13 @@ function signalInputForJit(required: boolean) {
   ];
 }
 
-describe('Global Payroll flow component initialValues', () => {
+describe('Global Payroll flow component inputs', () => {
   beforeAll(() => {
     setClassMetadata(PayrollAdminOnboardingFlowComponent, null, null, {
       companyId: signalInputForJit(true),
       countryCode: signalInputForJit(true),
       legalEntityId: signalInputForJit(false),
+      employmentId: signalInputForJit(false),
       initialValues: signalInputForJit(false),
       success: [{ type: Output }],
       error: [{ type: Output }],
@@ -2186,6 +2566,48 @@ describe('Global Payroll flow component initialValues', () => {
     };
   }
 
+  @Component({
+    imports: [PayrollAdminOnboardingFlowComponent],
+    template: `
+      <rf-payroll-admin-onboarding-flow
+        companyId="company-1"
+        countryCode="PRI"
+        legalEntityId="entity-1"
+        [employmentId]="employmentId()"
+      />
+    `,
+  })
+  class ResumedHostComponent {
+    readonly employmentId = signal<string | undefined>('employment-existing');
+  }
+
+  it('forwards the bound employmentId and resets the starting step when it changes', async () => {
+    const fixture = TestBed.createComponent(ResumedHostComponent);
+    fixture.detectChanges();
+    const flow = fixture.debugElement.children[0]
+      .componentInstance as PayrollAdminOnboardingFlowComponent;
+    await ready(flow.bag);
+
+    expect(flow.employmentId()).toBe('employment-existing');
+    expect(flow.bag.employmentId()).toBe('employment-existing');
+    expect(flow.bag.step()).toBe('contract_details');
+
+    fixture.componentInstance.employmentId.set(undefined);
+    fixture.detectChanges();
+    await ready(flow.bag);
+
+    expect(flow.bag.employmentId()).toBeNull();
+    expect(flow.bag.step()).toBe('select_country');
+
+    fixture.componentInstance.employmentId.set('employment-another');
+    fixture.detectChanges();
+    await ready(flow.bag);
+
+    expect(flow.employmentId()).toBe('employment-another');
+    expect(flow.bag.employmentId()).toBe('employment-another');
+    expect(flow.bag.step()).toBe('contract_details');
+  });
+
   it('defaults initialValues to undefined and forwards bound values to the flow bag', async () => {
     const requests = acceptEmployment();
 
@@ -2196,6 +2618,8 @@ describe('Global Payroll flow component initialValues', () => {
     await ready(defaultFlow.bag);
 
     expect(defaultFlow.initialValues()).toBeUndefined();
+    expect(defaultFlow.employmentId()).toBeUndefined();
+    expect(defaultFlow.bag.step()).toBe('select_country');
     expect(nameControl(defaultFlow.bag).value).toBe('');
     defaultFixture.destroy();
 
