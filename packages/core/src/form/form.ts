@@ -5,7 +5,11 @@ import {
   nextMonday,
 } from 'date-fns';
 import { supportedTypes } from './fieldTypes';
-import { isForceValue, isMultiSelect } from './fieldHelpers';
+import {
+  isForceValue,
+  isMultiSelect,
+  resolveGroupArrayFields,
+} from './fieldHelpers';
 import { convertFromCents, convertToCents } from '../money';
 import type { $TSFixMe, Field, JSFFields } from '../types';
 
@@ -332,24 +336,12 @@ async function parseFormValuesToAPI(
           break;
 
         case supportedTypes.GROUP_ARRAY: {
-          // NOTE: The field `name` in group arrays represents a path, but we only
-          // need the last part of it which is represented by `nameKey`.
-          const rowFields: $TSFixMe[] =
-            typeof field.fields === 'function' ? field.fields() : field.fields;
-
-          const transformedFields = rowFields?.map((subField: $TSFixMe) => ({
-            ...subField,
-            name: subField.nameKey || subField.name || '',
-          }));
+          const rowFields = resolveGroupArrayFields(field.fields);
 
           const parsedFieldValues = await Promise.all(
             formValues[field.name]?.map(
               (fieldValues: Record<string, $TSFixMe>) =>
-                parseFormValuesToAPI(
-                  fieldValues,
-                  transformedFields,
-                  convertFiles,
-                ),
+                parseFormValuesToAPI(fieldValues, rowFields, convertFiles),
             ) || [],
           );
 
@@ -691,10 +683,11 @@ function getInitialGroupArrayRows(field: $TSFixMe, savedRows: unknown) {
     Array.isArray(savedRows) && savedRows.length > 0
       ? savedRows
       : Array.from({ length: field.minItems ?? 0 }, () => ({}));
+  const rowFields = resolveGroupArrayFields(field.fields);
 
   return rows.map((row) =>
     Object.fromEntries(
-      (field.fields as $TSFixMe[]).map((subField) => {
+      rowFields.map((subField) => {
         const value = getInitialDefaultValue(
           row as Record<string, unknown>,
           subField,

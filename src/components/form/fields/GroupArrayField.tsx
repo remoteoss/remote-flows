@@ -1,6 +1,10 @@
 import { ReactNode } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
 import omit from 'lodash.omit';
+import {
+  resolveGroupArrayFields,
+  type GroupArrayFields,
+} from '@remoteoss/remote-flows-core';
 import { baseFields } from '@/src/components/form/fields/baseFields';
 import {
   getBlankRowValues,
@@ -8,7 +12,7 @@ import {
   isFieldSkipped,
 } from '@/src/components/form/utils';
 import { useFormFields } from '@/src/context';
-import { $TSFixMe, Components } from '@/src/types/remoteFlows';
+import { Components } from '@/src/types/remoteFlows';
 import { BaseTypes } from './types';
 
 type GroupArrayFieldProps = {
@@ -20,7 +24,7 @@ type GroupArrayFieldProps = {
   addFieldText?: string;
   minItems?: number;
   maxItems?: number;
-  fields: $TSFixMe[];
+  fields: GroupArrayFields;
   components?: Components;
 };
 
@@ -51,10 +55,11 @@ export function GroupArrayField({
     throw new Error(`Group array component not found for field ${name}`);
   }
 
+  const rowFields = resolveGroupArrayFields(fields);
   const error = getFieldState(name, formState).error?.message;
   const canRemove = rows.length > minItems;
-  const visibleFields = fields.filter((field) => !isFieldSkipped(field));
-  const blankRow = getBlankRowValues(fields);
+  const visibleFields = rowFields.filter((field) => !isFieldSkipped(field));
+  const blankRow = getBlankRowValues(rowFields);
 
   const renderRowFields = (index: number) =>
     visibleFields.map((field) => {

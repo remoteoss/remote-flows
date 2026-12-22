@@ -5,7 +5,9 @@ import {
   getFieldRenderType,
   isFieldSkipped,
   resolveFieldDynamicProperties,
+  resolveGroupArrayFields,
 } from './fieldHelpers';
+import type { GroupArrayFields } from './fieldHelpers';
 
 export type FieldOption = {
   value: string;
@@ -54,6 +56,7 @@ export type FieldNode = {
 
 type JsfField = {
   name: string;
+  nameKey?: string;
   type: string;
   inputType: string;
   label?: string;
@@ -69,7 +72,7 @@ type JsfField = {
   isVisible?: boolean;
   deprecated?: boolean;
   options?: FieldOption[];
-  fields?: JsfField[];
+  fields?: GroupArrayFields<JsfField>;
   additionalProps?: Record<string, unknown>;
   statement?: { title?: string; description?: string; severity?: string };
   hideLabel?: boolean;
@@ -181,7 +184,10 @@ export function toFieldNodes(
     if (isFieldset) {
       node.kind = 'fieldset';
       node.children = toFieldNodes(
-        () => live().fields ?? [],
+        () => {
+          const fieldsetFields = live().fields;
+          return Array.isArray(fieldsetFields) ? fieldsetFields : [];
+        },
         undefined,
         resolve,
         hasForcedValue,
@@ -195,12 +201,12 @@ export function toFieldNodes(
         maxItems: initial.maxItems,
         addFieldText: initial.addFieldText ?? 'Add item',
         itemFields: toFieldNodes(
-          () => live().fields ?? [],
+          () => resolveGroupArrayFields(live().fields),
           () => live().additionalProps ?? {},
           withoutDynamicProperties,
           neverForced,
         ),
-        blankRow: () => getBlankRowValues(live().fields ?? []),
+        blankRow: () => getBlankRowValues(live().fields),
       };
     }
 

@@ -386,4 +386,34 @@ describe('GroupArrayField', () => {
 
     expect(StepCustom.mock.calls[0][0].name).toBe('items');
   });
+
+  it('renders, adds, and removes rows when fields is a function', () => {
+    const { getItems } = renderGroup({
+      fields: () => [
+        {
+          name: 'items.description',
+          nameKey: 'description',
+          label: 'Description',
+          type: 'text',
+        },
+        { name: 'amount', label: 'Amount', type: 'text' },
+      ],
+    });
+
+    const firstRow = screen.getByRole('group', { name: 'Items 1' });
+    expect(within(firstRow).getByLabelText('Description')).toHaveValue(
+      'Design work',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+    expect(getItems()).toEqual([
+      { description: 'Design work', amount: '2500' },
+      { description: '', amount: '' },
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Items 2' }));
+    expect(getItems()).toEqual([
+      { description: 'Design work', amount: '2500' },
+    ]);
+  });
 });

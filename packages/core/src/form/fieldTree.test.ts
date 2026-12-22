@@ -487,4 +487,27 @@ describe('toFieldNodes', () => {
     expect(rowField.meta({}).disabled).toBe(false);
     expect(rowField.lockedDefault({})).toBeUndefined();
   });
+
+  it('resolves group-array itemFields and blankRow when fields is a function', () => {
+    const fields = [
+      {
+        name: 'dependants',
+        type: 'group-array',
+        inputType: 'group-array',
+        fields: () => [
+          { ...textField('dependants.full_name'), nameKey: 'full_name' },
+          { name: 'tags', type: 'select', inputType: 'select', multiple: true },
+        ],
+      },
+    ];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.kind).toBe('array');
+    expect(node.array?.itemFields.map((field) => field.name)).toEqual([
+      'full_name',
+      'tags',
+    ]);
+    expect(node.array?.blankRow()).toEqual({ full_name: '', tags: [] });
+  });
 });

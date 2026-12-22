@@ -1,7 +1,44 @@
 import {
   fieldsetHasVisibleContent,
+  getBlankRowValues,
+  resolveGroupArrayFields,
   shouldForceLockedDefault,
 } from './fieldHelpers';
+
+describe('resolveGroupArrayFields', () => {
+  it('returns the array when fields is already an array', () => {
+    const fields = [{ name: 'title', type: 'text' }];
+
+    expect(resolveGroupArrayFields(fields)).toEqual(fields);
+  });
+
+  it('calls fields when it is a function and normalizes name from nameKey', () => {
+    const fields = () => [
+      { name: 'items.title', nameKey: 'title', type: 'text' },
+      { name: 'notes', type: 'text' },
+    ];
+
+    expect(resolveGroupArrayFields(fields)).toEqual([
+      { name: 'title', nameKey: 'title', type: 'text' },
+      { name: 'notes', type: 'text' },
+    ]);
+  });
+
+  it('returns an empty array when fields is undefined', () => {
+    expect(resolveGroupArrayFields(undefined)).toEqual([]);
+  });
+});
+
+describe('getBlankRowValues', () => {
+  it('builds a blank row when fields is a function', () => {
+    const fields = () => [
+      { name: 'items.title', nameKey: 'title', type: 'text' },
+      { name: 'tags', type: 'select', multiple: true },
+    ];
+
+    expect(getBlankRowValues(fields)).toEqual({ title: '', tags: [] });
+  });
+});
 
 describe('shouldForceLockedDefault', () => {
   it('forces a locked default that differs from the current value', () => {
