@@ -6,7 +6,7 @@ This file gives coding agents guidance for working in this repository.
 
 ## What this is
 
-`@remoteoss/remote-flows` is a React component library (npm package) that exposes embeddable HR/employment flows (Cost Calculator, Onboarding, Contractor Onboarding, Termination, Contract Amendment, Create Company) for Remote's platform. It is consumed by external partners, so the public API in [src/index.tsx](src/index.tsx) is contract-bound: prefer additive changes, and treat type/prop/hook signature changes as breaking.
+`@remoteoss/remote-flows` is a React component library (npm package) that exposes embeddable HR/employment flows (Cost Calculator, Onboarding, Contractor Onboarding, Termination, Contract Amendment, Create Company) for Remote's platform. It is consumed by external partners, so the public API reachable from `package.json` `exports` ([src/index.tsx](src/index.tsx), `./default-components`, and the flow entry points, excluding `./internals`) is contract-bound: prefer additive changes, and treat type/prop/hook signature changes there as breaking. Modules outside the export map (e.g. `src/lib/...`, `src/common/...`) and exports a public entry point does not surface are not public API — update their callers directly instead of keeping legacy parameter names or compatibility shims. Note that `./flows/*` makes every flow module importable, and `scripts/check-flow-subpaths.ts` pins `flows/CostCalculator/api`, `flows/CostCalculator/context` and `flows/ContractAmendment/utils` as partner subpaths.
 
 ## Commands
 
