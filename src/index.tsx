@@ -223,7 +223,7 @@ export { transformYupErrorsIntoObject } from '@/src/lib/utils';
 
 export { RemoteFlows } from '@/src/RemoteFlowsProvider';
 
-export { convertFromCents } from '@/src/components/form/utils';
+export { convertFromCents } from '@remoteoss/remote-flows-core';
 
 export type {
   Components,

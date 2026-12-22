@@ -1,11 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import { FieldValues } from 'react-hook-form';
-import { JSFFields } from '@/src/types/remoteFlows';
-import {
-  getInitialValues,
-  parseJSFToValidate,
-} from '@/src/components/form/utils';
+import { getInitialValues } from '@remoteoss/remote-flows-core';
 import { ValidationResult } from '@remoteoss/remote-json-schema-form-kit';
+import { JSFFields } from '@/src/types/remoteFlows';
+import { parseJSFToValidate } from '@/src/components/form/utils';
 import { CreateCompanyFlowProps } from '@/src/flows/CreateCompany/types';
 import { CreateCompanyParams, UpdateCompanyParams } from '@/src/client';
 import { nowUtcFormatted } from '@/src/common/dates';

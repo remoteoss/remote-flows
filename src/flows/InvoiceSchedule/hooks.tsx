@@ -1,27 +1,27 @@
 import { useCallback, useMemo, useState } from 'react';
 import { FieldValues } from 'react-hook-form';
 import {
-  useCreateInvoiceSchedule,
-  useGetCreateInvoiceScheduleSchema,
-  usePreviewContractorInvoice,
-} from '@/src/common/invoice-schedules/api';
-import {
   buildCreateInvoiceSchedulePayload,
   type ContractorInvoicePreview,
+  getInitialValues,
   isContractorOfRecord,
   selectContractorInvoicePreview,
   selectCreatedInvoiceSchedule,
 } from '@remoteoss/remote-flows-core';
+import { Fields } from '@remoteoss/remote-json-schema-form-kit';
+import {
+  useCreateInvoiceSchedule,
+  useGetCreateInvoiceScheduleSchema,
+  usePreviewContractorInvoice,
+} from '@/src/common/invoice-schedules/api';
 import { useEmploymentQuery } from '@/src/common/api/employment';
 import { useDeepStable } from '@/src/common/hooks';
-import { getInitialValues } from '@/src/components/form/utils';
 import {
   InvoiceScheduleFormValues,
   InvoiceSchedulePayload,
   UseInvoiceScheduleOptions,
 } from '@/src/flows/InvoiceSchedule/types';
 import { createStructuredError } from '@/src/lib/utils';
-import { Fields } from '@remoteoss/remote-json-schema-form-kit';
 
 /**
  * Headless hook powering the standalone invoice-schedule screen.

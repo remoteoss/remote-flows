@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { useQuery } from '@tanstack/react-query';
 import { FieldValues } from 'react-hook-form';
+import { getInitialValues } from '@remoteoss/remote-flows-core';
 import {
   Fields,
   ValidationResult,
@@ -26,10 +27,7 @@ import {
   extractAiValidationError,
   transformAiErrorResponse,
 } from '@/src/common/contract-documents/utils';
-import {
-  getInitialValues,
-  parseJSFToValidate,
-} from '@/src/components/form/utils';
+import { parseJSFToValidate } from '@/src/components/form/utils';
 import { useClient } from '@/src/context';
 import {
   ContractDocumentContractDetailsPayload,

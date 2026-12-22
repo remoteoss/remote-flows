@@ -1,7 +1,7 @@
 import { useFormContext } from 'react-hook-form';
 import { useEffect } from 'react';
+import { isForceValue } from '@remoteoss/remote-flows-core';
 import { FormField } from '../../ui/form';
-import { isForceValue } from '@/src/components/form/utils';
 import { Field } from '@/src/flows/types';
 
 export function HiddenField(props: Field) {

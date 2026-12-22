@@ -1,8 +1,6 @@
+import { getInitialValues } from '@remoteoss/remote-flows-core';
 import { createHeadlessForm } from '@/src/common/createHeadlessForm';
-import {
-  getInitialValues,
-  parseJSFToValidate,
-} from '@/src/components/form/utils';
+import { parseJSFToValidate } from '@/src/components/form/utils';
 import { iterateFormErrors } from '@/src/components/form/validationResolver';
 import { $TSFixMe } from '@/src/types/remoteFlows';
 import { groupArrayInFieldsetSchema as schema } from './fixtures';

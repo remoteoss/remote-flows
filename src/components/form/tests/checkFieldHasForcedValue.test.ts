@@ -1,4 +1,4 @@
-import { checkFieldHasForcedValue } from '@/src/components/form/utils';
+import { checkFieldHasForcedValue } from '@remoteoss/remote-flows-core';
 
 describe('checkFieldHasForcedValue', () => {
   it('treats a computed NaN const equal to its default as forced', () => {

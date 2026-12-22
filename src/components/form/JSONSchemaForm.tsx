@@ -1,6 +1,13 @@
 import React, { Fragment } from 'react';
 import { useFormContext } from 'react-hook-form';
 import omit from 'lodash.omit';
+import {
+  checkFieldHasForcedValue,
+  getFieldRenderType,
+  getFieldsWithFlatFieldsets,
+  isFieldSkipped,
+  resolveFieldDynamicProperties,
+} from '@remoteoss/remote-flows-core';
 import { fieldsMap } from '@/src/components/form/fields/fieldsMapping';
 import { FieldExtra } from '@/src/components/form/FieldExtra';
 import { Statement } from '@/src/components/form/Statement';
@@ -14,13 +21,6 @@ import {
   $TSFixMe,
 } from '@/src/types/remoteFlows';
 import { StatementComponentProps } from '@/src/types/fields';
-import {
-  checkFieldHasForcedValue,
-  getFieldRenderType,
-  getFieldsWithFlatFieldsets,
-  isFieldSkipped,
-  resolveFieldDynamicProperties,
-} from './utils';
 
 type JSONSchemaFormFieldsProps = {
   fields: JSFFields;

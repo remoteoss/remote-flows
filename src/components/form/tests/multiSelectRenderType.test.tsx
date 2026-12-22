@@ -1,8 +1,8 @@
 import { render } from '@testing-library/react';
 import { FieldValues, FormProvider, useForm } from 'react-hook-form';
+import { getFieldRenderType } from '@remoteoss/remote-flows-core';
 import { JSONSchemaFormFields } from '@/src/components/form/JSONSchemaForm';
 import { TextFieldDefault } from '@/src/components/form/fields/default/TextFieldDefault';
-import { getFieldRenderType } from '@/src/components/form/utils';
 import { useFormFields } from '@/src/context';
 import { $TSFixMe } from '@/src/types/remoteFlows';
 

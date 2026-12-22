@@ -1,7 +1,7 @@
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { FieldValues } from 'react-hook-form';
+import { getInitialValues } from '@remoteoss/remote-flows-core';
 import { useHeadlessForm } from '@/src/common/useHeadlessForm';
-import { getInitialValues } from '@/src/components/form/utils';
 import {
   JsonSchemaPlaygroundResult,
   JsonSchemaPlaygroundState,

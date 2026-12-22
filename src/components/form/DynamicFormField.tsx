@@ -2,9 +2,9 @@ import equal from 'fast-deep-equal';
 import omit from 'lodash.omit';
 import { useEffect } from 'react';
 import { useFormContext } from 'react-hook-form';
+import { isFieldLocked } from '@remoteoss/remote-flows-core';
 import { FieldExtra } from '@/src/components/form/FieldExtra';
 import { Statement } from '@/src/components/form/Statement';
-import { isFieldLocked } from '@/src/components/form/utils';
 import { StatementComponentProps } from '@/src/types/fields';
 import { $TSFixMe } from '@/src/types/remoteFlows';
 

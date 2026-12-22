@@ -1,6 +1,11 @@
 import { ReactNode, useState, useCallback, useEffect, useRef } from 'react';
 import { useFormContext } from 'react-hook-form';
 import omit from 'lodash.omit';
+import {
+  convertFromCents,
+  convertToCents,
+  round,
+} from '@remoteoss/remote-flows-core';
 import { TextField } from '@/src/components/form/fields/TextField';
 import { useConvertCurrency } from '@/src/flows/Onboarding/api';
 import { JSFField } from '@/src/types/remoteFlows';
@@ -9,11 +14,6 @@ import { useFormFields } from '@/src/context';
 import { useDebounce } from '@/src/common/hooks';
 import { FormDescription } from '@/src/components/ui/form';
 import { HelpCenter } from '@/src/components/shared/zendesk-drawer/HelpCenter';
-import {
-  convertFromCents,
-  convertToCents,
-  round,
-} from '@/src/components/form/utils';
 
 type DescriptionWithConversionProps = {
   description: ReactNode;

@@ -1,9 +1,9 @@
 import { useFormContext } from 'react-hook-form';
+import { getMinStartDate, isDateDisabled } from '@remoteoss/remote-flows-core';
 import { FormField } from '@/src/components/ui/form';
 
 import { useFormFields, useTransformer } from '@/src/context';
 import { Components, JSFField, $TSFixMe } from '@/src/types/remoteFlows';
-import { getMinStartDate, isDateDisabled } from '@/src/components/form/utils';
 
 export type DatePickerFieldProps = JSFField & {
   allowedDays?: number[] | null;
