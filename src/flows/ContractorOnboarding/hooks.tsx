@@ -30,8 +30,8 @@ import {
   CONTRACT_PRODUCT_TITLES,
   useHasCompanySignedContract,
   useSetContractOrigin,
-  useGetContractOriginSchema,
 } from '@/src/flows/ContractorOnboarding/api';
+import { contractOriginSchema } from '@/src/flows/ContractorOnboarding/json-schemas/contractOrigin';
 import { invoiceScheduleSchema } from '@/src/flows/ContractorOnboarding/json-schemas/invoiceSchedule';
 import { useHeadlessForm } from '@/src/common/useHeadlessForm';
 import {
@@ -802,11 +802,15 @@ export const useContractorOnboarding = ({
       },
     });
 
-  const { data: contractOriginForm } = useGetContractOriginSchema({
-    fieldValues: fieldValues,
-    options: {
-      jsfModify: options?.jsfModify?.contract_origin,
-    },
+  const {
+    form: contractOriginForm,
+    handleValidation: handleContractOriginValidation,
+    onValuesChange: onContractOriginValuesChange,
+    parseFormValues: parseContractOriginValues,
+  } = useHeadlessForm({
+    schema: contractOriginSchema,
+    options: { jsfModify: options?.jsfModify?.contract_origin },
+    strategy: 'buildOnce',
   });
 
   const {
@@ -1318,9 +1322,7 @@ export const useContractorOnboarding = ({
       contractOriginForm &&
       stepState.currentStep.name === 'contract_origin'
     ) {
-      return await parseJSFToValidate(values, contractOriginForm?.fields, {
-        isPartialValidation: false,
-      });
+      return await parseContractOriginValues(values);
     }
 
     if (
@@ -1918,12 +1920,7 @@ export const useContractorOnboarding = ({
         contractOriginForm &&
         stepState.currentStep.name === 'contract_origin'
       ) {
-        const parsedValues = await parseJSFToValidate(
-          values,
-          contractOriginForm?.fields,
-          { isPartialValidation: false },
-        );
-        return contractOriginForm?.handleValidation(parsedValues);
+        return handleContractOriginValidation(values);
       }
 
       if (
@@ -1953,6 +1950,7 @@ export const useContractorOnboarding = ({
       handleSubscriptionValidation,
       eligibilityQuestionnaireForm,
       contractOriginForm,
+      handleContractOriginValidation,
       invoiceScheduleForm,
       handleInvoiceScheduleValidation,
       createInvoiceScheduleForm,
@@ -1969,6 +1967,9 @@ export const useContractorOnboarding = ({
       if (stepState.currentStep.name === 'pricing_plan') {
         await onSubscriptionValuesChange(values);
       }
+      if (stepState.currentStep.name === 'contract_origin') {
+        await onContractOriginValuesChange(values);
+      }
       if (stepState.currentStep.name === 'invoice_schedule') {
         updateCreateInvoiceScheduleVisibility(
           values.invoice_schedule_preference,
@@ -1984,6 +1985,7 @@ export const useContractorOnboarding = ({
       stepState.currentStep.name,
       onSelectCountryValuesChange,
       onSubscriptionValuesChange,
+      onContractOriginValuesChange,
       onInvoiceScheduleValuesChange,
       onCreateInvoiceScheduleValuesChange,
       updateCreateInvoiceScheduleVisibility,
