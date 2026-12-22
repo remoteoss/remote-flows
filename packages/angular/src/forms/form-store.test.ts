@@ -298,7 +298,7 @@ describe('createFormStore', () => {
         .find((field) => field.key === 'details')
         ?.children.map((child) => child.key);
 
-    expect(detailsKeys()).toEqual([]);
+    expect(fieldKeys(store)).toEqual(['has_bonus']);
 
     store
       .fields()
@@ -307,6 +307,7 @@ describe('createFormStore', () => {
 
     await vi.waitFor(() => {
       TestBed.tick();
+      expect(fieldKeys(store)).toEqual(['has_bonus', 'details']);
       expect(detailsKeys()).toEqual(['details.note']);
     });
   });

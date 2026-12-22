@@ -219,6 +219,100 @@ describe('toFieldNodes', () => {
     ]);
   });
 
+  it('is not visible when none of a fieldset’s children is visible', () => {
+    const fields = [
+      {
+        name: 'details',
+        type: 'fieldset',
+        inputType: 'fieldset',
+        fields: [
+          {
+            ...textField('note'),
+            calculateDynamicProperties: (values: Record<string, unknown>) => ({
+              isVisible: values.has_bonus === 'yes',
+            }),
+          },
+        ],
+      },
+    ];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.isVisible({ has_bonus: 'no' })).toBe(false);
+    expect(node.isVisible({ has_bonus: 'yes' })).toBe(true);
+  });
+
+  it('is visible when its only child is a statement node', () => {
+    const fields = [
+      {
+        name: 'details',
+        type: 'fieldset',
+        inputType: 'fieldset',
+        fields: [
+          {
+            name: 'notice',
+            type: 'hidden',
+            inputType: 'hidden',
+            statement: { title: 'Heads up', description: 'Read this' },
+          },
+        ],
+      },
+    ];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.isVisible({})).toBe(true);
+    expect(node.children.map((child) => child.kind)).toEqual(['statement']);
+  });
+
+  it('is visible when the fieldset has its own content and no visible child', () => {
+    const fields = [
+      {
+        name: 'details',
+        type: 'fieldset',
+        inputType: 'fieldset',
+        description: 'Tell us more',
+        fields: [{ ...textField('note'), isVisible: false }],
+      },
+    ];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.isVisible({})).toBe(true);
+  });
+
+  it('is not visible when a nested fieldset has no visible children', () => {
+    const fields = [
+      {
+        name: 'outer',
+        type: 'fieldset',
+        inputType: 'fieldset',
+        fields: [
+          {
+            name: 'inner',
+            type: 'fieldset',
+            inputType: 'fieldset',
+            fields: [
+              {
+                ...textField('note'),
+                calculateDynamicProperties: (
+                  values: Record<string, unknown>,
+                ) => ({
+                  isVisible: values.show_note === 'yes',
+                }),
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.isVisible({ show_note: 'no' })).toBe(false);
+    expect(node.isVisible({ show_note: 'yes' })).toBe(true);
+  });
+
   it('gives an array node whose blank row has one empty value per child field', () => {
     const fields = [
       {
@@ -345,6 +439,7 @@ describe('toFieldNodes', () => {
     const [contact] = node.array?.itemFields ?? [];
     const [phone] = contact.children;
 
+    expect(contact.isVisible({ has_phone: 'no' })).toBe(true);
     expect(phone.isVisible({ has_phone: 'no' })).toBe(true);
     expect(phone.meta({ has_phone: 'yes' }).required).toBe(false);
   });
