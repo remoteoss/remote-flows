@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { getPreOnboardingRequirementsState } from '@remoteoss/remote-flows-core';
 import { useGetPreOnboardingRequirements } from '@/src/flows/Onboarding/api';
 import { OnboardingFlowProps } from '@/src/flows/Onboarding/types';
 
@@ -25,22 +26,10 @@ export const usePreOnboardingRequirementsState = ({
     },
   );
 
-  const shouldFreezeEmploymentData = Boolean(
-    requirements?.some((requirement) => requirement.freeze_employment_data),
+  const { shouldFreezeEmploymentData, areFulfilled } = useMemo(
+    () => getPreOnboardingRequirementsState(requirements, isLoading),
+    [requirements, isLoading],
   );
-
-  const areFulfilled = useMemo(() => {
-    if (isLoading) {
-      return false;
-    }
-    if (!requirements || requirements.length === 0) {
-      return true;
-    }
-
-    return requirements.every(
-      (requirement) => requirement.status === 'finished',
-    );
-  }, [requirements, isLoading]);
 
   return {
     isLoading,

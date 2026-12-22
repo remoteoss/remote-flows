@@ -140,18 +140,6 @@ export const disabledInviteButtonEmploymentStatus: Employment['status'][] = [
   'job_title_review',
 ];
 
-/**
- * Array of employment statuses that have already handled the reserve flow.
- * @type {Employment['status'][]}
- * @constant
- */
-export const statusesWithReserveAlreadyHandled: Employment['status'][] = [
-  'created_awaiting_reserve',
-  'created_reserve_paid',
-  'invited',
-  'active',
-];
-
 export const DEFAULT_VERSION = 1;
 
 export const CONTRACT_DETAILS_STRATEGY = 'buildOnce' as const;

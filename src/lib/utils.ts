@@ -1,15 +1,14 @@
 import { cn as mergeClasses, type ClassValue } from 'cn';
 import { ValidationError } from 'yup';
 import DOMPurify from 'dompurify';
-import { $TSFixMe, JSFFields, NestedMeta } from '@/src/types/remoteFlows';
+import { JSFFields, NestedMeta } from '@/src/types/remoteFlows';
 import {
   NormalizedFieldError,
   normalizeFieldErrors,
 } from '@/src/lib/mutations';
 import {
-  convertFromCents,
   getNestedValue,
-  resolveGroupArrayFields,
+  prettifyFormValues as corePrettifyFormValues,
 } from '@remoteoss/remote-flows-core';
 
 export function cn(...inputs: ClassValue[]) {
@@ -135,142 +134,15 @@ export const stripHtml = (
  * @param fields - Form fields
  * @returns Prettified form values
  */
-// @ts-expect-error need to check function return type
 export function prettifyFormValues(
   values: Record<string, unknown>,
   fields: JSFFields | undefined,
   options?: { skipMoneyConversion?: boolean },
 ) {
-  if (!fields) {
-    return {};
-  }
-  return Object.fromEntries(
-    Object.entries(values)
-      // @ts-expect-error need to check function return type
-      .map(([key, value]) => {
-        if (value === undefined) {
-          return [key, undefined];
-        }
-
-        const field = fields.find((field) => field.name === key);
-
-        if (field?.isVisible === false || field?.deprecated) {
-          return [key, undefined];
-        }
-
-        if (field?.type === 'radio' || field?.type === 'select') {
-          const option = (
-            field.options as Array<{ value: string; label: string }> | undefined
-          )?.find((option) => option.value === value);
-
-          if (option) {
-            return [
-              key,
-              {
-                prettyValue: stripHtml(option?.label),
-                label: stripHtml(field?.label as string),
-                inputType: field?.type,
-              },
-            ];
-          }
-          return;
-        }
-
-        if (field?.type === 'checkbox' && field?.const) {
-          return [
-            key,
-            {
-              prettyValue: true,
-              label: stripHtml(field.label as string),
-              inputType: field?.type,
-            },
-          ];
-        }
-
-        if (field?.type === 'countries' && Array.isArray(value)) {
-          return [
-            key,
-            {
-              prettyValue: value.join(),
-              label: stripHtml(field.label as string),
-              inputType: field?.type,
-            },
-          ];
-        }
-
-        if (field?.type === 'fieldset') {
-          // @ts-expect-error need to check function return type
-          const prettiedFieldset = prettifyFormValues(
-            value as Record<string, unknown>,
-            field.fields as JSFFields,
-            options,
-          );
-
-          // Handles benefits fieldset in specific
-          if (!prettiedFieldset.label && prettiedFieldset.value) {
-            const prettyValue: Record<string, unknown> = {
-              ...prettiedFieldset.value,
-              label: stripHtml(field.label as string),
-              inputType: field?.type,
-            };
-            return [key, prettyValue];
-          }
-
-          return [key, prettiedFieldset];
-        }
-
-        if (field?.type === 'group-array') {
-          const rowFields: JSFFields = resolveGroupArrayFields(
-            field.fields as $TSFixMe,
-          );
-          const rows = Array.isArray(value) ? value : [];
-
-          if (rows.length === 0) {
-            return [key, undefined];
-          }
-
-          return [
-            key,
-            Object.fromEntries(
-              rows.map((row, index): [string, unknown] => [
-                String(index),
-                prettifyFormValues(row, rowFields, options),
-              ]),
-            ),
-          ];
-        }
-
-        if (field?.type === 'money') {
-          // value can be a string | number | null the values should come in cents
-          // we convert to normal format and not use formatCurrency as consumers are expecting normal number
-          return [
-            key,
-            {
-              prettyValue:
-                !options?.skipMoneyConversion &&
-                (typeof value === 'string' || typeof value === 'number')
-                  ? convertFromCents(value)
-                  : value,
-              label: stripHtml(field.label as string),
-              inputType: field?.type,
-              currency: field?.currency,
-            },
-          ];
-        }
-
-        if (field) {
-          return [
-            key,
-            {
-              prettyValue: value,
-              label: stripHtml(field.label as string),
-              inputType: field?.type,
-            },
-          ];
-        }
-      })
-      .filter(Boolean),
-  );
+  return corePrettifyFormValues(values, fields, {
+    ...options,
+    stripHtml,
+  });
 }
 
 /**
