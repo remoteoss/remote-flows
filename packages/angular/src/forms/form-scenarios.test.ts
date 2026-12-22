@@ -6,16 +6,47 @@ import {
   BrowserTestingModule,
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
-import { FORM_SCENARIOS } from '../../../core/src/form/scenarios/formScenarios';
+import {
+  FORM_SCENARIO_ENGINES,
+  FORM_SCENARIOS,
+} from '../../../core/src/form/scenarios/formScenarios';
 import { createFormStore } from './form-store';
 
 type FormStore = ReturnType<typeof createFormStore>;
 
-const ENGINES = [
-  { engine: 'jsf v0', meta: { jsfOldVersion: true } },
-  { engine: 'jsf v1', meta: { jsfVersion: '1' } },
-  { engine: 'no meta', meta: undefined },
-];
+const statementFirstSchema: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    heads_up: {
+      type: 'null',
+      title: 'Heads up',
+      'x-jsf-presentation': {
+        inputType: 'hidden',
+        statement: {
+          title: 'Heads up',
+          description: 'Read this',
+          inputType: 'statement',
+          severity: 'info',
+        },
+      },
+    },
+    name: { title: 'Name', type: 'string' },
+  },
+  required: ['name'],
+  'x-jsf-order': ['heads_up', 'name'],
+};
+
+const hiddenOnlySchema: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    token: {
+      title: 'Token',
+      type: 'string',
+      'x-jsf-presentation': { inputType: 'hidden' },
+    },
+  },
+  required: ['token'],
+};
 
 function controlOf(store: FormStore, name: string) {
   const control = store.fields().find((field) => field.key === name)?.control;
@@ -25,14 +56,19 @@ function controlOf(store: FormStore, name: string) {
   return control;
 }
 
-function fieldsWithErrors(store: FormStore) {
-  const form = store.fields()[0]?.control?.parent;
-  if (!(form instanceof FormGroup)) {
-    return [];
-  }
-  return Object.entries(form.controls)
-    .filter(([, control]) => control.errors)
-    .map(([name]) => name);
+function fieldsWithErrors(store: FormStore, validation: object | null) {
+  const form = store
+    .fields()
+    .map((field) => field.control?.parent)
+    .find((parent): parent is FormGroup => parent instanceof FormGroup);
+  const controlErrors = form
+    ? Object.entries(form.controls)
+        .filter(([, control]) => control.errors)
+        .map(([name]) => name)
+    : [];
+  return Array.from(
+    new Set([...Object.keys(validation ?? {}), ...controlErrors]),
+  );
 }
 
 beforeAll(() => {
@@ -49,7 +85,7 @@ afterEach(() => TestBed.resetTestingModule());
 
 afterAll(() => TestBed.resetTestEnvironment());
 
-describe.each(ENGINES)(
+describe.each(FORM_SCENARIO_ENGINES)(
   'form scenarios on the Angular form store with $engine',
   ({ meta }) => {
     it.each(FORM_SCENARIOS)(
@@ -62,19 +98,49 @@ describe.each(ENGINES)(
           }),
         );
         TestBed.tick();
-        await store.validate();
+        let validation = await store.validate();
 
         for (const change of changes) {
           controlOf(store, change.field).setValue(change.value);
-          await store.validate();
+          validation = await store.validate();
         }
 
         expect(store.fields().map((field) => field.key)).toEqual(
           expected.visibleFields,
         );
-        expect(fieldsWithErrors(store)).toEqual(expected.errorFields);
+        expect(fieldsWithErrors(store, validation)).toEqual(
+          expected.errorFields,
+        );
         expect(await store.parse()).toEqual(expected.parsed);
       },
     );
   },
 );
+
+describe('form scenario error fields', () => {
+  it('finds errors after a control-less first field', async () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({ schema: signal(statementFirstSchema) }),
+    );
+    TestBed.tick();
+    const validation = await store.validate();
+
+    expect(store.fields().map((field) => field.key)).toEqual([
+      'heads_up',
+      'name',
+    ]);
+    expect(fieldsWithErrors(store, null)).toEqual(['name']);
+    expect(fieldsWithErrors(store, validation)).toEqual(['name']);
+  });
+
+  it('finds validation errors when no fields are shown', async () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({ schema: signal(hiddenOnlySchema) }),
+    );
+    TestBed.tick();
+    const validation = await store.validate();
+
+    expect(store.fields()).toEqual([]);
+    expect(fieldsWithErrors(store, validation)).toEqual(['token']);
+  });
+});

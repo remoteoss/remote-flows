@@ -56,7 +56,28 @@ const signingBonusSchema: Record<string, unknown> = {
   ],
 };
 
+export type FormScenarioEngine = {
+  engine: string;
+  meta: Record<string, unknown> | undefined;
+};
+
+export const FORM_SCENARIO_ENGINES: FormScenarioEngine[] = [
+  { engine: 'jsf v0', meta: { jsfOldVersion: true } },
+  { engine: 'jsf v1', meta: { jsfVersion: '1' } },
+  { engine: 'no meta', meta: undefined },
+];
+
 export const FORM_SCENARIOS: FormScenario[] = [
+  {
+    name: 'required fields are reported before any change',
+    schema: signingBonusSchema,
+    changes: [],
+    expected: {
+      visibleFields: ['annual_gross_salary', 'has_signing_bonus'],
+      errorFields: ['annual_gross_salary', 'has_signing_bonus'],
+      parsed: {},
+    },
+  },
   {
     name: 'radio reveals a conditional money field',
     schema: signingBonusSchema,
