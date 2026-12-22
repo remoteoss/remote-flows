@@ -33,6 +33,7 @@ import {
   selectGPOnboardingSteps,
   selectIsGPOnboardingComplete,
   setStepFieldValues,
+  shouldSkipGPCountrySelection,
   type StepState,
   type SubmitError,
   toGPStepError,
@@ -58,6 +59,7 @@ type PayrollAdminOnboardingOptions = {
   companyId: Signal<string>;
   countryCode: Signal<string>;
   legalEntityId: Signal<string | undefined>;
+  employmentId?: Signal<string | undefined>;
   initialValues?: Signal<PayrollAdminInitialValues | undefined>;
   onSuccess?: (data: unknown) => void;
   onError?: (error: GPStepError) => void;
@@ -83,6 +85,7 @@ export function injectPayrollAdminOnboarding({
   companyId,
   countryCode,
   legalEntityId,
+  employmentId: initialEmploymentId,
   initialValues,
   onSuccess,
   onError,
@@ -90,13 +93,27 @@ export function injectPayrollAdminOnboarding({
   const client = inject(REMOTE_CLIENT);
   const queryClient = inject(QueryClient);
 
-  const steps = buildGPAdminSteps(false);
-  const state = signal(createStepState(steps));
+  const inputEmploymentId = computed(() => initialEmploymentId?.() || null);
+  const skipCountry = computed(() =>
+    shouldSkipGPCountrySelection({
+      countryCode: countryCode(),
+      initialEmploymentId: inputEmploymentId() ?? undefined,
+    }),
+  );
+  const steps = computed(() => {
+    // A different employment needs fresh steps even when country selection stays hidden.
+    inputEmploymentId();
+    return buildGPAdminSteps(skipCountry());
+  });
+  const state = linkedSignal(() => createStepState(steps()));
   const step = computed(() => state().currentStep.name);
-  const employmentId = signal<string | null>(null);
+  const employmentId = linkedSignal(() => inputEmploymentId());
   const isValidating = signal(false);
   const isSendingInvite = signal(false);
-  const isInvitationAccepted = signal(false);
+  const isInvitationAccepted = linkedSignal({
+    source: () => employmentId(),
+    computation: () => false,
+  });
 
   const onboardingSteps = injectQuery(() => ({
     ...gpOnboardingStepsOptions(client, employmentId() ?? ''),
@@ -163,7 +180,9 @@ export function injectPayrollAdminOnboarding({
     hasSettledSchema() ? schemaQuery.data() : undefined,
   );
 
-  const formKey = computed(() => `${step()}:${countryCode()}`);
+  const formKey = computed(
+    () => `${step()}:${countryCode()}:${employmentId() ?? ''}`,
+  );
 
   const store = createFormStore({
     schema,
@@ -173,10 +192,18 @@ export function injectPayrollAdminOnboarding({
   });
 
   const failure = linkedSignal<
-    { step: PayrollAdminStep; countryCode: string },
+    {
+      step: PayrollAdminStep;
+      countryCode: string;
+      employmentId: string | null;
+    },
     { error: unknown; form?: GPAdminForm; schema?: FormSchema } | null
   >({
-    source: () => ({ step: step(), countryCode: countryCode() }),
+    source: () => ({
+      step: step(),
+      countryCode: countryCode(),
+      employmentId: employmentId(),
+    }),
     computation: () => null,
   });
 
@@ -236,8 +263,9 @@ export function injectPayrollAdminOnboarding({
   async function saveStep(
     submittedStep: PayrollAdminStep,
     values: Record<string, unknown>,
+    id: string | null,
+    isCurrentEmployment: () => boolean,
   ): Promise<unknown> {
-    const id = employmentId();
     switch (submittedStep) {
       case 'select_country': {
         if (id) {
@@ -245,7 +273,6 @@ export function injectPayrollAdminOnboarding({
             employmentId: id,
             basicInformation: values,
           });
-          await refetchSteps();
           return response.data;
         }
         const legalEntity = resolvedLegalEntityId();
@@ -259,7 +286,9 @@ export function injectPayrollAdminOnboarding({
           legalEntityId: legalEntity,
           basicInformation: values,
         });
-        employmentId.set(created.employmentId);
+        if (isCurrentEmployment()) {
+          employmentId.set(created.employmentId);
+        }
         return created.data;
       }
       case 'contract_details': {
@@ -267,7 +296,6 @@ export function injectPayrollAdminOnboarding({
           employmentId: id as string,
           contractDetails: values,
         });
-        await refetchSteps();
         return response.data;
       }
       case 'administrative_details': {
@@ -275,7 +303,6 @@ export function injectPayrollAdminOnboarding({
           employmentId: id as string,
           administrativeDetails: values,
         });
-        await refetchSteps();
         return response.data;
       }
       default:
@@ -287,6 +314,10 @@ export function injectPayrollAdminOnboarding({
     if (!schema() || isSubmitting()) {
       return;
     }
+    const submittedEmploymentId = employmentId();
+    const submittedInputEmploymentId = inputEmploymentId();
+    const isCurrentEmployment = () =>
+      inputEmploymentId() === submittedInputEmploymentId;
     const submittedStep = step();
     const submittedSchema = schema();
     const submittedForm = currentForm();
@@ -295,19 +326,39 @@ export function injectPayrollAdminOnboarding({
     isValidating.set(true);
     try {
       const { hasErrors, values } = await store.submit();
-      if (hasErrors) {
+      if (hasErrors || !isCurrentEmployment()) {
         return;
       }
-      const data = await saveStep(submittedStep, values);
+      const data = await saveStep(
+        submittedStep,
+        values,
+        submittedEmploymentId,
+        isCurrentEmployment,
+      );
+      if (!isCurrentEmployment()) {
+        return;
+      }
+      if (submittedEmploymentId) {
+        await refetchSteps();
+        if (!isCurrentEmployment()) {
+          return;
+        }
+      }
       onSuccess?.(data);
+      if (!isCurrentEmployment()) {
+        return;
+      }
       state.update((current) =>
         advanceStep(
-          transitionToStep(current, steps, submittedStep),
+          transitionToStep(current, steps(), submittedStep),
           submittedValues,
         ),
       );
       return data;
     } catch (error) {
+      if (!isCurrentEmployment()) {
+        return;
+      }
       failure.set({ error, form: submittedForm, schema: submittedSchema });
       if (submittedSchema === schema()) {
         store.showServerErrors(
@@ -316,6 +367,9 @@ export function injectPayrollAdminOnboarding({
       }
       const stepError = toGPStepError(error, submittedForm);
       onError?.(stepError);
+      if (!isCurrentEmployment()) {
+        return;
+      }
       throw stepError;
     } finally {
       isValidating.set(false);
@@ -334,6 +388,9 @@ export function injectPayrollAdminOnboarding({
         queryKey: gpOnboardingStepsOptions(client, id).queryKey,
         exact: true,
       });
+      if (employmentId() !== id) {
+        return;
+      }
       await onboardingSteps.refetch();
     })();
     let observedRefresh: Promise<void>;
@@ -353,11 +410,20 @@ export function injectPayrollAdminOnboarding({
       failure.set(null);
       try {
         const response = await invite.mutateAsync({ employmentId: id });
+        if (employmentId() !== id) {
+          return;
+        }
         isInvitationAccepted.set(true);
         onSuccess?.(response.data);
       } catch (error) {
+        if (employmentId() !== id) {
+          return;
+        }
         failure.set({ error });
         onError?.(toGPStepError(error));
+        return;
+      }
+      if (employmentId() !== id) {
         return;
       }
       await refetchSteps();
@@ -370,7 +436,7 @@ export function injectPayrollAdminOnboarding({
     current: StepState<PayrollAdminStep>,
     values: Record<string, unknown>,
   ) {
-    const next = goToNextStep(current, steps);
+    const next = goToNextStep(current, steps());
     if (next === current) {
       return current;
     }
@@ -390,7 +456,7 @@ export function injectPayrollAdminOnboarding({
       return;
     }
     const current = state();
-    const previous = goToPreviousStep(current, steps);
+    const previous = goToPreviousStep(current, steps());
     if (previous === current) {
       return;
     }
@@ -407,7 +473,7 @@ export function injectPayrollAdminOnboarding({
 
   function goToStep(target: PayrollAdminStep) {
     state.update((current) => {
-      const next = transitionToStep(current, steps, target);
+      const next = transitionToStep(current, steps(), target);
       if (target === current.currentStep.name || isSubmitting()) {
         return next;
       }

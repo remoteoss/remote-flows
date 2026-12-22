@@ -7,7 +7,7 @@
 - **Prototype.** The API will change between alpha releases without a deprecation period.
 - **Narrow scope.** Two flows are covered:
   - Create invoice schedule, for contractors. Previewing, updating and skipping schedules are not, and API errors are not surfaced yet.
-  - Global Payroll admin onboarding, as a proof of concept: basic information (creates the employment), contract details, administrative details and the invitation, for one country at a time. Resuming an existing employment and the employee's own onboarding are not covered yet.
+  - Global Payroll admin onboarding, as a proof of concept: basic information (creates the employment), contract details, administrative details and the invitation, for one country at a time. Pass `employmentId` and `countryCode` to resume an existing employment from contract details. The employee's own onboarding is not covered yet.
 - **Open for changes.** The shape of the package, the field components and the flow API are all still up for discussion. If something is awkward, missing or surprising, we want to hear it.
 - **Not for production yet.** Install it with the `alpha` tag and expect to adapt when we release.
 
@@ -71,7 +71,7 @@ When the API rejects a submission, `flow.bag.submitError()` returns a `SubmitErr
 
 In Global Payroll admin onboarding, an error that matches a field shows under that field, through your field component's usual error display, until the user edits that field. The message lists the API's own text and the errors that match no field, for example `provisional_start_date: must be in the future`. When the API gives no message and every 422 error shows under its field, the message is `Some fields need a correction.` An error on a locked (disabled) field goes in the message instead, because the user can't edit that field and many form UIs hide errors on disabled controls.
 
-The message and the field errors stay until the user moves to another step or a new `countryCode` changes the form. A new `companyId` or `legalEntityId` doesn't clear them, as in React. A rejection that arrives after the user moved on or the form changed is still reported, with its field errors listed in the message, because they no longer match the fields on screen.
+The message and the field errors stay until the user moves to another step, the employment changes or a new `countryCode` changes the form. A new `companyId` or `legalEntityId` doesn't clear them, as in React. For the same employment, a rejection that arrives after the user moved on or the form changed is still reported, with its field errors listed in the message, because they no longer match the fields on screen.
 
 In create invoice schedule, `fieldErrors` is always empty for now.
 
@@ -81,6 +81,8 @@ In create invoice schedule, `fieldErrors` is always empty for now.
 
 - `success` emits the API response of each step the API accepts, the invitation included.
 - `error` emits a `GPStepError` (exported by the package) each time the API rejects a step or the invitation: `{ error, rawError, fieldErrors }`, the same shape React's `onError` receives. It also emits for a rejection that arrives after the form changed.
+
+Results that arrive after the `employmentId` input changes are ignored and emit neither output.
 
 Both emit before the flow moves on. `flow.bag.step()` is still the submitted step only if nothing called `next()` or `goToStep()` while the step was saving, so don't use it to tell which step a response or a rejection belongs to. To show the failure to the user, use `flow.bag.submitError().message`: it also lists errors not shown under a field. Use the outputs for side effects such as analytics.
 
@@ -99,6 +101,8 @@ Both emit before the flow moves on. `flow.bag.step()` is still the submitted ste
 ### Global Payroll submit
 
 `flow.bag.onSubmit()` resolves the API response of the saved step, like React's `usePayrollAdminOnboarding().onSubmit`. It resolves `undefined` when nothing was sent: the form has errors (shown under their fields), isn't loaded yet, or a submit is already running. When the API rejects the step, it rejects with the same `GPStepError` the `error` output emitted, after `submitError()` was set, so catch it when you await it from your own handler. `rf-payroll-admin-onboarding-form` already does.
+
+If the `employmentId` input changes during submission, the pending call resolves `undefined` without changing the new employment's flow, even if a request was already sent.
 
 Calling `flow.bag.onSubmit()` straight from a template, as in `(click)="flow.bag.onSubmit()"` or `void flow.bag.onSubmit()`, leaves that rejection unhandled: catch it, or use `rf-payroll-admin-onboarding-form`, which does.
 
@@ -119,17 +123,34 @@ protected async save(flow: PayrollAdminOnboardingFlowComponent) {
 }
 ```
 
+### Resuming Global Payroll onboarding
+
+`rf-payroll-admin-onboarding-flow` accepts an optional `employmentId` input (`string | undefined`). When both `countryCode` and `employmentId` are provided, country selection is hidden and the flow starts on `contract_details`. Schema requests include `employment_id`, and saves update that employment without creating a new one. Calling `flow.bag.back()` on `contract_details` does nothing.
+
+```html
+<rf-payroll-admin-onboarding-flow
+  #flow="rfPayrollAdminOnboardingFlow"
+  [companyId]="companyId"
+  [countryCode]="countryCode"
+  [employmentId]="employmentId"
+>
+  ...
+</rf-payroll-admin-onboarding-flow>
+```
+
+Changing `employmentId` resets the flow to the new employment's starting step and clears in-session values, errors and invitation acceptance. Without `employmentId`, or with an empty string, behavior is unchanged: the flow starts on `select_country`, and saving basic information creates the employment.
+
 ### Global Payroll steps
 
 `flow.bag.next()` moves to the step after the current one, `flow.bag.back()` moves to the previous step, and `flow.bag.goToStep(step)` jumps to the given step, like `next`, `back` and `goToStep` in React's admin bag. None of them saves the current form to the API. The steps are `select_country`, `contract_details`, `administrative_details` and `invite`. `select_country` collects basic information and still requires the `countryCode` input; the API form key remains `basic_information`. Submitting it again after going back or calling `goToStep('select_country')` updates the employment the flow created instead of creating a second one. `next()` does nothing on `invite`, and `back()` does nothing on `select_country` or while a submission is running. Values entered on a step are kept when you move away with `onSubmit()`, `next()`, `back()` or `goToStep()` (when not submitting), and restored when you return to that step.
 
-`flow.bag.apiSteps()` exposes the employment's onboarding steps after a successful status response, or `[]` before an employment exists, while the first request is pending or after a status-query failure. Creating the employment starts the first request. `flow.bag.isLoading()` includes this initial steps load, not background status refreshes.
+`flow.bag.apiSteps()` exposes the employment's onboarding steps after a successful status response, or `[]` before an employment exists, while the first request is pending or after a status-query failure. Providing `employmentId` or creating the employment starts the first request. `flow.bag.isLoading()` includes this initial steps load, not background status refreshes.
 
 Use `flow.bag.isComplete()` to render completion, not the current step or invitation success. It is true only when the `completion` step's first sub-step is `completed`. Pending completion or missing completion data means incomplete. A pending first request or a status-query failure also means incomplete; a failed refresh does not reuse cached completion. The flow refreshes status after saving `select_country` for an existing employment, `contract_details` or `administrative_details`, before `onSubmit()` resolves, and after a successful invitation. The step stays `invite` after invitation unless the user navigated elsewhere.
 
 Render `flow.bag.onboardingStatusError()` as a nonblocking alert and keep the current form usable. `loadError()` reports only schema failures. Call `await flow.bag.refetchSteps()` to refresh the status GET without recreating the employment, sending another invitation or emitting mutation callbacks. `refreshOnboardingStatus()` keeps working as the same status-only refresh. Both do nothing before an employment exists and replace any pending status request with a fresh one.
 
-`flow.bag.isInvitationAccepted()` is read-only and records that the invitation POST succeeded, not that onboarding is complete. It stays true across navigation, status errors and refreshes for this flow instance. A failed invitation leaves it false and can be retried.
+`flow.bag.isInvitationAccepted()` is read-only and records that the invitation POST succeeded, not that onboarding is complete. It stays true across navigation, status errors and refreshes for the same employment. A failed invitation leaves it false and can be retried.
 
 On `invite`, show a waiting message and Refresh status when the invitation is accepted but `isComplete()` is false, including pending or missing completion status. For a status error, offer Retry status as the only status action. Never offer another invitation after acceptance. Disable refresh, retry and invitation actions when `flow.bag.isFetchingOnboardingStatus()` or `flow.bag.isSubmitting()` is true, even if the error has already cleared.
 
@@ -164,6 +185,7 @@ Pass `money` amounts in cents (API units) — for example `500000` renders as `5
 
 **Breaking changes during the alpha:**
 
+- Global Payroll admin onboarding additions: the optional `employmentId` input resumes an existing employment on `contract_details` when `countryCode` is provided. Country selection is hidden, saves update that employment and `back()` on `contract_details` does nothing. Changing `employmentId` resets the flow and clears in-session values, errors and invitation acceptance. Omitting `employmentId` keeps the existing behavior.
 - Global Payroll admin onboarding additions: `apiSteps()` and `refetchSteps()` expose onboarding status and a status-only refresh; existing `isComplete()` now reads from `apiSteps()`. `refreshOnboardingStatus()` remains available.
 - Global Payroll admin onboarding: `submitError()` was `string | null`. Replace `{{ error }}` with `{{ error.message }}`.
 - Create invoice schedule: `submitError()` was `Error | null`. `.message` still works, but it is no longer an `Error`, so `instanceof Error` and `.stack` don't.
