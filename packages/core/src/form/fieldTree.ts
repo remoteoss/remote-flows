@@ -1,5 +1,6 @@
 import {
   checkFieldHasForcedValue,
+  fieldsetHasVisibleContent,
   getBlankRowValues,
   getFieldRenderType,
   isFieldSkipped,
@@ -145,11 +146,20 @@ export function toFieldNodes(
 
     const live = () =>
       getFields().find((field) => field.name === initial.name) ?? initial;
+    const isFieldset = initial.type === 'fieldset' && Boolean(initial.fields);
 
     const node: FieldNode = {
       name: initial.name,
       kind: isStatement ? 'statement' : 'control',
-      isVisible: (values) => !isFieldSkipped(resolve(live(), values)),
+      isVisible: (values) => {
+        const resolved = resolve(live(), values);
+        if (isFieldSkipped(resolved)) {
+          return false;
+        }
+        return isFieldset
+          ? fieldsetHasVisibleContent(resolved, values, resolve)
+          : true;
+      },
       meta: (values) =>
         toMeta(
           resolve(live(), values),
@@ -168,7 +178,7 @@ export function toFieldNodes(
       array: null,
     };
 
-    if (initial.type === 'fieldset' && initial.fields) {
+    if (isFieldset) {
       node.kind = 'fieldset';
       node.children = toFieldNodes(
         () => live().fields ?? [],

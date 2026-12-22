@@ -81,11 +81,16 @@ export function isFieldSkipped(field: $TSFixMe) {
  *
  * @param fieldset - The fieldset props or field definition.
  * @param formValues - Current form values, used to resolve dynamic field properties.
+ * @param resolve - Resolves a child field's dynamic properties for the current values.
  * @returns True if the fieldset has visible content, false otherwise.
  */
 export function fieldsetHasVisibleContent(
   fieldset: $TSFixMe,
   formValues: $TSFixMe,
+  resolve: (
+    field: $TSFixMe,
+    formValues: $TSFixMe,
+  ) => $TSFixMe = resolveFieldDynamicProperties,
 ): boolean {
   if (
     fieldset.description ||
@@ -98,10 +103,14 @@ export function fieldsetHasVisibleContent(
   }
 
   return (fieldset.fields ?? []).some((field: $TSFixMe) => {
-    const resolved = resolveFieldDynamicProperties(field, formValues);
+    const resolved = resolve(field, formValues);
 
-    if (isFieldSkipped(resolved) || resolved.type === supportedTypes.HIDDEN) {
+    if (isFieldSkipped(resolved)) {
       return false;
+    }
+
+    if (resolved.type === supportedTypes.HIDDEN) {
+      return Boolean(resolved.statement);
     }
 
     if (checkFieldHasForcedValue(resolved)) {
@@ -120,7 +129,7 @@ export function fieldsetHasVisibleContent(
       resolved.type === supportedTypes.FIELDSET ||
       resolved.type === supportedTypes.FIELDSET_FLAT
     ) {
-      return fieldsetHasVisibleContent(resolved, formValues);
+      return fieldsetHasVisibleContent(resolved, formValues, resolve);
     }
 
     return true;
