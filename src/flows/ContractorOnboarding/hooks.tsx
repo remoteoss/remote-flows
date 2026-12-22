@@ -31,8 +31,9 @@ import {
   useHasCompanySignedContract,
   useSetContractOrigin,
   useGetContractOriginSchema,
-  useGetInvoiceScheduleSchema,
 } from '@/src/flows/ContractorOnboarding/api';
+import { invoiceScheduleSchema } from '@/src/flows/ContractorOnboarding/json-schemas/invoiceSchedule';
+import { useHeadlessForm } from '@/src/common/useHeadlessForm';
 import {
   useCreateInvoiceSchedule,
   useGetCreateInvoiceScheduleSchema,
@@ -808,11 +809,15 @@ export const useContractorOnboarding = ({
     },
   });
 
-  const invoiceScheduleForm = useGetInvoiceScheduleSchema({
-    enabled:
-      includeInvoiceSchedule &&
-      stepState.currentStep.name === 'invoice_schedule',
-    jsfModify: options?.jsfModify?.invoice_schedule,
+  const {
+    form: invoiceScheduleForm,
+    handleValidation: handleInvoiceScheduleValidation,
+    onValuesChange: onInvoiceScheduleValuesChange,
+    parseFormValues: parseInvoiceScheduleValues,
+  } = useHeadlessForm({
+    schema: invoiceScheduleSchema,
+    options: { jsfModify: options?.jsfModify?.invoice_schedule },
+    strategy: 'buildOnce',
   });
 
   const {
@@ -873,6 +878,7 @@ export const useContractorOnboarding = ({
   const {
     data: createInvoiceScheduleForm,
     handleValidation: handleCreateInvoiceScheduleValidation,
+    onValuesChange: onCreateInvoiceScheduleValuesChange,
     parseFormValues: parseCreateInvoiceScheduleValues,
     isLoading: isLoadingCreateInvoiceScheduleForm,
   } = useGetCreateInvoiceScheduleSchema({
@@ -1321,9 +1327,7 @@ export const useContractorOnboarding = ({
       invoiceScheduleForm &&
       stepState.currentStep.name === 'invoice_schedule'
     ) {
-      return await parseJSFToValidate(values, invoiceScheduleForm?.fields, {
-        isPartialValidation: false,
-      });
+      return await parseInvoiceScheduleValues(values);
     }
 
     if (
@@ -1926,12 +1930,7 @@ export const useContractorOnboarding = ({
         invoiceScheduleForm &&
         stepState.currentStep.name === 'invoice_schedule'
       ) {
-        const parsedValues = await parseJSFToValidate(
-          values,
-          invoiceScheduleForm?.fields,
-          { isPartialValidation: false },
-        );
-        return invoiceScheduleForm?.handleValidation(parsedValues);
+        return handleInvoiceScheduleValidation(values);
       }
 
       if (
@@ -1955,6 +1954,7 @@ export const useContractorOnboarding = ({
       eligibilityQuestionnaireForm,
       contractOriginForm,
       invoiceScheduleForm,
+      handleInvoiceScheduleValidation,
       createInvoiceScheduleForm,
       handleCreateInvoiceScheduleValidation,
     ],
@@ -1973,29 +1973,19 @@ export const useContractorOnboarding = ({
         updateCreateInvoiceScheduleVisibility(
           values.invoice_schedule_preference,
         );
+        await onInvoiceScheduleValuesChange(values);
       }
-
-      // new steps or refactor ones should rely on json-schema-form-mutability
-      // instead of passing fieldValues
-      const stepsUsingHandleValidation = [
-        'invoice_schedule',
-        'create_invoice_schedule',
-      ];
-
-      if (
-        includeInvoiceSchedule &&
-        stepsUsingHandleValidation.includes(stepState.currentStep.name)
-      ) {
-        await handleValidation(values);
+      if (stepState.currentStep.name === 'create_invoice_schedule') {
+        await onCreateInvoiceScheduleValuesChange(values);
       }
     },
     [
       setFieldValues,
-      includeInvoiceSchedule,
-      stepState,
-      handleValidation,
+      stepState.currentStep.name,
       onSelectCountryValuesChange,
       onSubscriptionValuesChange,
+      onInvoiceScheduleValuesChange,
+      onCreateInvoiceScheduleValuesChange,
       updateCreateInvoiceScheduleVisibility,
     ],
   );
