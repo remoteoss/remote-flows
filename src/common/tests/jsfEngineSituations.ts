@@ -267,6 +267,39 @@ const bankDetailsSchema: Schema = {
   'x-jsf-order': ['annual_gross_salary', 'account_holder'],
 };
 
+const allowanceItemsSchema: Schema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    annual_gross_salary: money('Annual gross salary'),
+    allowances: {
+      title: 'Allowances',
+      type: 'array',
+      'x-jsf-presentation': {
+        inputType: 'group-array',
+        addFieldText: 'Add allowance',
+      },
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['label', 'amount'],
+        properties: {
+          label: {
+            title: 'Label',
+            type: 'string',
+            minLength: 1,
+            'x-jsf-presentation': { inputType: 'text' },
+          },
+          amount: money('Amount'),
+        },
+        'x-jsf-order': ['label', 'amount'],
+      },
+    },
+  },
+  required: ['allowances'],
+  'x-jsf-order': ['annual_gross_salary', 'allowances'],
+};
+
 export const chooseInGroup = async (
   user: UserEvent,
   group: RegExp,
@@ -404,6 +437,23 @@ export const SITUATIONS: Situation[] = [
     assert: async (submitted) => {
       expect(screen.queryByLabelText('Signing bonus amount')).toBeNull();
       expect(submitted).toEqual({ has_signing_bonus: 'no' });
+    },
+  },
+  {
+    situation: 'group-array adds a row and converts its values to API units',
+    schema: allowanceItemsSchema,
+    fill: async (user) => {
+      await user.click(
+        await screen.findByRole('button', { name: 'Add allowance' }),
+      );
+      const row = screen.getByRole('group', { name: 'Allowances 1' });
+      await user.type(within(row).getByLabelText('Label'), 'Home office');
+      await user.type(within(row).getByLabelText('Amount'), '120.50');
+    },
+    assert: async (submitted) => {
+      expect(submitted).toEqual({
+        allowances: [{ label: 'Home office', amount: 12050 }],
+      });
     },
   },
 ];

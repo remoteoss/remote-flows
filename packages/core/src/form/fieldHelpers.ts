@@ -14,9 +14,30 @@ export function getFieldRenderType(field: $TSFixMe): string {
   return isMultiSelect(field) ? 'multi-select' : field.type;
 }
 
-export function getBlankRowValues(fields: $TSFixMe[]) {
+export type GroupArrayFields<T = $TSFixMe> = T[] | (() => T[]);
+
+export function resolveGroupArrayFields<
+  T extends { name?: string; nameKey?: string } = $TSFixMe,
+>(fields?: GroupArrayFields<T>): T[] {
+  const resolved = typeof fields === 'function' ? fields() : fields;
+
+  if (!Array.isArray(resolved)) {
+    return [];
+  }
+
+  return resolved.map((field) =>
+    field.nameKey && field.nameKey !== field.name
+      ? { ...field, name: field.nameKey }
+      : field,
+  );
+}
+
+export function getBlankRowValues(fields?: GroupArrayFields) {
   return Object.fromEntries(
-    fields.map((field) => [field.name, isMultiSelect(field) ? [] : '']),
+    resolveGroupArrayFields(fields).map((field) => [
+      field.name,
+      isMultiSelect(field) ? [] : '',
+    ]),
   );
 }
 

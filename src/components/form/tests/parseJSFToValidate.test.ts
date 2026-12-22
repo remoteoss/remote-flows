@@ -80,6 +80,30 @@ describe('parseJSFToValidate', () => {
 
       expect(parsed).toEqual({ team: { members: [{ name: 'Ana', age: 30 }] } });
     });
+
+    it('converts each row to API units when jsf v0 returns fields as a function', async () => {
+      const v0Schema = {
+        ...groupArraySchema,
+        'x-rmt-meta': { jsfOldVersion: true },
+      };
+
+      const parsed = await parseJSFToValidate(
+        {
+          items: [
+            { description: 'Design work', amount: '2500' },
+            { description: ' Hosting ', amount: '19.99' },
+          ],
+        },
+        buildFields(v0Schema),
+      );
+
+      expect(parsed).toEqual({
+        items: [
+          { description: 'Design work', amount: 250000 },
+          { description: 'Hosting', amount: 1999 },
+        ],
+      });
+    });
   });
 
   describe('read-only fields', () => {

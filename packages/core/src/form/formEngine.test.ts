@@ -153,3 +153,80 @@ describe.each([
     expect(await validation?.parse(values)).toEqual(values);
   });
 });
+
+const groupArraySchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    contacts: {
+      title: 'Emergency contacts',
+      type: 'array',
+      'x-jsf-presentation': {
+        inputType: 'group-array',
+        addFieldText: 'Add contact',
+      },
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['full_name'],
+        properties: {
+          full_name: {
+            title: 'Full name',
+            type: 'string',
+            minLength: 1,
+            'x-jsf-presentation': { inputType: 'text' },
+          },
+          stipend: {
+            title: 'Stipend',
+            type: 'integer',
+            'x-jsf-presentation': { inputType: 'money', currency: 'EUR' },
+          },
+        },
+        'x-jsf-order': ['full_name', 'stipend'],
+      },
+    },
+  },
+  required: ['contacts'],
+  'x-jsf-order': ['contacts'],
+};
+
+describe.each([
+  { engine: 'JSF v0', meta: { jsfOldVersion: true } },
+  { engine: 'JSF v1', meta: { jsfVersion: '1' } },
+])('group-array field on $engine', ({ meta }) => {
+  const schemaWithMeta = { ...groupArraySchema, 'x-rmt-meta': meta };
+
+  it('builds array itemFields, blankRow, initialValues, validation, and parsed output', async () => {
+    const engine = createFormEngine();
+    const form = engine.sync(schemaWithMeta);
+    const node = form?.nodes.find((candidate) => candidate.name === 'contacts');
+
+    expect(node?.kind).toBe('array');
+    expect(node?.array?.itemFields.map((field) => field.name)).toEqual([
+      'full_name',
+      'stipend',
+    ]);
+    expect(node?.array?.blankRow()).toEqual({ full_name: '', stipend: '' });
+    expect(
+      form?.initialValues({
+        contacts: [{ full_name: 'Ada Lovelace', stipend: 12500 }],
+      }),
+    ).toEqual({
+      contacts: [{ full_name: 'Ada Lovelace', stipend: 125 }],
+    });
+
+    const invalid = await engine.validate({
+      contacts: [{ full_name: '', stipend: '' }],
+    });
+    expect(invalid?.errors).toHaveProperty('contacts');
+
+    const validValues = {
+      contacts: [{ full_name: 'Grace Hopper', stipend: '50.50' }],
+    };
+    const valid = await engine.validate(validValues);
+    expect(valid?.errors).toEqual({});
+    expect(await valid?.parse(validValues)).toEqual({
+      contacts: [{ full_name: 'Grace Hopper', stipend: 5050 }],
+    });
+  });
+});

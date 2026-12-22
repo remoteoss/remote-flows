@@ -6,7 +6,11 @@ import {
   NormalizedFieldError,
   normalizeFieldErrors,
 } from '@/src/lib/mutations';
-import { convertFromCents, getNestedValue } from '@remoteoss/remote-flows-core';
+import {
+  convertFromCents,
+  getNestedValue,
+  resolveGroupArrayFields,
+} from '@remoteoss/remote-flows-core';
 
 export function cn(...inputs: ClassValue[]) {
   return mergeClasses(...inputs);
@@ -216,12 +220,9 @@ export function prettifyFormValues(
         }
 
         if (field?.type === 'group-array') {
-          const rowFields: JSFFields = (
-            typeof field.fields === 'function' ? field.fields() : field.fields
-          ).map((rowField: $TSFixMe) => ({
-            ...rowField,
-            name: rowField.nameKey || rowField.name,
-          }));
+          const rowFields: JSFFields = resolveGroupArrayFields(
+            field.fields as $TSFixMe,
+          );
           const rows = Array.isArray(value) ? value : [];
 
           if (rows.length === 0) {

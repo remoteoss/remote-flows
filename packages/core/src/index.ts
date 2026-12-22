@@ -9,8 +9,10 @@ export {
   isFieldSkipped,
   isForceValue,
   resolveFieldDynamicProperties,
+  resolveGroupArrayFields,
   shouldForceLockedDefault,
 } from './form/fieldHelpers';
+export type { GroupArrayFields } from './form/fieldHelpers';
 export {
   enableAckFields,
   getFieldsWithFlatFieldsets,
