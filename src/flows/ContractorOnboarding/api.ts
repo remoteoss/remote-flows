@@ -27,13 +27,11 @@ export {
   useHasCompanySignedContract,
   useSignContractDocument,
 } from '@/src/common/contract-documents/api';
-import { contractOriginSchema } from '@/src/flows/ContractorOnboarding/json-schemas/contractOrigin';
 import { selectContractorSubscriptionStepSchema } from '@/src/flows/ContractorOnboarding/json-schemas/selectContractorSubscriptionStep';
 import {
   JSONSchemaFormResultWithFieldsets,
   JSONSchemaFormType,
   FlowOptions,
-  JSFModify,
 } from '@/src/flows/types';
 import { Client } from '@/src/client/client';
 // oxlint-disable-next-line no-restricted-imports -- TODO: move onto useHeadlessForm, see docs/USE_HEADLESS_FORM_ROLLOUT.md
@@ -679,24 +677,6 @@ export const useSetContractOrigin = () => {
         },
       });
     },
-  });
-};
-
-export const useGetContractOriginSchema = ({
-  fieldValues,
-  options,
-}: {
-  fieldValues: FieldValues;
-  options?: { queryOptions?: { enabled?: boolean }; jsfModify?: JSFModify };
-}) => {
-  return useQuery({
-    queryKey: ['contract-origin-schema', options?.jsfModify],
-    queryFn: async () => {
-      return createHeadlessForm(contractOriginSchema, fieldValues, {
-        jsfModify: options?.jsfModify,
-      });
-    },
-    enabled: options?.queryOptions?.enabled,
   });
 };
 

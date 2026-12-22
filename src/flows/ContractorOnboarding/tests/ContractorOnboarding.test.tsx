@@ -2583,6 +2583,63 @@ describe('ContractorOnboardingFlow', () => {
         });
       });
 
+    it('should require a contract origin before advancing', async () => {
+      const employmentId = generateUniqueEmploymentId();
+      const setContractOriginSpy = vi.fn();
+
+      server.use(
+        mockSavedContractOrigin(employmentId, ''),
+        http.post('*/v1/employments/*/contract-origin', () => {
+          setContractOriginSpy();
+          return HttpResponse.json({ data: {} });
+        }),
+      );
+
+      await goToContractOriginStep(employmentId);
+
+      screen.getByText(/Next Step/i).click();
+
+      expect(await screen.findByText(/required/i)).toBeInTheDocument();
+      expect(screen.getByText(/Step: Contract Origin/i)).toBeInTheDocument();
+      expect(setContractOriginSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'Contractor services agreement',
+        'Without an agreement',
+        'Contract Details',
+      ],
+      ['Without an agreement', 'Contractor services agreement', 'Review'],
+    ])(
+      'should retain %s after changing selections and navigating back',
+      async (selection, otherSelection, nextStep) => {
+        const employmentId = generateUniqueEmploymentId();
+        server.use(mockSavedContractOrigin(employmentId, ''));
+
+        await goToContractOriginStep(employmentId);
+
+        await fillContractOrigin(selection);
+        await fillContractOrigin(otherSelection);
+        await fillContractOrigin(selection);
+
+        screen.getByText('Back').click();
+        await screen.findByText(/Step: Pricing Plan/i);
+        screen.getByText(/Next Step/i).click();
+        await screen.findByText(/Step: Contract Origin/i);
+
+        expect(
+          screen.getByRole('radio', { name: new RegExp(selection, 'i') }),
+        ).toBeChecked();
+        expect(
+          screen.getByRole('radio', { name: new RegExp(otherSelection, 'i') }),
+        ).not.toBeChecked();
+
+        screen.getByText(/Next Step/i).click();
+        await screen.findByText(new RegExp(`Step: ${nextStep}`, 'i'));
+      },
+    );
+
     it('should not set the contract origin again when it did not change', async () => {
       const employmentId = generateUniqueEmploymentId();
       const setContractOriginSpy = vi.fn();
