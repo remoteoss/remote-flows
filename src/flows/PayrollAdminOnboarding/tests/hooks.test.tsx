@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '@/src/tests/server';
 import { usePayrollAdminOnboarding } from '@/src/flows/PayrollAdminOnboarding/hooks';
+import { isMutationError } from '@/src/lib/mutations';
 import { queryClient, TestProviders } from '@/src/tests/testHelpers';
 
 const gpEnabledLegalEntity = {
@@ -161,6 +162,60 @@ describe('usePayrollAdminOnboarding — creating the employment', () => {
     expect(onboardingStepsPaths).toEqual([
       '/v1/employments/emp-1/onboarding-steps',
     ]);
+  });
+
+  it('rejects with a MutationErrorStructure preserving rawError, fallback message, and response on 422', async () => {
+    const errorBody = {
+      errors: {
+        basic_information: {
+          name: ['must be a full legal name'],
+        },
+      },
+    };
+    server.use(
+      http.get('*/v1/companies/*/legal-entities', () =>
+        HttpResponse.json(legalEntitiesResponse([gpEnabledLegalEntity])),
+      ),
+      http.get('*/v1/countries/*/global_payroll_basic_information', () =>
+        HttpResponse.json({ data: { type: 'object', properties: {} } }),
+      ),
+      http.post('*/v1/employments', () =>
+        HttpResponse.json(errorBody, { status: 422 }),
+      ),
+    );
+
+    const { result } = renderHook(
+      () =>
+        usePayrollAdminOnboarding({
+          companyId: 'company-1',
+          countryCode: 'GBR',
+        }),
+      { wrapper: TestProviders },
+    );
+
+    await waitFor(() => {
+      expect(result.current.legalEntityId).toBe('le-1');
+    });
+
+    const rejection = await act(() =>
+      result.current
+        .onSubmit({ country_code: 'GBR' })
+        .catch((err: unknown) => err),
+    );
+
+    expect(isMutationError(rejection)).toBe(true);
+    if (isMutationError(rejection)) {
+      expect(rejection.error).toEqual(
+        new Error('Something went wrong. Please try again later.'),
+      );
+      expect(rejection.rawError).toEqual(errorBody);
+      expect(rejection.normalizedErrors).toEqual(errorBody.errors);
+      expect(rejection.fieldErrors).toEqual([
+        { field: 'name', messages: ['must be a full legal name'] },
+      ]);
+      expect(rejection.response).toBeInstanceOf(Response);
+      expect(rejection.response?.status).toBe(422);
+    }
   });
 });
 

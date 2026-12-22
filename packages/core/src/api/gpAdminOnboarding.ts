@@ -183,19 +183,21 @@ type FormSchemaResponse = Awaited<
 export const selectGPFormSchema = (response: FormSchemaResponse) =>
   ((response.data as { data?: Values } | undefined)?.data ?? {}) as Values;
 
-export const createGPEmploymentMutation = (client: Client) => ({
-  mutationFn: async ({
+type CreateGPEmploymentInput = {
+  countryCode: string;
+  legalEntityId: string;
+  basicInformation: Values;
+  externalId?: string;
+};
+
+export const createGPEmploymentResponseMutation = (client: Client) => ({
+  mutationFn: ({
     countryCode,
     legalEntityId,
     basicInformation,
     externalId,
-  }: {
-    countryCode: string;
-    legalEntityId: string;
-    basicInformation: Values;
-    externalId?: string;
-  }) => {
-    const response = await unwrapOrThrow(
+  }: CreateGPEmploymentInput) =>
+    unwrapOrThrow(
       postV1Employments({
         client,
         headers: { Authorization: `` },
@@ -208,7 +210,13 @@ export const createGPEmploymentMutation = (client: Client) => ({
           external_id: externalId,
         },
       }),
-    );
+    ),
+});
+
+export const createGPEmploymentMutation = (client: Client) => ({
+  mutationFn: async (input: CreateGPEmploymentInput) => {
+    const response =
+      await createGPEmploymentResponseMutation(client).mutationFn(input);
     const employmentId = (
       response.data as { data?: { employment?: { id?: string } } } | undefined
     )?.data?.employment?.id;

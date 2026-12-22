@@ -1,14 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FieldValues } from 'react-hook-form';
-import {
-  getV1CountriesCountryCodeForm,
-  postV1Employments,
-  postV1EmploymentsEmploymentIdInvite,
-  putV2EmploymentsEmploymentIdAdministrativeDetails,
-  putV2EmploymentsEmploymentIdBasicInformation,
-  putV2EmploymentsEmploymentIdContractDetails,
-} from '@/src/client';
+import { getV1CountriesCountryCodeForm } from '@/src/client';
 import { Client } from '@/src/client/client';
 import { useClient } from '@/src/context';
 // oxlint-disable-next-line no-restricted-imports -- TODO: move onto useHeadlessForm, see docs/USE_HEADLESS_FORM_ROLLOUT.md
@@ -17,7 +10,14 @@ import { toOneOf } from '@/src/common/headlessForm';
 import { useHeadlessForm } from '@/src/common/useHeadlessForm';
 import { JSONSchemaFormResultWithFieldsets } from '@/src/flows/types';
 import { countriesOptions } from '@/src/common/api/countries';
-import { employmentOptions } from '@remoteoss/remote-flows-core';
+import {
+  createGPEmploymentResponseMutation,
+  employmentOptions,
+  inviteGPEmployeeMutation,
+  updateGPAdministrativeDetailsMutation,
+  updateGPBasicInformationMutation,
+  updateGPContractDetailsMutation,
+} from '@remoteoss/remote-flows-core';
 import { gpSelectCountrySchema } from '@/src/flows/PayrollAdminOnboarding/json-schemas/selectCountryStep';
 
 export type GPAdminSchemaType =
@@ -97,100 +97,27 @@ export const useGPCountrySelectSchema = () => {
 
 export const useGPCreateEmployment = () => {
   const { client } = useClient();
-  return useMutation({
-    mutationFn: ({
-      countryCode,
-      legalEntityId,
-      basicInformation,
-      externalId,
-    }: {
-      countryCode: string;
-      legalEntityId: string;
-      basicInformation: Record<string, unknown>;
-      externalId?: string;
-    }) =>
-      postV1Employments({
-        client: client as Client,
-        headers: { Authorization: `` },
-        body: {
-          type: 'global_payroll_employee',
-          country_code: countryCode,
-          // oxlint-disable-next-line typescript/no-deprecated
-          engaged_by_entity_slug: legalEntityId,
-          basic_information: basicInformation,
-          external_id: externalId,
-        },
-      }),
-  });
+  return useMutation(createGPEmploymentResponseMutation(client as Client));
 };
 
 export const useGPUpdateBasicInformation = () => {
   const { client } = useClient();
-  return useMutation({
-    mutationFn: ({
-      employmentId,
-      basicInformation,
-    }: {
-      employmentId: string;
-      basicInformation: Record<string, unknown>;
-    }) =>
-      putV2EmploymentsEmploymentIdBasicInformation({
-        client: client as Client,
-        headers: { Authorization: `` },
-        path: { employment_id: employmentId },
-        body: { basic_information: basicInformation },
-      }),
-  });
+  return useMutation(updateGPBasicInformationMutation(client as Client));
 };
 
 export const useGPUpdateContractDetails = () => {
   const { client } = useClient();
-  return useMutation({
-    mutationFn: ({
-      employmentId,
-      contractDetails,
-    }: {
-      employmentId: string;
-      contractDetails: Record<string, unknown>;
-    }) =>
-      putV2EmploymentsEmploymentIdContractDetails({
-        client: client as Client,
-        headers: { Authorization: `` },
-        path: { employment_id: employmentId },
-        body: { contract_details: contractDetails },
-      }),
-  });
+  return useMutation(updateGPContractDetailsMutation(client as Client));
 };
 
 export const useGPUpdateAdministrativeDetails = () => {
   const { client } = useClient();
-  return useMutation({
-    mutationFn: ({
-      employmentId,
-      administrativeDetails,
-    }: {
-      employmentId: string;
-      administrativeDetails: Record<string, unknown>;
-    }) =>
-      putV2EmploymentsEmploymentIdAdministrativeDetails({
-        client: client as Client,
-        headers: { Authorization: `` },
-        path: { employment_id: employmentId },
-        body: { administrative_details: administrativeDetails },
-      }),
-  });
+  return useMutation(updateGPAdministrativeDetailsMutation(client as Client));
 };
 
 export const useGPInviteEmployee = () => {
   const { client } = useClient();
-  return useMutation({
-    mutationFn: ({ employmentId }: { employmentId: string }) =>
-      postV1EmploymentsEmploymentIdInvite({
-        client: client as Client,
-        headers: { Authorization: `` },
-        path: { employment_id: employmentId },
-      }),
-  });
+  return useMutation(inviteGPEmployeeMutation(client as Client));
 };
 
 /**

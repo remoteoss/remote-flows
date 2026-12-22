@@ -110,7 +110,11 @@ export function stepErrorMessage(body: unknown): string {
   );
 }
 
-export class RequestError extends Error {
+type ResponseLike = { readonly status: number };
+
+export class RequestError<
+  TResponse extends ResponseLike = ResponseLike,
+> extends Error {
   readonly errors: ErrorRecord;
 
   constructor(
@@ -118,6 +122,7 @@ export class RequestError extends Error {
     readonly body: unknown,
     message = apiMessage(body) ??
       `Request failed with status ${status ?? 'unknown'}`,
+    readonly response?: TResponse,
   ) {
     super(message);
     this.name = 'RequestError';
@@ -126,11 +131,16 @@ export class RequestError extends Error {
 }
 
 export async function unwrapOrThrow<
-  T extends { error?: unknown; response?: { status: number } },
+  T extends { error?: unknown; response?: ResponseLike },
 >(request: Promise<T>): Promise<T> {
   const result = await request;
   if (result.error) {
-    throw new RequestError(result.response?.status, result.error);
+    throw new RequestError(
+      result.response?.status,
+      result.error,
+      undefined,
+      result.response,
+    );
   }
   return result;
 }

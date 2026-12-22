@@ -1,3 +1,4 @@
+import { RequestError } from '@remoteoss/remote-flows-core';
 import {
   ErrorResponse,
   extractFieldErrors,
@@ -525,6 +526,228 @@ describe('mutationToPromise', () => {
           { field: 'age', messages: ['Age must be positive'] },
         ],
         response: undefined,
+      });
+    });
+
+    describe('when a RequestError is thrown', () => {
+      const rejectWithRequestError = (error: RequestError) => {
+        const mockMutation = {
+          mutate: vi.fn((_, { onError }) => {
+            onError(error);
+          }),
+        };
+        return mutationToPromise(mockMutation as $TSFixMe).mutateAsyncOrThrow(
+          {},
+        );
+      };
+
+      it('unwraps rawError, normalizedErrors, fieldErrors, and response identically to onSuccess errors', async () => {
+        const body = {
+          errors: {
+            basic_information: { name: ['is invalid'] },
+          },
+        };
+        const response = new Response(JSON.stringify(body), { status: 422 });
+        const thrown = new RequestError(422, body, undefined, response);
+
+        const rejection = await rejectWithRequestError(thrown).catch(
+          (err: unknown) => err,
+        );
+
+        expect(rejection).toEqual({
+          error: new Error('Something went wrong. Please try again later.'),
+          rawError: body,
+          normalizedErrors: body.errors,
+          fieldErrors: [{ field: 'name', messages: ['is invalid'] }],
+          response,
+        });
+        expect(
+          (rejection as { rawError: unknown }).rawError,
+        ).not.toBeInstanceOf(RequestError);
+        expect((rejection as { response: unknown }).response).toBe(response);
+      });
+
+      it('preserves a custom or cross-realm response object on MutationErrorStructure.response', async () => {
+        const body = { errors: { name: ['is required'] } };
+        const customResponse = {
+          status: 422,
+          headers: {
+            get: (name: string) => (name === 'x-request-id' ? 'req-1' : null),
+          },
+        };
+        const thrown = new RequestError(422, body, undefined, customResponse);
+
+        const rejection = await rejectWithRequestError(thrown).catch(
+          (err: unknown) => err,
+        );
+
+        expect((rejection as { response: unknown }).response).toBe(
+          customResponse,
+        );
+      });
+
+      it.each([
+        {
+          label: 'messageless 422',
+          status: 422,
+          body: { errors: { name: ['is required'] } },
+          expectedMessage: 'Something went wrong. Please try again later.',
+          expectedNormalizedErrors: { name: ['is required'] },
+          expectedFieldErrors: [{ field: 'name', messages: ['is required'] }],
+        },
+        {
+          label: 'nested structured message with param',
+          status: 422,
+          body: {
+            error: {
+              message: {
+                code: 'parameter_value_invalid',
+                message: 'Your company name is mentioned',
+                param: 'role_description',
+              },
+            },
+          },
+          expectedMessage: 'Something went wrong. Please try again later.',
+          expectedNormalizedErrors: {},
+          expectedFieldErrors: [
+            {
+              field: 'role_description',
+              messages: ['Your company name is mentioned'],
+            },
+          ],
+        },
+        {
+          label: 'nested structured message without param',
+          status: 409,
+          body: {
+            error: {
+              message: { code: 'conflict', message: 'Already exists' },
+            },
+          },
+          expectedMessage: 'Already exists',
+          expectedNormalizedErrors: {},
+          expectedFieldErrors: [],
+        },
+        {
+          label: 'string error field',
+          status: 403,
+          body: { error: 'Not allowed' },
+          expectedMessage: 'Something went wrong. Please try again later.',
+          expectedNormalizedErrors: {},
+          expectedFieldErrors: [],
+        },
+        {
+          label: 'generic errors.message object',
+          status: 422,
+          body: { errors: { message: 'Company not found' } },
+          expectedMessage: 'Something went wrong. Please try again later.',
+          expectedNormalizedErrors: { message: 'Company not found' },
+          expectedFieldErrors: [],
+        },
+        {
+          label: 'outer and inner messages',
+          status: 400,
+          body: { message: 'Outer', error: { message: 'Inner' } },
+          expectedMessage: 'Inner',
+          expectedNormalizedErrors: {},
+          expectedFieldErrors: [],
+        },
+        {
+          label: 'wrapped error.error with AI object entries',
+          status: 422,
+          body: {
+            error: {
+              message: 'Validation failed',
+              errors: {
+                services_and_deliverables: [
+                  {
+                    error: ['Possible misclassification risk'],
+                    source: 'REMOTE_AI',
+                    skippable: true,
+                  },
+                ],
+                email: ['Email is invalid'],
+              },
+            },
+          },
+          expectedMessage: 'Validation failed',
+          expectedNormalizedErrors: {
+            services_and_deliverables: [
+              {
+                error: ['Possible misclassification risk'],
+                source: 'REMOTE_AI',
+                skippable: true,
+              },
+            ],
+            email: ['Email is invalid'],
+          },
+          expectedFieldErrors: [
+            { field: 'email', messages: ['Email is invalid'] },
+          ],
+        },
+        {
+          label: 'non-JSON 502 HTML body',
+          status: 502,
+          body: '<html><body><h1>502 Bad Gateway</h1></body></html>',
+          expectedMessage: 'Something went wrong. Please try again later.',
+          expectedNormalizedErrors: {},
+          expectedFieldErrors: [],
+        },
+        {
+          label: 'null body',
+          status: 500,
+          body: null,
+          expectedMessage: 'Something went wrong. Please try again later.',
+          expectedNormalizedErrors: {},
+          expectedFieldErrors: [],
+        },
+        {
+          label: 'undefined body',
+          status: 500,
+          body: undefined,
+          expectedMessage: 'Something went wrong. Please try again later.',
+          expectedNormalizedErrors: {},
+          expectedFieldErrors: [],
+        },
+      ])(
+        'matches onSuccess error mapping for $label',
+        async ({
+          status,
+          body,
+          expectedMessage,
+          expectedNormalizedErrors,
+          expectedFieldErrors,
+        }) => {
+          const response = new Response(null, { status });
+          const thrown = new RequestError(status, body, undefined, response);
+
+          await expect(rejectWithRequestError(thrown)).rejects.toEqual({
+            error: new Error(expectedMessage),
+            rawError: body,
+            normalizedErrors: expectedNormalizedErrors,
+            fieldErrors: expectedFieldErrors,
+            response,
+          });
+        },
+      );
+
+      it('leaves non-RequestError rejections unchanged', async () => {
+        const networkError = new Error('Network failure');
+        const mockMutation = {
+          mutate: vi.fn((_, { onError }) => {
+            onError(networkError);
+          }),
+        };
+
+        await expect(
+          mutationToPromise(mockMutation as $TSFixMe).mutateAsyncOrThrow({}),
+        ).rejects.toEqual({
+          error: networkError,
+          rawError: networkError,
+          normalizedErrors: {},
+          fieldErrors: [],
+          response: undefined,
+        });
       });
     });
   });

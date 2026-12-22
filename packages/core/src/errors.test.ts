@@ -20,6 +20,18 @@ describe('RequestError', () => {
     expect(error.status).toBe(422);
     expect(error.body).toBe(body);
     expect(error.errors).toBe(body.errors);
+    expect(error.response).toBeUndefined();
+  });
+
+  it('preserves the optional Response instance when provided', () => {
+    const body = { message: 'Unprocessable Entity' };
+    const response = new Response(JSON.stringify(body), { status: 422 });
+    const error = new RequestError(422, body, undefined, response);
+
+    expect(error.message).toBe('Unprocessable Entity');
+    expect(error.status).toBe(422);
+    expect(error.body).toBe(body);
+    expect(error.response).toBe(response);
   });
 
   it('reads the message of a generic error and falls back to the status', () => {
@@ -63,7 +75,40 @@ describe('unwrapOrThrow', () => {
     await expect(failure).rejects.toMatchObject({
       status: 422,
       errors: { name: ['is required'] },
+      response: { status: 422 },
     });
+  });
+
+  it('attaches the Fetch Response to RequestError when present', async () => {
+    const body = { errors: { name: ['is required'] } };
+    const response = new Response(JSON.stringify(body), { status: 422 });
+
+    const error = await unwrapOrThrow(
+      Promise.resolve({ error: body, response }),
+    ).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(RequestError);
+    expect((error as RequestError).status).toBe(422);
+    expect((error as RequestError).body).toBe(body);
+    expect((error as RequestError).response).toBe(response);
+  });
+
+  it('preserves custom or cross-realm responses without an instanceof Response check', async () => {
+    const body = { errors: { name: ['is required'] } };
+    const customResponse = {
+      status: 422,
+      headers: {
+        get: (name: string) => (name === 'x-request-id' ? 'req-1' : null),
+      },
+    };
+
+    const error = await unwrapOrThrow(
+      Promise.resolve({ error: body, response: customResponse }),
+    ).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(RequestError);
+    expect((error as RequestError).status).toBe(422);
+    expect((error as RequestError).response).toBe(customResponse);
   });
 });
 
