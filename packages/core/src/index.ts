@@ -13,6 +13,8 @@ export {
 } from './form/fieldHelpers';
 export type { GroupArrayFields } from './form/fieldHelpers';
 export {
+  arePlainValuesEqual,
+  clonePlainValues,
   enableAckFields,
   getFieldsWithFlatFieldsets,
   getInitialValues,

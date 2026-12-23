@@ -77,4 +77,28 @@ describe('parseValuesForValidation', () => {
     expect(convertFiles).toHaveBeenCalledWith(files);
     expect(result).toEqual({ contract: [{ name: 'converted.pdf' }] });
   });
+
+  it('passes non-plain file objects through untouched by default', async () => {
+    class MockFile {
+      readonly #name: string;
+      constructor(name: string) {
+        this.#name = name;
+      }
+      get name() {
+        return this.#name;
+      }
+    }
+
+    const file = new MockFile('contract.pdf');
+    const form = {
+      fields: [{ name: 'contract', type: 'file', isVisible: true }],
+    } as unknown as JSONSchemaFormResultWithFieldsets;
+
+    const result = await parseValuesForValidation(form, 'buildOnce', {
+      contract: [file],
+    });
+
+    expect(result.contract).toEqual([file]);
+    expect((result.contract as unknown[])[0]).toBe(file);
+  });
 });

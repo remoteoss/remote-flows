@@ -1,4 +1,3 @@
-import { convertFilesToBase64 } from '@/src/lib/files';
 import {
   buildHeadlessForm as buildHeadlessFormCore,
   parseValuesForValidation as parseValuesForValidationCore,
@@ -33,10 +32,5 @@ export function parseValuesForValidation(
   strategy: HeadlessFormStrategy,
   values: FieldValues,
 ): Promise<FieldValues> {
-  return parseValuesForValidationCore(
-    form,
-    strategy,
-    values,
-    convertFilesToBase64,
-  );
+  return parseValuesForValidationCore(form, strategy, values);
 }

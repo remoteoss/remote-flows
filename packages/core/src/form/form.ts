@@ -43,19 +43,75 @@ export function getNestedValue<T = unknown>(
   return (result === undefined ? defaultValue : result) as T | undefined;
 }
 
+const isPlainObject = (value: unknown): value is Record<string, $TSFixMe> => {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+
+export const arePlainValuesEqual = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) {
+    return true;
+  }
+  if (a instanceof Date && b instanceof Date) {
+    return Object.is(a.getTime(), b.getTime());
+  }
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) {
+      return false;
+    }
+    for (let i = 0; i < a.length; i += 1) {
+      if (i in a !== i in b || !arePlainValuesEqual(a[i], b[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const keysA = Object.keys(a);
+    const keysB = Object.keys(b);
+    if (keysA.length !== keysB.length) {
+      return false;
+    }
+    return keysA.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(b, key) &&
+        arePlainValuesEqual(a[key], b[key]),
+    );
+  }
+  return false;
+};
+
+export const clonePlainValues = <T>(value: T): T => {
+  if (Array.isArray(value)) {
+    return value.map(clonePlainValues) as unknown as T;
+  }
+  if (isPlainObject(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [
+        key,
+        clonePlainValues(entry),
+      ]),
+    ) as T;
+  }
+  return value;
+};
+
 const trimStringValues = (values: Record<string, $TSFixMe>) =>
   Object.entries(values || {}).reduce<Record<string, $TSFixMe>>(
     (result, [key, value]) => {
       if (Array.isArray(value)) {
         // If the value is an array, recursively process each element
         result[key] = value.map((item) =>
-          typeof item === 'object' && item !== null
+          isPlainObject(item)
             ? trimStringValues(item)
             : typeof item === 'string'
               ? item.trim()
               : item,
         );
-      } else if (typeof value === 'object' && value !== null) {
+      } else if (isPlainObject(value)) {
         // If the value is an object, recursively process it
         result[key] = trimStringValues(value);
       } else {
@@ -510,7 +566,7 @@ function cleanUnderscoreFields(
   if (Array.isArray(obj)) {
     return obj.map(cleanUnderscoreFields);
   }
-  if (obj && typeof obj === 'object') {
+  if (isPlainObject(obj)) {
     return Object.entries(obj).reduce(
       (acc, [key, value]) => {
         if (!key.startsWith('_')) {
