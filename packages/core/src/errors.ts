@@ -8,6 +8,12 @@ export type SubmitError = {
   fieldErrors: NormalizedFieldError[];
 };
 
+export type StepError = {
+  error: Error;
+  rawError: Record<string, unknown>;
+  fieldErrors: NormalizedFieldError[];
+};
+
 type ErrorRecord = Record<string, unknown>;
 
 export const GENERIC_MESSAGE = 'Something went wrong. Please try again later.';
@@ -247,15 +253,50 @@ export function formatSubmitErrorMessage(
   return fieldErrors.length ? FIELDS_NEED_CORRECTION : fallback;
 }
 
+function readableSubmitMessage(error: unknown): string | undefined {
+  if (error instanceof RequestError) {
+    return readableStepErrorMessage(error.body);
+  }
+  return error instanceof Error
+    ? readable(error.message)
+    : readableStepErrorMessage(error);
+}
+
 export function toSubmitError(error: unknown, fallback?: string): SubmitError {
   const fieldErrors = normalizeFieldErrors(extractFieldErrors(error));
   return {
     message: formatSubmitErrorMessage(
-      readableErrorMessage(error),
+      readableSubmitMessage(error),
       fieldErrors,
       undefined,
       fallback,
     ),
+    fieldErrors,
+  };
+}
+
+export function toStepError(error: unknown): StepError {
+  const fieldErrors = normalizeFieldErrors(extractFieldErrors(error));
+  const stepError =
+    error instanceof RequestError
+      ? new RequestError(
+          error.status,
+          error.body,
+          readableStepErrorMessage(error.body) ?? GENERIC_MESSAGE,
+          error.response,
+        )
+      : error instanceof Error
+        ? error
+        : new Error(readableStepErrorMessage(error) ?? GENERIC_MESSAGE);
+  const body =
+    error instanceof RequestError
+      ? asRecord(error.body)
+      : error instanceof Error
+        ? undefined
+        : asRecord(error);
+  return {
+    error: stepError,
+    rawError: body ?? { message: stepError.message },
     fieldErrors,
   };
 }

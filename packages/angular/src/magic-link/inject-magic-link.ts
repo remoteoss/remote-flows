@@ -8,8 +8,8 @@ import {
   magicLinkMutation,
   selectIdentity,
   selectMagicLinkUrl,
+  unwrapOrThrow,
 } from '@remoteoss/remote-flows-core';
-import { rejectOnError } from '../core/reject-on-error';
 import { REMOTE_CLIENT } from '../provide-remote-flows';
 
 /** The entities behind the current token. A client credentials token has no `user`. */
@@ -19,7 +19,7 @@ export function injectIdentity() {
     const options = identityOptions(client);
     return {
       ...options,
-      queryFn: rejectOnError(options.queryFn),
+      queryFn: () => unwrapOrThrow(options.queryFn()),
       select: selectIdentity,
     };
   });
@@ -31,7 +31,7 @@ export function injectMagicLink() {
   const options = magicLinkMutation(client);
   return injectMutation(() => ({
     mutationFn: async (params: Parameters<typeof options.mutationFn>[0]) => {
-      const response = await options.mutationFn(params);
+      const response = await unwrapOrThrow(options.mutationFn(params));
       const url = selectMagicLinkUrl(response);
       if (!url) {
         throw new Error(

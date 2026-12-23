@@ -1,4 +1,5 @@
 export { provideRemoteFlows } from './provide-remote-flows';
+export { RequestError } from '@remoteoss/remote-flows-core';
 export type {
   FieldMeta,
   FieldOption,
@@ -24,6 +25,7 @@ export {
 } from './flows/invoice-schedule';
 export type {
   CreatedInvoiceSchedules,
+  InvoiceScheduleError,
   InvoiceSchedulePayload,
   InvoiceSchedulePreview,
   InvoiceSchedulePreviewResult,

@@ -2,6 +2,7 @@ import { Component, input, output } from '@angular/core';
 import { FieldOutlet } from '../../forms/field-outlet';
 import {
   CreatedInvoiceSchedules,
+  InvoiceScheduleError,
   InvoiceSchedulePayload,
 } from './inject-invoice-schedule';
 import { injectInvoiceScheduleFlow } from './invoice-schedule-flow';
@@ -28,13 +29,16 @@ export class InvoiceScheduleFormComponent {
   readonly beforeSubmit =
     input<(payload: InvoiceSchedulePayload) => Promise<void> | void>();
   readonly created = output<CreatedInvoiceSchedules>();
-  readonly submitFailed = output<Error>();
+  readonly submitFailed = output<InvoiceScheduleError>();
 
   protected async submit(event: Event) {
     event.preventDefault();
     const result = await this.flow.bag.onSubmit({
       beforeSubmit: this.beforeSubmit(),
     });
+    if (this.flow.bag.result() !== result) {
+      return;
+    }
     if (result.status === 'created') {
       this.created.emit(result.response);
     }

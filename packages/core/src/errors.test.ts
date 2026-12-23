@@ -6,6 +6,7 @@ import {
   RequestError,
   stepErrorMessage,
   toFieldPath,
+  toStepError,
   toSubmitError,
   unwrapOrThrow,
 } from './errors';
@@ -451,5 +452,176 @@ describe('toSubmitError', () => {
     expect(
       toSubmitError(new RequestError(503, 'Service Unavailable')).message,
     ).toBe('Something went wrong. Please try again later.');
+  });
+
+  it('prefers the nested error envelope over an outer summary message', () => {
+    expect(
+      toSubmitError(
+        new RequestError(422, {
+          message: 'Outer summary',
+          error: { message: { message: 'Already exists' } },
+        }),
+      ),
+    ).toEqual({
+      message: 'Already exists',
+      fieldErrors: [],
+    });
+    expect(
+      toSubmitError(
+        new RequestError(422, {
+          message: 'Outer summary',
+          error: {
+            message: {
+              code: 'parameter_value_invalid',
+              message: 'Start date must be in the future',
+              param: 'start_date',
+            },
+          },
+        }),
+      ),
+    ).toEqual({
+      message: 'start_date: Start date must be in the future',
+      fieldErrors: [
+        {
+          field: 'start_date',
+          messages: ['Start date must be in the future'],
+          userFriendlyLabel: 'start_date',
+        },
+      ],
+    });
+  });
+});
+
+describe('toStepError', () => {
+  it('returns the API message, rawError and normalized fieldErrors for a plain errors map', () => {
+    const withoutMessage = { errors: { currency: ['is invalid'] } };
+    const response = new Response(JSON.stringify(withoutMessage), {
+      status: 422,
+    });
+    const resultWithoutMessage = toStepError(
+      new RequestError(422, withoutMessage, undefined, response),
+    );
+
+    expect(resultWithoutMessage.error).toBeInstanceOf(RequestError);
+    expect(resultWithoutMessage.error.message).toBe(
+      'Something went wrong. Please try again later.',
+    );
+    expect((resultWithoutMessage.error as RequestError).response).toBe(
+      response,
+    );
+    expect(resultWithoutMessage.rawError).toBe(withoutMessage);
+    expect(resultWithoutMessage.fieldErrors).toEqual([
+      {
+        field: 'currency',
+        messages: ['is invalid'],
+        userFriendlyLabel: 'currency',
+      },
+    ]);
+
+    const withMessage = {
+      message: 'Schedule rejected',
+      errors: { currency: ['is invalid'] },
+    };
+    const resultWithMessage = toStepError(new RequestError(422, withMessage));
+
+    expect(resultWithMessage.error.message).toBe('Schedule rejected');
+    expect(resultWithMessage.rawError).toBe(withMessage);
+    expect(resultWithMessage.fieldErrors).toEqual([
+      {
+        field: 'currency',
+        messages: ['is invalid'],
+        userFriendlyLabel: 'currency',
+      },
+    ]);
+  });
+
+  it('handles nested API messages with and without param and unreadable bodies', () => {
+    const withParam = {
+      error: {
+        message: {
+          code: 'parameter_value_invalid',
+          message: 'Start date must be in the future',
+          param: 'start_date',
+        },
+      },
+    };
+    expect(toStepError(new RequestError(422, withParam))).toEqual({
+      error: expect.objectContaining({
+        message: 'Something went wrong. Please try again later.',
+      }),
+      rawError: withParam,
+      fieldErrors: [
+        {
+          field: 'start_date',
+          messages: ['Start date must be in the future'],
+          userFriendlyLabel: 'start_date',
+        },
+      ],
+    });
+
+    const withoutParam = {
+      error: { message: { code: 'conflict', message: 'Already exists' } },
+    };
+    expect(toStepError(new RequestError(409, withoutParam))).toEqual({
+      error: expect.objectContaining({ message: 'Already exists' }),
+      rawError: withoutParam,
+      fieldErrors: [],
+    });
+
+    const unreadable = { error: { message: { code: 'boom' } } };
+    expect(toStepError(new RequestError(500, unreadable))).toEqual({
+      error: expect.objectContaining({
+        message: 'Something went wrong. Please try again later.',
+      }),
+      rawError: unreadable,
+      fieldErrors: [],
+    });
+  });
+
+  it('handles non-JSON responses, plain Errors, raw objects and non-errors', () => {
+    expect(
+      toStepError(
+        new RequestError(
+          502,
+          '<html><body><h1>502 Bad Gateway</h1></body></html>',
+        ),
+      ),
+    ).toEqual({
+      error: expect.objectContaining({
+        message: 'Something went wrong. Please try again later.',
+      }),
+      rawError: { message: 'Something went wrong. Please try again later.' },
+      fieldErrors: [],
+    });
+
+    const plain = new Error('Failed to create invoice schedule');
+    expect(toStepError(plain)).toEqual({
+      error: plain,
+      rawError: { message: 'Failed to create invoice schedule' },
+      fieldErrors: [],
+    });
+
+    const rawBody = { errors: { currency: ['is invalid'] } };
+    expect(toStepError(rawBody)).toEqual({
+      error: expect.objectContaining({
+        message: 'Something went wrong. Please try again later.',
+      }),
+      rawError: rawBody,
+      fieldErrors: [
+        {
+          field: 'currency',
+          messages: ['is invalid'],
+          userFriendlyLabel: 'currency',
+        },
+      ],
+    });
+
+    expect(toStepError(null)).toEqual({
+      error: expect.objectContaining({
+        message: 'Something went wrong. Please try again later.',
+      }),
+      rawError: { message: 'Something went wrong. Please try again later.' },
+      fieldErrors: [],
+    });
   });
 });
