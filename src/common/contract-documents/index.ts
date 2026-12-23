@@ -1,7 +1,6 @@
 export {
   contractDocumentOptions,
   contractDocumentsOptions,
-  useGetContractDocumentSignatureSchema,
   useGetContractDocuments,
   useGetShowContractDocument,
   useHasCompanySignedContract,

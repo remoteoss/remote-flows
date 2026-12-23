@@ -156,7 +156,6 @@ export const buildContractDetailsJsfModify = (
 
 export const buildContractPreviewJsfModify = (
   userJsfModify: JSFModify | undefined,
-  fieldValues: FieldValues,
   hasCompanySignedContract = false,
 ) => {
   const userFields = userJsfModify?.fields;
@@ -177,15 +176,28 @@ export const buildContractPreviewJsfModify = (
       contract_preview_statement: {
         ...userFields?.contract_preview_statement,
         'x-jsf-presentation': {
-          Component: (props: JSFCustomComponentProps) => {
+          calculateDynamicProperties: (
+            fieldValuesDynamicProperties: Record<string, unknown>,
+          ) => ({
+            reviewCompleted: Boolean(
+              fieldValuesDynamicProperties.review_completed ||
+              hasCompanySignedContract,
+            ),
+          }),
+          Component: (
+            props: JSFCustomComponentProps & { reviewCompleted?: boolean },
+          ) => {
             const CustomComponent =
               userFields?.contract_preview_statement?.['x-jsf-presentation']
                 ?.Component || ContractPreviewStatement;
+            const { reviewCompleted, ...rest } = props;
 
             return (
               <CustomComponent
-                reviewCompleted={Boolean(fieldValues?.review_completed)}
-                {...props}
+                {...rest}
+                reviewCompleted={Boolean(
+                  reviewCompleted ?? hasCompanySignedContract,
+                )}
               />
             );
           },
@@ -194,16 +206,6 @@ export const buildContractPreviewJsfModify = (
       signature: {
         ...userFields?.signature,
         ...(hasCompanySignedContract && { readOnly: true }),
-        'x-jsf-presentation': {
-          calculateDynamicProperties: (
-            fieldValuesDynamicProperties: Record<string, unknown>,
-          ) => {
-            return {
-              isVisible: Boolean(fieldValuesDynamicProperties.review_completed),
-            };
-          },
-          ...userFields?.signature?.['x-jsf-presentation'],
-        },
       },
     },
   };

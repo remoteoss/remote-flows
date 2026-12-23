@@ -1023,6 +1023,17 @@ describe('ContractorOnboardingFlow', () => {
       expect(createSpy).not.toHaveBeenCalled();
     });
 
+    it('should show the signature field immediately when review_completed is prefilled through initialValues', async () => {
+      await continueFromContractDetails('PRT', {
+        initialValues: { review_completed: true },
+      });
+
+      await screen.findByText(/Step: Contract Preview/i);
+
+      const signatureField = await screen.findByLabelText(/Enter full name/i);
+      expect(signatureField).toBeEnabled();
+    });
+
     it('should send the contract details when only part of them is saved on the employment', async () => {
       const { createSpy, patchSpy } = await continueFromContractDetails('SAU', {
         savedDetails: { ...savedContractDetails, nationality: 'national' },

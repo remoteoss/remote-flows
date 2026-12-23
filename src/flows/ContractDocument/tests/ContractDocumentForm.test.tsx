@@ -279,6 +279,62 @@ describe('ContractDocumentForm', () => {
       expect(signRequests).toEqual([{ signature: 'Grace Hopper' }]);
     });
 
+    it('keeps the signature field visible and read-only after signing and refetching the document', async () => {
+      let signed = false;
+      server.use(
+        http.get('*/v1/employments/employment-grace/contract-documents', () =>
+          HttpResponse.json(mockContractDocumentsResponse),
+        ),
+        http.get(
+          '*/v1/contractors/employments/employment-grace/contract-documents/contract-document-1',
+          () =>
+            HttpResponse.json(
+              signed
+                ? {
+                    data: {
+                      contract_document: {
+                        ...mockContractDocumentResponse.data.contract_document,
+                        status: 'awaiting_signatures',
+                        signatories: [
+                          {
+                            type: 'company',
+                            status: 'signed',
+                            signature: 'Grace Hopper',
+                          },
+                        ],
+                      },
+                    },
+                  }
+                : mockContractDocumentResponse,
+            ),
+        ),
+        http.post(
+          '*/v1/contractors/employments/employment-grace/contract-documents/contract-document-1/sign',
+          async ({ request }) => {
+            signRequests.push(await request.json());
+            signed = true;
+            return HttpResponse.json(mockContractDocumentSignedResponse);
+          },
+        ),
+      );
+
+      renderFlow();
+      fireEvent.change(await reviewContract(), {
+        target: { value: 'Grace Hopper' },
+      });
+      fireEvent.click(screen.getByText('Sign contract'));
+
+      await waitFor(() => {
+        expect(onSigned).toHaveBeenCalledWith(
+          mockContractDocumentSignedResponse.data,
+        );
+      });
+
+      const signatureInput = await screen.findByLabelText(/Enter full name/i);
+      expect(signatureInput).toHaveValue('Grace Hopper');
+      expect(signatureInput).toBeDisabled();
+    });
+
     it('reports a failed signature', async () => {
       mockExistingContractDocument();
       mockSign(
@@ -363,8 +419,10 @@ describe('ContractDocumentForm', () => {
       mockSign(HttpResponse.json(mockContractDocumentSignedResponse));
 
       renderFlow();
-      expect(await reviewContract()).toHaveValue('Grace Hopper');
-      fireEvent.click(screen.getByText('Sign contract'));
+      const signatureInput = await screen.findByLabelText(/Enter full name/i);
+      expect(signatureInput).toHaveValue('Grace Hopper');
+      expect(signatureInput).toBeDisabled();
+      fireEvent.click(await screen.findByText('Sign contract'));
 
       await waitFor(() => {
         expect(onSigned).toHaveBeenCalledWith({

@@ -1,10 +1,4 @@
-import {
-  keepPreviousData,
-  queryOptions,
-  useMutation,
-  useQuery,
-} from '@tanstack/react-query';
-import { FieldValues } from 'react-hook-form';
+import { queryOptions, useMutation, useQuery } from '@tanstack/react-query';
 import {
   CreateContractDocument,
   getV1ContractorsEmploymentsEmploymentIdContractDocumentsId,
@@ -16,11 +10,7 @@ import {
   UpdateContractDocument,
 } from '@/src/client';
 import { Client } from '@/src/client/client';
-import { signatureSchema } from '@/src/common/contract-documents/json-schemas/signature';
-// oxlint-disable-next-line no-restricted-imports -- TODO: move onto useHeadlessForm, see docs/USE_HEADLESS_FORM_ROLLOUT.md
-import { createHeadlessForm } from '@/src/common/createHeadlessForm';
 import { useClient } from '@/src/context';
-import { JSFModify } from '@/src/flows/types';
 import { clearBase64Data } from '@/src/lib/utils';
 import { $TSFixMe } from '@/src/types/remoteFlows';
 
@@ -114,29 +104,6 @@ export const useGetShowContractDocument = ({
         ),
       },
     }),
-  });
-};
-
-export const useGetContractDocumentSignatureSchema = ({
-  fieldValues,
-  options,
-}: {
-  fieldValues: FieldValues;
-  options?: { queryOptions?: { enabled?: boolean }; jsfModify?: JSFModify };
-}) => {
-  return useQuery({
-    queryKey: [
-      'contract-document-signature',
-      fieldValues.review_completed,
-      options?.jsfModify,
-    ],
-    queryFn: async () => {
-      return createHeadlessForm(signatureSchema, fieldValues, {
-        jsfModify: options?.jsfModify,
-      });
-    },
-    enabled: options?.queryOptions?.enabled,
-    placeholderData: keepPreviousData,
   });
 };
 

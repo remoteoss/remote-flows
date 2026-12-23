@@ -27,6 +27,7 @@ export const signatureSchema = {
     },
     review_completed: {
       type: 'boolean',
+      const: true,
       'x-jsf-presentation': {
         inputType: 'hidden',
       },
@@ -42,7 +43,27 @@ export const signatureSchema = {
         'By signing, you agree to this legally binding document and acknowledge the information within is accurate to the best of your knowledge. After you sign, this document will be sent to the recipient to collect their signature.',
     },
   },
-  required: ['signature'],
+  required: ['review_completed'],
+  allOf: [
+    {
+      if: {
+        properties: {
+          review_completed: {
+            const: true,
+          },
+        },
+        required: ['review_completed'],
+      },
+      then: {
+        required: ['signature'],
+      },
+      else: {
+        properties: {
+          signature: false,
+        },
+      },
+    },
+  ],
   'x-rmt-meta': {
     jsfVersion: '1',
   },

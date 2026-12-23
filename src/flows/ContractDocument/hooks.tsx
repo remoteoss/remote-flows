@@ -13,12 +13,12 @@ import { useContractorContractDetailsSchema } from '@/src/common/api/contractor-
 import {
   contractDocumentsOptions,
   useCreateContractorContractDocument,
-  useGetContractDocumentSignatureSchema,
   useGetShowContractDocument,
   useHasCompanySignedContract,
   useSignContractDocument,
 } from '@/src/common/contract-documents/api';
 import { corProductIdentifier } from '@/src/common/contract-documents/constants';
+import { signatureSchema } from '@/src/common/contract-documents/json-schemas/signature';
 import {
   buildContractDetailsJsfModify,
   buildContractPreviewJsfModify,
@@ -27,6 +27,8 @@ import {
   extractAiValidationError,
   transformAiErrorResponse,
 } from '@/src/common/contract-documents/utils';
+import { useDeepStable } from '@/src/common/hooks';
+import { useHeadlessForm } from '@/src/common/useHeadlessForm';
 import { parseJSFToValidate } from '@/src/components/form/utils';
 import { useClient } from '@/src/context';
 import {
@@ -160,17 +162,42 @@ export const useContractDocument = ({
     [contractDetailsForm?.fields],
   );
 
-  const { data: signatureForm } = useGetContractDocumentSignatureSchema({
-    fieldValues,
-    options: {
-      queryOptions: {
-        enabled: isContractPreviewStep || isOpeningExistingContractDocument,
-      },
-      jsfModify: buildContractPreviewJsfModify(
-        options?.jsfModify?.contract_preview,
-        fieldValues,
+  const contractPreviewSavedValues = useMemo(() => {
+    const companySignatory =
+      documentPreviewPdf?.contract_document?.signatories?.find(
+        (signatory) => signatory.type === 'company',
+      );
+    return {
+      signature: companySignatory?.signature,
+      ...((hasCompanySignedContract ||
+        Boolean(companySignatory?.signature)) && {
+        review_completed: true,
+      }),
+    };
+  }, [documentPreviewPdf, hasCompanySignedContract]);
+
+  const stableContractPreviewJsfModify = useDeepStable(
+    options?.jsfModify?.contract_preview,
+  );
+  const contractPreviewJsfModify = useMemo(
+    () =>
+      buildContractPreviewJsfModify(
+        stableContractPreviewJsfModify,
+        Boolean(hasCompanySignedContract),
       ),
-    },
+    [stableContractPreviewJsfModify, hasCompanySignedContract],
+  );
+
+  const {
+    form: signatureForm,
+    handleValidation: handleSignatureValidation,
+    onValuesChange: onSignatureValuesChange,
+    parseFormValues: parseSignatureValues,
+  } = useHeadlessForm({
+    schema: signatureSchema,
+    initialValues: contractPreviewSavedValues,
+    options: { jsfModify: contractPreviewJsfModify },
+    strategy: 'buildOnce',
   });
 
   const signatureFields = useMemo(
@@ -193,10 +220,6 @@ export const useContractDocument = ({
     goToStep,
   ]);
 
-  const currentForm = isContractDetailsStep
-    ? contractDetailsForm
-    : signatureForm;
-
   const contractDetailsInitialValues = useMemo(
     () =>
       getInitialValues(contractDetailsFields, {
@@ -209,15 +232,10 @@ export const useContractDocument = ({
     [contractDetailsFields, employment?.contract_details],
   );
 
-  const contractPreviewInitialValues = useMemo(() => {
-    const companySignatory =
-      documentPreviewPdf?.contract_document?.signatories?.find(
-        (signatory) => signatory.type === 'company',
-      );
-    return getInitialValues(signatureFields, {
-      signature: companySignatory?.signature,
-    });
-  }, [signatureFields, documentPreviewPdf]);
+  const contractPreviewInitialValues = useMemo(
+    () => getInitialValues(signatureFields, contractPreviewSavedValues),
+    [signatureFields, contractPreviewSavedValues],
+  );
 
   const createContractDocumentMutation = useCreateContractorContractDocument();
   const { mutateAsyncOrThrow: createContractDocument } = mutationToPromise(
@@ -228,30 +246,52 @@ export const useContractDocument = ({
     signContractDocumentMutation,
   );
 
+  const latestFieldValuesRef = useRef(fieldValues);
+  useEffect(() => {
+    latestFieldValuesRef.current = fieldValues;
+  }, [fieldValues]);
+
   const checkFieldUpdates = useCallback(
     (values: FieldValues) => {
+      latestFieldValuesRef.current = values;
       setFieldValues(values);
+      if (isContractPreviewStep) {
+        void onSignatureValuesChange(values);
+      }
     },
-    [setFieldValues],
+    [setFieldValues, isContractPreviewStep, onSignatureValuesChange],
   );
 
   const markContractAsReviewed = useCallback(() => {
-    setFieldValues((values) => ({ ...values, review_completed: true }));
-  }, [setFieldValues]);
+    const nextValues = {
+      ...latestFieldValuesRef.current,
+      review_completed: true,
+    };
+    latestFieldValuesRef.current = nextValues;
+    setFieldValues(nextValues);
+    void onSignatureValuesChange(nextValues);
+  }, [setFieldValues, onSignatureValuesChange]);
 
   const handleValidation = useCallback(
     async (values: FieldValues): Promise<ValidationResult | null> => {
-      if (!currentForm) {
+      if (isContractPreviewStep) {
+        return handleSignatureValidation(values);
+      }
+      if (!contractDetailsForm) {
         return null;
       }
 
-      const parsed = await parseJSFToValidate(values, currentForm.fields, {
-        isPartialValidation: false,
-      });
+      const parsed = await parseJSFToValidate(
+        values,
+        contractDetailsForm.fields,
+        {
+          isPartialValidation: false,
+        },
+      );
 
-      return currentForm.handleValidation(parsed) ?? null;
+      return contractDetailsForm.handleValidation(parsed) ?? null;
     },
-    [currentForm],
+    [isContractPreviewStep, handleSignatureValidation, contractDetailsForm],
   );
 
   const parseContractDetails = useCallback(
@@ -279,14 +319,6 @@ export const useContractDocument = ({
     [fieldValues.services_and_deliverables_error_skippable],
   );
 
-  const parseContractPreview = useCallback(
-    (values: FieldValues) =>
-      parseJSFToValidate(values, signatureFields, {
-        isPartialValidation: false,
-      }),
-    [signatureFields],
-  );
-
   const parseFormValues = useCallback(
     async (
       values: FieldValues,
@@ -295,14 +327,14 @@ export const useContractDocument = ({
       | ContractDocumentContractPreviewPayload
     > => {
       if (isContractPreviewStep) {
-        const { signature } = await parseContractPreview(values);
+        const { signature } = await parseSignatureValues(values);
         return { signature };
       }
       return buildPayload(await parseContractDetails(values));
     },
     [
       isContractPreviewStep,
-      parseContractPreview,
+      parseSignatureValues,
       buildPayload,
       parseContractDetails,
     ],
@@ -310,7 +342,7 @@ export const useContractDocument = ({
 
   const signContract = useCallback(
     async (values: FieldValues) => {
-      const parsedValues = await parseContractPreview(values);
+      const parsedValues = await parseSignatureValues(values);
       fieldsMetaRef.current.contract_preview = prettifyFormValues(
         parsedValues,
         signatureFields,
@@ -329,7 +361,7 @@ export const useContractDocument = ({
       return response;
     },
     [
-      parseContractPreview,
+      parseSignatureValues,
       signatureFields,
       hasCompanySignedContract,
       contractDocumentId,
