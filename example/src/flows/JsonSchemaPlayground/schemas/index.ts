@@ -1,3 +1,4 @@
+import { FILE_UPLOAD_SCHEMA } from './fileUpload';
 import { FRANCE_WAGE_PORTAGE_SCHEMA } from './franceWagePortage';
 import { GERMANY_CONTRACT_DETAILS_SCHEMA } from './germanyContractDetails';
 import { GROUP_ARRAY_SCHEMA } from './groupArray';
@@ -10,6 +11,7 @@ import { SIMPLE_USER_PROFILE_SCHEMA } from './simpleUserProfile';
 import { SampleSchema } from '@remoteoss/remote-flows/internals';
 
 export const SCHEMAS: Record<string, SampleSchema> = {
+  'file-upload': FILE_UPLOAD_SCHEMA,
   'italy-apl': ITALY_APL_SCHEMA,
   'france-wage-portage': FRANCE_WAGE_PORTAGE_SCHEMA,
   'simple-user-profile': SIMPLE_USER_PROFILE_SCHEMA,
