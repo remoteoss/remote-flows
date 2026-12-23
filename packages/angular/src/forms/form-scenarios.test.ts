@@ -112,6 +112,13 @@ describe.each(FORM_SCENARIO_ENGINES)(
           expected.errorFields,
         );
         expect(await store.parse()).toEqual(expected.parsed);
+        for (const [name, value] of Object.entries(
+          expected.hiddenFields ?? {},
+        )) {
+          if (value !== undefined) {
+            expect(store.rawValues()[name]).toEqual(value);
+          }
+        }
       },
     );
   },

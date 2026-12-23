@@ -9,6 +9,11 @@ export type FormScenario = {
     visibleFields: string[];
     /** Names of the fields with a validation error after the changes. */
     errorFields: string[];
+    /**
+     * Controls that stay hidden, mapped to their expected forced lockedDefault.
+     * An undefined value asserts that the control exists without a forced default.
+     */
+    hiddenFields?: Record<string, unknown>;
     /** The values after parsing (what `form.parse` returns, what React and Angular read), not what is sent to the API. */
     parsed: Record<string, unknown>;
   };
@@ -56,6 +61,48 @@ const signingBonusSchema: Record<string, unknown> = {
   ],
 };
 
+const hiddenEmploymentTypeSchema: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    work_schedule: {
+      title: 'Employment type',
+      type: 'string',
+      const: 'full_time',
+      default: 'full_time',
+      oneOf: [
+        { const: 'full_time', title: 'Full time' },
+        { const: 'part_time', title: 'Part time' },
+      ],
+      'x-jsf-presentation': { inputType: 'hidden' },
+    },
+    add_note: yesNo('Add a work note?'),
+    work_note: {
+      title: 'Work note',
+      type: 'string',
+      'x-jsf-presentation': { inputType: 'hidden' },
+      'x-jsf-logic-computedAttrs': {
+        'x-jsf-presentation': {
+          inputType: 'work_note_input_type',
+          // The legacy engine only updates type when it is computed explicitly.
+          type: 'work_note_input_type',
+        },
+      },
+    },
+  },
+  required: ['work_schedule', 'add_note'],
+  'x-jsf-order': ['work_schedule', 'add_note', 'work_note'],
+  'x-jsf-logic': {
+    computedValues: {
+      work_note_input_type: {
+        rule: {
+          if: [{ '===': [{ var: 'add_note' }, 'yes'] }, 'text', 'hidden'],
+        },
+      },
+    },
+  },
+};
+
 export type FormScenarioEngine = {
   engine: string;
   meta: Record<string, unknown> | undefined;
@@ -68,6 +115,37 @@ export const FORM_SCENARIO_ENGINES: FormScenarioEngine[] = [
 ];
 
 export const FORM_SCENARIOS: FormScenario[] = [
+  {
+    name: 'hidden fields keep forced values and can become visible inputs',
+    schema: hiddenEmploymentTypeSchema,
+    initialValues: { work_schedule: 'part_time' },
+    changes: [
+      { field: 'add_note', value: 'yes' },
+      { field: 'work_note', value: 'Morning shift' },
+    ],
+    expected: {
+      visibleFields: ['add_note', 'work_note'],
+      errorFields: [],
+      hiddenFields: { work_schedule: 'full_time' },
+      parsed: {
+        work_schedule: 'full_time',
+        add_note: 'yes',
+        work_note: 'Morning shift',
+      },
+    },
+  },
+  {
+    name: 'hidden fields get their forced value without an initial value',
+    schema: hiddenEmploymentTypeSchema,
+    initialValues: {},
+    changes: [{ field: 'add_note', value: 'no' }],
+    expected: {
+      visibleFields: ['add_note'],
+      errorFields: [],
+      hiddenFields: { work_schedule: 'full_time', work_note: undefined },
+      parsed: { work_schedule: 'full_time', add_note: 'no' },
+    },
+  },
   {
     name: 'required fields are reported before any change',
     schema: signingBonusSchema,

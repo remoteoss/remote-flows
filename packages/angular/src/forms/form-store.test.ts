@@ -674,6 +674,126 @@ describe('createFormStore', () => {
     });
   });
 
+  it.each([undefined, null, '', 'part_time'])(
+    'keeps a hidden control and submits its forced value when starting from %s',
+    async (workSchedule) => {
+      const store = TestBed.runInInjectionContext(() =>
+        createFormStore({
+          schema: signal({
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              work_schedule: {
+                title: 'Employment type',
+                type: 'string',
+                const: 'full_time',
+                default: 'full_time',
+                oneOf: [
+                  { const: 'full_time', title: 'Full time' },
+                  { const: 'part_time', title: 'Part time' },
+                ],
+                'x-jsf-presentation': { inputType: 'hidden' },
+              },
+              role: { title: 'Role', type: 'string' },
+            },
+            required: ['work_schedule'],
+          }),
+          defaultValues: { work_schedule: workSchedule, role: 'Coordinator' },
+        }),
+      );
+      TestBed.tick();
+
+      expect(fieldKeys(store)).toEqual(['role']);
+      await vi.waitFor(() => {
+        expect(store.rawValues()).toEqual({
+          work_schedule: 'full_time',
+          role: 'Coordinator',
+        });
+      });
+      expect(await store.parse()).toEqual({
+        work_schedule: 'full_time',
+        role: 'Coordinator',
+      });
+      expect(await store.submit()).toEqual({
+        hasErrors: false,
+        values: { work_schedule: 'full_time', role: 'Coordinator' },
+      });
+    },
+  );
+
+  it('keeps and submits a hidden value supplied through default values without a forced const', async () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal({
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            ledger_source: {
+              title: 'Ledger source',
+              type: 'string',
+              'x-jsf-presentation': { inputType: 'hidden' },
+            },
+            role: { title: 'Role', type: 'string' },
+          },
+          required: ['ledger_source'],
+        }),
+        defaultValues: { ledger_source: 'partner_api', role: 'Archivist' },
+      }),
+    );
+    TestBed.tick();
+
+    expect(fieldKeys(store)).toEqual(['role']);
+    await vi.waitFor(() => {
+      expect(store.rawValues()).toEqual({
+        ledger_source: 'partner_api',
+        role: 'Archivist',
+      });
+    });
+    expect(await store.parse()).toEqual({
+      ledger_source: 'partner_api',
+      role: 'Archivist',
+    });
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: { ledger_source: 'partner_api', role: 'Archivist' },
+    });
+  });
+
+  it('keeps an unforced locked hidden raw value before and after validation', async () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal({
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            ledger_source: {
+              title: 'Ledger source',
+              type: 'string',
+              default: 'schema_default',
+              readOnly: true,
+              'x-jsf-presentation': { inputType: 'hidden' },
+            },
+            role: { title: 'Role', type: 'string' },
+          },
+          required: ['ledger_source'],
+        }),
+        defaultValues: { ledger_source: 'partner_api', role: 'Archivist' },
+      }),
+    );
+    TestBed.tick();
+
+    expect(fieldKeys(store)).toEqual(['role']);
+    expect(store.rawValues()).toEqual({
+      ledger_source: 'partner_api',
+      role: 'Archivist',
+    });
+    await store.validate();
+    expect(store.rawValues()).toEqual({
+      ledger_source: 'partner_api',
+      role: 'Archivist',
+    });
+  });
+
   it('keeps the server error of a field shown as text for the form message', () => {
     const store = TestBed.runInInjectionContext(() =>
       createFormStore({ schema: signal(fixedCurrencySchema) }),

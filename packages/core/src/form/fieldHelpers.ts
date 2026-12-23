@@ -52,6 +52,11 @@ export function isForceValue(field: $TSFixMe) {
   return field.const !== undefined && equal(field.const, field.default);
 }
 
+/** Checks whether a hidden field has a forced value. */
+export function isForcedHiddenValue(field: $TSFixMe) {
+  return field.type === 'hidden' && isForceValue(field);
+}
+
 /**
  * Check if a field has a forced value.
  * @param field - The field to check.
