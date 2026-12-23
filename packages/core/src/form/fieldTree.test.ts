@@ -450,6 +450,27 @@ describe('toFieldNodes', () => {
     expect(node.isVisible({})).toBe(false);
   });
 
+  it('keeps a control active for forcing when dynamic properties switch it to type hidden', () => {
+    const fields = [
+      {
+        ...textField('internal_code'),
+        calculateDynamicProperties: (values: Record<string, unknown>) =>
+          values.hide
+            ? { type: 'hidden', const: 'COMPUTED', default: 'COMPUTED' }
+            : {},
+      },
+    ];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.isVisible({ hide: false })).toBe(true);
+    expect(node.isVisible({ hide: true })).toBe(true);
+    expect(node.isSkipped({ hide: true })).toBe(false);
+    expect(node.meta({ hide: true }).type).toBe('hidden');
+    expect(node.meta({ hide: true }).forcedValue).toBeNull();
+    expect(node.lockedDefault({ hide: true })).toBe('COMPUTED');
+  });
+
   it('gives the meta of the field with its dynamic properties applied', () => {
     const fields = [
       {

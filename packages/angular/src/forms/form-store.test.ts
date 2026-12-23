@@ -1,5 +1,9 @@
 import '@angular/compiler';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  computed,
+  provideZonelessChangeDetection,
+  signal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
   BrowserTestingModule,
@@ -7,6 +11,7 @@ import {
 } from '@angular/platform-browser/testing';
 // oxlint-disable-next-line no-restricted-imports -- Angular tests build real engine descriptors directly; this package has no useHeadlessForm wrapper.
 import { createHeadlessForm } from '@remoteoss/remote-flows-core';
+import { controlState, SERVER_ERROR } from './control-state';
 import { createFormStore } from './form-store';
 
 const nameSchema = {
@@ -1200,5 +1205,390 @@ describe('createFormStore', () => {
     const rebuiltControl = store.fields()[0]?.control;
     expect(rebuiltControl).not.toBe(initialControl);
     expect(rebuiltControl?.value).toBe('Grace');
+  });
+
+  it('settles a chain of more than five locked fields without a hardcoded pass limit', async () => {
+    const steps = [
+      'step_1',
+      'step_2',
+      'step_3',
+      'step_4',
+      'step_5',
+      'step_6',
+      'step_7',
+    ];
+    const longChainSchema = {
+      type: 'object',
+      properties: {
+        approved: yesNo('Approved?'),
+        ...Object.fromEntries(
+          steps.map((step) => [step, yesNo(`Approved at ${step}?`)]),
+        ),
+      },
+      required: ['step_7'],
+    };
+    const longChainModify = Object.fromEntries(
+      steps.map((step, index) => [
+        step,
+        {
+          presentation: {
+            calculateDynamicProperties: (values: Record<string, unknown>) =>
+              values[index === 0 ? 'approved' : steps[index - 1]] === 'yes'
+                ? { readOnly: true, default: 'yes' }
+                : {},
+          },
+        },
+      ]),
+    );
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(longChainSchema),
+        options: { jsfModify: { fields: longChainModify } },
+      }),
+    );
+    TestBed.tick();
+
+    const field = (key: string) =>
+      store.fields().find((view) => view.key === key);
+
+    field('approved')?.control?.setValue('yes');
+
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: {
+        approved: 'yes',
+        step_1: 'yes',
+        step_2: 'yes',
+        step_3: 'yes',
+        step_4: 'yes',
+        step_5: 'yes',
+        step_6: 'yes',
+        step_7: 'yes',
+      },
+    });
+    expect(field('step_7')?.meta.disabled).toBe(true);
+    expect(field('step_7')?.control?.disabled).toBe(true);
+  });
+
+  it('does not force locked defaults on hidden fields or inside hidden fieldsets', async () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(bonusDetailsSchema),
+        defaultValues: {
+          has_bonus: 'no',
+          details: { note: 'kept' },
+        },
+        options: {
+          jsfModify: {
+            fields: {
+              details: {
+                presentation: {
+                  calculateDynamicProperties: (
+                    values: Record<string, unknown>,
+                  ) => ({ isVisible: values.has_bonus === 'yes' }),
+                },
+              },
+              'details.note': {
+                presentation: {
+                  calculateDynamicProperties: () => ({
+                    readOnly: true,
+                    default: 'FORCED',
+                  }),
+                },
+              },
+            },
+          },
+        },
+      }),
+    );
+    TestBed.tick();
+
+    await store.validate();
+    TestBed.tick();
+
+    expect(fieldKeys(store)).toEqual(['has_bonus']);
+    expect(store.rawValues()).toEqual({
+      has_bonus: 'no',
+      details: { note: 'kept' },
+    });
+
+    store
+      .fields()
+      .find((view) => view.key === 'has_bonus')
+      ?.control?.setValue('yes');
+
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(fieldKeys(store)).toEqual(['has_bonus', 'details']);
+      expect(store.rawValues()).toEqual({
+        has_bonus: 'yes',
+        details: { note: 'FORCED' },
+      });
+    });
+  });
+
+  it('emits control.valueChanges once and marks a forced control dirty without marking it touched', async () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(currencySchema),
+        options: { jsfModify: { fields: companyCurrencyModify } },
+      }),
+    );
+    TestBed.tick();
+    await store.validate();
+    TestBed.tick();
+
+    const field = (key: string) =>
+      store.fields().find((view) => view.key === key);
+    const currencyControl = field('currency')?.control;
+    expect(currencyControl?.dirty).toBe(false);
+    expect(currencyControl?.touched).toBe(false);
+
+    const emitted: unknown[] = [];
+    const sub = currencyControl?.valueChanges.subscribe((value) => {
+      emitted.push(value);
+    });
+
+    field('use_company_currency')?.control?.setValue('yes');
+
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(currencyControl?.value).toBe('EUR');
+    });
+    sub?.unsubscribe();
+
+    expect(emitted).toEqual(['EUR']);
+    expect(currencyControl?.dirty).toBe(true);
+    expect(currencyControl?.touched).toBe(false);
+    expect(currencyControl?.disabled).toBe(true);
+  });
+
+  it('leaves a locked control pristine when its initial value already matches the forced default', async () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(fixedCurrencySchema),
+      }),
+    );
+    TestBed.tick();
+    await store.validate();
+    TestBed.tick();
+
+    const control = store.fields()[0]?.control;
+    expect(control?.value).toBe('EUR');
+    expect(control?.dirty).toBe(false);
+  });
+
+  it('stops a cyclic locked default cascade gracefully with a dev warning', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const store = TestBed.runInInjectionContext(() =>
+        createFormStore({
+          schema: signal(nameAndRoleSchema),
+          defaultValues: { name: 'a', role: 'a' },
+          options: {
+            jsfModify: {
+              fields: {
+                name: {
+                  presentation: {
+                    calculateDynamicProperties: (
+                      values: Record<string, unknown>,
+                    ) => ({
+                      readOnly: true,
+                      default: values.role === 'b' ? 'a' : 'b',
+                    }),
+                  },
+                },
+                role: {
+                  presentation: {
+                    calculateDynamicProperties: (
+                      values: Record<string, unknown>,
+                    ) => ({
+                      readOnly: true,
+                      default: values.name === 'b' ? 'b' : 'a',
+                    }),
+                  },
+                },
+              },
+            },
+          },
+        }),
+      );
+      TestBed.tick();
+
+      const errors = await store.validate();
+
+      expect(errors).toEqual({});
+      expect(warnSpy).toHaveBeenCalledWith(
+        'Form did not settle after 3 validation passes. Check for cyclic locked defaults.',
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('settles to the latest forced values when submit races with validate or valueChanges', async () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(currencySchema),
+        defaultValues: { use_company_currency: 'no', currency: 'USD' },
+        options: { jsfModify: { fields: companyCurrencyModify } },
+      }),
+    );
+    TestBed.tick();
+    await store.validate();
+    TestBed.tick();
+
+    const field = (key: string) =>
+      store.fields().find((view) => view.key === key);
+
+    field('use_company_currency')?.control?.setValue('yes', {
+      emitEvent: false,
+    });
+    const submitPromise = store.submit();
+    const validatePromise = store.validate();
+
+    const [submitted] = await Promise.all([submitPromise, validatePromise]);
+    TestBed.tick();
+
+    expect(submitted).toEqual({
+      hasErrors: false,
+      values: { use_company_currency: 'yes', currency: 'EUR' },
+    });
+    expect(field('currency')?.control?.value).toBe('EUR');
+    expect(field('currency')?.control?.disabled).toBe(true);
+  });
+
+  it('finishes settling and validating the submitted snapshot when the schema is cleared mid-submit', async () => {
+    const schema = signal<Record<string, unknown> | undefined>(currencySchema);
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema,
+        defaultValues: { use_company_currency: 'yes', currency: 'USD' },
+        options: { jsfModify: { fields: companyCurrencyModify } },
+      }),
+    );
+    TestBed.tick();
+
+    const validSubmit = store.submit();
+    schema.set(undefined);
+    TestBed.tick();
+
+    expect(await validSubmit).toEqual({
+      hasErrors: false,
+      values: { use_company_currency: 'yes', currency: 'EUR' },
+    });
+
+    schema.set({
+      ...nameSchema,
+      required: ['name'],
+    });
+    TestBed.tick();
+
+    const invalidSubmit = store.submit();
+    schema.set(undefined);
+    TestBed.tick();
+
+    expect(await invalidSubmit).toEqual({ hasErrors: true, values: {} });
+  });
+
+  it('preserves a FormArray server error when a child row control is forced or toggled disabled', async () => {
+    const arrayRowLockSchema = {
+      type: 'object',
+      properties: {
+        lock_currency: yesNo('Lock currency?'),
+        items: {
+          title: 'Items',
+          type: 'array',
+          minItems: 1,
+          'x-jsf-presentation': { inputType: 'group-array' },
+          items: {
+            type: 'object',
+            properties: {
+              label: { title: 'Label', type: 'string' },
+              currency: { title: 'Currency', type: 'string' },
+            },
+          },
+        },
+      },
+      if: {
+        properties: { lock_currency: { const: 'yes' } },
+        required: ['lock_currency'],
+      },
+      then: {
+        properties: {
+          items: {
+            items: {
+              properties: {
+                currency: { readOnly: true, default: 'EUR' },
+              },
+            },
+          },
+        },
+      },
+    };
+    const { store, arrayState } = TestBed.runInInjectionContext(() => {
+      const store = createFormStore({
+        schema: signal(arrayRowLockSchema),
+        defaultValues: {
+          lock_currency: 'no',
+          items: [{ label: 'Bonus', currency: 'USD' }],
+        },
+      });
+      const arrayControl = computed(
+        () =>
+          store.fields().find((view) => view.key === 'items')?.control ?? null,
+      );
+      return { store, arrayState: controlState(arrayControl) };
+    });
+    TestBed.tick();
+    await store.validate();
+    TestBed.tick();
+
+    const serverError = {
+      field: 'items',
+      messages: ['Too few items'],
+      userFriendlyLabel: 'Items',
+    };
+    store.showServerErrors([serverError]);
+    TestBed.tick();
+
+    const itemsView = () => store.fields().find((view) => view.key === 'items');
+    const currencyControl = () =>
+      itemsView()?.array?.rows[0]?.fields.find(
+        (view) => view.key === 'items.0.currency',
+      )?.control;
+
+    expect(itemsView()?.control?.errors?.[SERVER_ERROR]).toBe('Too few items');
+    expect(arrayState().error).toBe('Too few items');
+    expect(store.isShownOnField(serverError)).toBe(true);
+
+    store
+      .fields()
+      .find((view) => view.key === 'lock_currency')
+      ?.control?.setValue('yes');
+
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(currencyControl()?.value).toBe('EUR');
+      expect(currencyControl()?.disabled).toBe(true);
+    });
+
+    expect(itemsView()?.control?.errors?.[SERVER_ERROR]).toBe('Too few items');
+    expect(arrayState().error).toBe('Too few items');
+    expect(store.isShownOnField(serverError)).toBe(true);
+
+    store
+      .fields()
+      .find((view) => view.key === 'lock_currency')
+      ?.control?.setValue('no');
+
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(currencyControl()?.disabled).toBe(false);
+    });
+
+    expect(itemsView()?.control?.errors?.[SERVER_ERROR]).toBe('Too few items');
+    expect(arrayState().error).toBe('Too few items');
+    expect(store.isShownOnField(serverError)).toBe(true);
   });
 });
