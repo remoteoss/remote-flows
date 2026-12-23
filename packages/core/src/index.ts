@@ -52,6 +52,16 @@ export type {
 } from './form/formEngine';
 export { prettifyFormValues } from './form/prettifyFormValues';
 export {
+  buildPhoneCountries,
+  getCountryDataByCountryCode,
+  getCountryFromPhoneNumber,
+  hasIncompatibleDialCode,
+  phoneNumberFromInput,
+  phoneNumberFromSelection,
+  splitInternationalPhoneNumber,
+} from './form/phone';
+export type { PhoneCountry } from './form/phone';
+export {
   getOnboardingInviteMode,
   getPreOnboardingRequirementsState,
 } from './domains/onboarding/completionRules';

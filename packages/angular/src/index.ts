@@ -5,6 +5,7 @@ export type {
   FieldStatement,
   GPStepError,
   NormalizedFieldError,
+  PhoneCountry,
   SubmitError,
 } from '@remoteoss/remote-flows-core';
 export { FieldComponent } from './forms/field-contract';
@@ -15,6 +16,7 @@ export type {
   RowView,
 } from './forms/field-contract';
 export { FieldOutlet } from './forms/field-outlet';
+export { TelInputDirective } from './forms/tel-input';
 export {
   InvoiceScheduleFlow,
   InvoiceScheduleFlowComponent,

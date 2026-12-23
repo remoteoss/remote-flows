@@ -10,7 +10,9 @@ import {
   FieldComponent,
   FieldComponents,
   FieldOutlet,
+  TelInputDirective,
 } from '@remoteoss/remote-flows-angular';
+import type { PhoneCountry } from '@remoteoss/remote-flows-angular';
 import { Alert } from '../ui/alert';
 
 @Component({
@@ -58,6 +60,64 @@ export class InputField extends FieldComponent {
       ? ((this.meta().additionalProps['currency'] as string | null) ?? null)
       : null,
   );
+}
+
+@Component({
+  selector: 'app-tel-field',
+  imports: [
+    ReactiveFormsModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatSelectModule,
+    TelInputDirective,
+  ],
+  template: `
+    <mat-form-field appearance="outline" class="rf-full">
+      <mat-label>Country code</mat-label>
+      <mat-select
+        [value]="tel.selectedCountry()"
+        [compareWith]="sameCountry"
+        [disabled]="tel.disabled()"
+        (selectionChange)="tel.selectCountry($event.value)"
+        (blur)="tel.touch()"
+      >
+        @for (
+          country of tel.countries();
+          track country.name + '-' + country.dialCode
+        ) {
+          <mat-option [value]="country">
+            {{ country.name }} +{{ country.dialCode }}
+          </mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="rf-full">
+      <mat-label>{{ label() }}</mat-label>
+      <input
+        matInput
+        type="tel"
+        [attr.aria-required]="meta().required"
+        [rfTelInput]="meta().options"
+        #tel="rfTelInput"
+        [formControl]="formControl()"
+      />
+      @if (meta().description; as description) {
+        <mat-hint [innerHTML]="description"></mat-hint>
+      }
+      @if (visibleError(); as error) {
+        <mat-error>{{ error }}</mat-error>
+      }
+    </mat-form-field>
+  `,
+})
+export class TelField extends FieldComponent {
+  protected readonly label = computed(
+    () => this.meta().label + (this.meta().required ? ' *' : ''),
+  );
+  protected readonly sameCountry = (
+    a: PhoneCountry | undefined,
+    b: PhoneCountry | undefined,
+  ) => a?.name === b?.name && a?.dialCode === b?.dialCode;
 }
 
 @Component({
@@ -346,7 +406,7 @@ export const MATERIAL_FIELD_COMPONENTS: FieldComponents = {
   number: InputField,
   money: InputField,
   date: InputField,
-  tel: InputField,
+  tel: TelField,
   textarea: TextareaField,
   select: SelectField,
   'multi-select': MultiSelectField,
