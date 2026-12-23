@@ -14,7 +14,7 @@ let flowCount = 0;
 })
 export class PayrollAdminOnboardingFlowComponent {
   readonly companyId = input.required<string>();
-  readonly countryCode = input.required<string>();
+  readonly countryCode = input<string | undefined>(undefined);
   readonly legalEntityId = input<string | undefined>(undefined);
   readonly employmentId = input<string | undefined>(undefined);
   readonly initialValues = input<PayrollAdminInitialValues | undefined>(

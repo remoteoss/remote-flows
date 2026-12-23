@@ -1,6 +1,8 @@
 import {
   computed,
+  DestroyRef,
   effect,
+  inject,
   isDevMode,
   Signal,
   signal,
@@ -35,6 +37,7 @@ type CreateFormStoreArgs = {
   /** A function must be pure: it reads the step's values, does not read this store and does not write signals. */
   defaultValues?: Values | (() => Values);
   draftValues?: () => Values;
+  onValuesChange?: (values: Values) => void;
   options?: HeadlessFormOptions;
 };
 
@@ -288,6 +291,7 @@ export function createFormStore({
   key,
   defaultValues = {},
   draftValues,
+  onValuesChange,
   options,
 }: CreateFormStoreArgs) {
   const engine = createFormEngine({ ...options, isDevMode: isDevMode() });
@@ -297,10 +301,14 @@ export function createFormStore({
   const revision = signal(0);
   let lastKey: unknown;
   let hasKey = false;
+  let unsubscribeValues: (() => void) | undefined;
+  inject(DestroyRef).onDestroy(() => unsubscribeValues?.());
 
   const form = computed(() => {
     const current = schema();
     const currentKey = key?.();
+    unsubscribeValues?.();
+    unsubscribeValues = undefined;
     const keyChanged = hasKey && !Object.is(currentKey, lastKey);
     lastKey = currentKey;
     hasKey = true;
@@ -325,13 +333,26 @@ export function createFormStore({
         )
       : initial;
     const group = buildGroup(synced.nodes, values);
-    return {
+    const built = {
       nodes: synced.nodes,
       group,
       parse: synced.parse,
       settledFields: null as Record<string, SettledFieldState> | null,
       serverErrors: createServerErrors(group, () => fieldControls(fields())),
     };
+    const subscription = group.valueChanges.subscribe(() => {
+      untracked(() => {
+        if (form() !== built) {
+          return;
+        }
+        onValuesChange?.(group.getRawValue());
+        if (form() === built) {
+          void validate();
+        }
+      });
+    });
+    unsubscribeValues = () => subscription.unsubscribe();
+    return built;
   });
 
   function toViews(
@@ -465,11 +486,7 @@ export function createFormStore({
     if (!current) {
       return;
     }
-    const subscription = current.group.valueChanges.subscribe(() => {
-      void validate();
-    });
     onCleanup(() => {
-      subscription.unsubscribe();
       current.serverErrors.clear();
     });
     untracked(() => void validate());

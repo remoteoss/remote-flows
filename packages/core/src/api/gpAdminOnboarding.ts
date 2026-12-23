@@ -1,6 +1,5 @@
 import {
   getV1CompaniesCompanyIdLegalEntities,
-  getV1Countries,
   getV1CountriesCountryCodeForm,
   getV1EmploymentsEmploymentIdOnboardingSteps,
   postV1Employments,
@@ -24,6 +23,7 @@ import {
   type SubmitError,
   unwrapOrThrow,
 } from '../errors';
+import { type countriesOptions, selectCountries } from './countries';
 
 export type GPAdminForm =
   | 'global_payroll_basic_information'
@@ -301,24 +301,12 @@ export const inviteGPEmployeeMutation = (client: Client) => ({
     ),
 });
 
-export const gpAdminCountriesOptions = (client: Client) => ({
-  queryKey: ['countries', 'gp-admin'] as const,
-  retry: false as const,
-  queryFn: () =>
-    unwrapOrThrow(
-      getV1Countries({
-        client,
-        headers: { Authorization: `` },
-      }),
-    ),
-});
-
 type CountriesResponse = Awaited<
-  ReturnType<ReturnType<typeof gpAdminCountriesOptions>['queryFn']>
+  ReturnType<ReturnType<typeof countriesOptions>['queryFn']>
 >;
 
 export const selectGPCountryOptions = (response: CountriesResponse) =>
-  (response.data?.data ?? []).map((country) => ({
+  selectCountries(response).map((country) => ({
     label: country.name,
     value: country.code,
   }));
