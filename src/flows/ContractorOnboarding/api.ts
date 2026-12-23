@@ -23,7 +23,6 @@ import {
 } from '@/src/common/contract-documents/api';
 export {
   useCreateContractorContractDocument,
-  useGetContractDocumentSignatureSchema,
   useGetShowContractDocument,
   useHasCompanySignedContract,
   useSignContractDocument,

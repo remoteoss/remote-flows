@@ -18,7 +18,6 @@ import {
 import { parseJSFToValidate } from '@/src/components/form/utils';
 import {
   useContractorFormSchema,
-  useGetContractDocumentSignatureSchema,
   usePostManageContractorSubscriptions,
   useContractorSubscriptionSchemaField,
   useGetShowContractDocument,
@@ -36,6 +35,8 @@ import {
 } from '@/src/flows/ContractorOnboarding/api';
 import { contractOriginSchema } from '@/src/flows/ContractorOnboarding/json-schemas/contractOrigin';
 import { invoiceScheduleSchema } from '@/src/flows/ContractorOnboarding/json-schemas/invoiceSchedule';
+import { signatureSchema } from '@/src/flows/ContractorOnboarding/json-schemas/signature';
+import { useDeepStable } from '@/src/common/hooks';
 import { useHeadlessForm } from '@/src/common/useHeadlessForm';
 import {
   useCreateInvoiceSchedule,
@@ -774,27 +775,56 @@ export const useContractorOnboarding = ({
     },
   });
 
-  const isSignatureSchemaEnabled = useMemo(() => {
-    return (
-      stepState.currentStep.name === 'contract_preview' ||
-      (Boolean(employmentId) && isEmploymentReadOnly)
-    );
-  }, [stepState.currentStep.name, employmentId, isEmploymentReadOnly]);
-
-  const { data: signatureSchemaForm, isLoading: isLoadingSignatureSchema } =
-    useGetContractDocumentSignatureSchema({
-      fieldValues: fieldValues,
-      options: {
-        queryOptions: {
-          enabled: isSignatureSchemaEnabled,
-        },
-        jsfModify: buildContractPreviewJsfModify(
-          options?.jsfModify?.contract_preview,
-          fieldValues,
-          Boolean(hasCompanySignedContract),
-        ),
+  const {
+    data: documentPreviewPdf,
+    isLoading: isLoadingDocumentPreviewForm,
+    refetch: refetchDocumentPreviewForm,
+  } = useGetShowContractDocument({
+    employmentId: internalEmploymentId as string,
+    contractDocumentId: internalContractDocumentId as string,
+    options: {
+      queryOptions: {
+        enabled: Boolean(internalContractDocumentId),
       },
-    });
+    },
+  });
+
+  const contractPreviewSavedValues = useMemo(() => {
+    const signature = documentPreviewPdf?.contract_document?.signatories?.find(
+      (signatory) => signatory.type === 'company',
+    );
+    return {
+      ...onboardingInitialValues,
+      signature: signature?.signature,
+      ...((hasCompanySignedContract || Boolean(signature?.signature)) && {
+        review_completed: true,
+      }),
+    };
+  }, [onboardingInitialValues, documentPreviewPdf, hasCompanySignedContract]);
+
+  const stableContractPreviewJsfModify = useDeepStable(
+    options?.jsfModify?.contract_preview,
+  );
+  const contractPreviewJsfModify = useMemo(
+    () =>
+      buildContractPreviewJsfModify(
+        stableContractPreviewJsfModify,
+        Boolean(hasCompanySignedContract),
+      ),
+    [stableContractPreviewJsfModify, hasCompanySignedContract],
+  );
+
+  const {
+    form: signatureSchemaForm,
+    handleValidation: handleSignatureValidation,
+    onValuesChange: onSignatureValuesChange,
+    parseFormValues: parseSignatureValues,
+  } = useHeadlessForm({
+    schema: signatureSchema,
+    initialValues: contractPreviewSavedValues,
+    options: { jsfModify: contractPreviewJsfModify },
+    strategy: 'buildOnce',
+  });
 
   const {
     form: contractOriginForm,
@@ -887,20 +917,6 @@ export const useContractorOnboarding = ({
     jsfModify: options?.jsfModify?.create_invoice_schedule,
     includeFieldsets: true,
     initialValues: createInvoiceScheduleSavedValues,
-  });
-
-  const {
-    data: documentPreviewPdf,
-    isLoading: isLoadingDocumentPreviewForm,
-    refetch: refetchDocumentPreviewForm,
-  } = useGetShowContractDocument({
-    employmentId: internalEmploymentId as string,
-    contractDocumentId: internalContractDocumentId as string,
-    options: {
-      queryOptions: {
-        enabled: Boolean(internalContractDocumentId),
-      },
-    },
   });
 
   const stepFields: Record<StepKeys, JSFFields> = useMemo(
@@ -1070,23 +1086,11 @@ export const useContractorOnboarding = ({
     employmentBasicInformation,
   ]);
 
-  const contractPreviewInitialValues = useMemo(() => {
-    const signature = documentPreviewPdf?.contract_document?.signatories?.find(
-      (signatory) => signatory.type === 'company',
-    );
-    const initialValues = {
-      ...onboardingInitialValues,
-      signature: signature?.signature,
-      ...(hasCompanySignedContract && { review_completed: true }),
-    };
-
-    return getInitialValues(stepFields.contract_preview, initialValues);
-  }, [
-    stepFields.contract_preview,
-    onboardingInitialValues,
-    documentPreviewPdf,
-    hasCompanySignedContract,
-  ]);
+  const contractPreviewInitialValues = useMemo(
+    () =>
+      getInitialValues(stepFields.contract_preview, contractPreviewSavedValues),
+    [stepFields.contract_preview, contractPreviewSavedValues],
+  );
 
   const pricingPlanInitialValues = useMemo(() => {
     const preselectedPricingPlan = {
@@ -1147,7 +1151,6 @@ export const useContractorOnboarding = ({
     isLoadingContractorOnboardingDetailsForm ||
     isLoadingContractorSubscriptions ||
     isLoadingDocumentPreviewForm ||
-    isLoadingSignatureSchema ||
     isLoadingIR35File ||
     isLoadingContractDocuments ||
     isLoadingEligibilityQuestionnaire ||
@@ -1282,9 +1285,7 @@ export const useContractorOnboarding = ({
       signatureSchemaForm &&
       stepState.currentStep.name === 'contract_preview'
     ) {
-      return await parseJSFToValidate(values, signatureSchemaForm?.fields, {
-        isPartialValidation: false,
-      });
+      return await parseSignatureValues(values);
     }
 
     if (
@@ -1872,12 +1873,7 @@ export const useContractorOnboarding = ({
         signatureSchemaForm &&
         stepState.currentStep.name === 'contract_preview'
       ) {
-        const parsedValues = await parseJSFToValidate(
-          values,
-          signatureSchemaForm?.fields,
-          { isPartialValidation: true },
-        );
-        return signatureSchemaForm?.handleValidation(parsedValues);
+        return handleSignatureValidation(values);
       }
 
       if (
@@ -1924,6 +1920,7 @@ export const useContractorOnboarding = ({
       basicInformationForm,
       contractorOnboardingDetailsForm,
       signatureSchemaForm,
+      handleSignatureValidation,
       selectContractorSubscriptionForm,
       handleSubscriptionValidation,
       eligibilityQuestionnaireForm,
@@ -1946,6 +1943,9 @@ export const useContractorOnboarding = ({
       if (stepState.currentStep.name === 'pricing_plan') {
         await onSubscriptionValuesChange(values);
       }
+      if (stepState.currentStep.name === 'contract_preview') {
+        await onSignatureValuesChange(values);
+      }
       if (stepState.currentStep.name === 'eligibility_questionnaire') {
         await onEligibilityQuestionnaireValuesChange(values);
       }
@@ -1967,6 +1967,7 @@ export const useContractorOnboarding = ({
       stepState.currentStep.name,
       onSelectCountryValuesChange,
       onSubscriptionValuesChange,
+      onSignatureValuesChange,
       onEligibilityQuestionnaireValuesChange,
       onContractOriginValuesChange,
       onInvoiceScheduleValuesChange,
