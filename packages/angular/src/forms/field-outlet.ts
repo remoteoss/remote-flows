@@ -5,9 +5,17 @@ import { FIELD_COMPONENTS, FieldView } from './field-contract';
 @Component({
   selector: 'rf-field',
   imports: [NgComponentOutlet],
-  template: `<ng-container
-    *ngComponentOutlet="component(); inputs: inputs()"
-  />`,
+  template: `
+    @if (component(); as fieldComponent) {
+      <ng-container *ngComponentOutlet="fieldComponent; inputs: inputs()" />
+    } @else {
+      <p role="alert" class="rf-field-unsupported">
+        Field type "{{ view().meta.type }}" is not supported (field "{{
+          view().key
+        }}").
+      </p>
+    }
+  `,
 })
 export class FieldOutlet {
   readonly view = input.required<FieldView>();
@@ -15,14 +23,10 @@ export class FieldOutlet {
   private readonly components = inject(FIELD_COMPONENTS);
 
   protected readonly component = computed(() => {
-    const { key, meta } = this.view();
-    const component = this.components[meta.type];
-    if (!component) {
-      throw new Error(
-        `Component not found for type "${meta.type}" on field ${key}`,
-      );
-    }
-    return component;
+    const { type } = this.view().meta;
+    return Object.prototype.hasOwnProperty.call(this.components, type)
+      ? (this.components[type] ?? null)
+      : null;
   });
 
   protected readonly inputs = computed(() => {

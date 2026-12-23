@@ -101,4 +101,32 @@ describe('FieldOutlet', () => {
     expect(field.control()).toBe(cityField.control);
     expect(field.array()).toBe(cityField.array);
   });
+
+  it.each([
+    [
+      'signature',
+      'Field type "signature" is not supported (field "contract.signature").',
+    ],
+    [
+      'toString',
+      'Field type "toString" is not supported (field "contract.toString").',
+    ],
+  ])('shows an alert for an unregistered %s field', (type, message) => {
+    TestBed.overrideProvider(FIELD_COMPONENTS, { useValue: {} });
+    const fixture = TestBed.createComponent(FieldOutlet);
+    const view: FieldView = {
+      key: `contract.${type}`,
+      meta: { ...cityMeta, name: type, type },
+      control: null,
+      children: [],
+      array: null,
+    };
+    fixture.componentRef.setInput('view', view);
+
+    expect(() => fixture.detectChanges()).not.toThrow();
+    const alert = fixture.debugElement.query(
+      By.css('p.rf-field-unsupported[role="alert"]'),
+    );
+    expect(alert.nativeElement.textContent.trim()).toBe(message);
+  });
 });
