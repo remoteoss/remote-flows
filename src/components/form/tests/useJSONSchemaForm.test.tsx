@@ -1,4 +1,5 @@
 import { renderHook, act, waitFor } from '@testing-library/react';
+import { useController } from 'react-hook-form';
 import { useJSONSchemaForm } from '../useJSONSchemaForm';
 
 describe('useJSONSchemaForm', () => {
@@ -28,5 +29,73 @@ describe('useJSONSchemaForm', () => {
 
     await waitFor(() => expect(latestCallback).toHaveBeenCalled());
     expect(firstCallback).not.toHaveBeenCalled();
+  });
+
+  it('does not re-trigger checkFieldUpdates for an unchanged File value', async () => {
+    const checkFieldUpdates = vi.fn();
+    const file = new File(['content'], 'contract.pdf', {
+      type: 'application/pdf',
+    });
+
+    const { result } = renderHook(() => {
+      const form = useJSONSchemaForm({
+        handleValidation: async () => null,
+        defaultValues: { document_file: undefined },
+        checkFieldUpdates,
+      });
+      const { field } = useController({
+        control: form.control,
+        name: 'document_file',
+      });
+      return { form, field };
+    });
+
+    act(() => {
+      result.current.field.onChange([file]);
+    });
+    await waitFor(() => expect(checkFieldUpdates).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      result.current.field.onChange([file]);
+    });
+    expect(checkFieldUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-triggers checkFieldUpdates when a File is replaced with a different File instance', async () => {
+    const checkFieldUpdates = vi.fn();
+    const firstFile = new File(['same'], 'contract.pdf', {
+      type: 'application/pdf',
+      lastModified: 1700000000000,
+    });
+    const secondFile = new File(['same'], 'contract.pdf', {
+      type: 'application/pdf',
+      lastModified: 1700000000000,
+    });
+
+    const { result } = renderHook(() => {
+      const form = useJSONSchemaForm({
+        handleValidation: async () => null,
+        defaultValues: { document_file: undefined },
+        checkFieldUpdates,
+      });
+      const { field } = useController({
+        control: form.control,
+        name: 'document_file',
+      });
+      return { form, field };
+    });
+
+    act(() => {
+      result.current.field.onChange([firstFile]);
+    });
+    await waitFor(() => expect(checkFieldUpdates).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      result.current.field.onChange([secondFile]);
+    });
+    await waitFor(() => expect(checkFieldUpdates).toHaveBeenCalledTimes(2));
+    expect(checkFieldUpdates).toHaveBeenLastCalledWith({
+      document_file: [secondFile],
+    });
   });
 });

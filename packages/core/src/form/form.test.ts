@@ -1,4 +1,4 @@
-import { parseJSFToValidate } from './form';
+import { arePlainValuesEqual, parseJSFToValidate } from './form';
 
 describe('parseJSFToValidate file conversion', () => {
   const fileField = {
@@ -28,5 +28,17 @@ describe('parseJSFToValidate file conversion', () => {
     });
 
     expect(convertFiles).not.toHaveBeenCalled();
+  });
+});
+
+describe('arePlainValuesEqual', () => {
+  it('detects differences involving sparse arrays in either argument order', () => {
+    const sparse = Array(1);
+
+    expect(arePlainValuesEqual(sparse, ['old'])).toBe(false);
+    expect(arePlainValuesEqual(['old'], sparse)).toBe(false);
+    expect(arePlainValuesEqual(sparse, [undefined])).toBe(false);
+    expect(arePlainValuesEqual([undefined], sparse)).toBe(false);
+    expect(arePlainValuesEqual(Array(1), Array(1))).toBe(true);
   });
 });

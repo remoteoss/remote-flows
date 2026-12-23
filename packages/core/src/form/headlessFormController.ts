@@ -1,6 +1,6 @@
 import equal from 'fast-deep-equal';
 import type { ValidationResult } from '@remoteoss/remote-json-schema-form-kit';
-import { parseJSFToValidate } from './form';
+import { clonePlainValues, parseJSFToValidate } from './form';
 import type { FileConverter } from './form';
 import {
   buildHeadlessForm,
@@ -144,7 +144,7 @@ export function createHeadlessFormController(
       activeForm,
       'buildOnce',
       nextValues,
-      convertFiles,
+      passthroughFiles,
     );
     const checkOnIsolatedForm = () => {
       const isolatedForm = buildHeadlessForm(
@@ -176,7 +176,7 @@ export function createHeadlessFormController(
     );
     lastValidated = {
       schema: activeSchema,
-      values: JSON.parse(JSON.stringify(parsedValues)),
+      values: clonePlainValues(parsedValues),
     };
     revision += 1;
     notify();

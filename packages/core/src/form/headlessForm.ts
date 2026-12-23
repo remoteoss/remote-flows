@@ -3,7 +3,7 @@ import {
   modify,
 } from '@remoteoss/remote-json-schema-form-kit';
 import { convertToCents } from '../money';
-import { parseJSFToValidate } from './form';
+import { clonePlainValues, parseJSFToValidate } from './form';
 import type { FileConverter } from './form';
 import type {
   FieldValues,
@@ -112,12 +112,10 @@ export const createHeadlessForm = (
    * We create a deep copy of the field values to avoid modifying the original object.
    * This problem is caused by json-schema-form-v0.
    */
-  const initialValues = JSON.parse(
-    JSON.stringify({
-      ...fieldValues,
-      ...moneyFieldsData,
-    }),
-  );
+  const initialValues = clonePlainValues({
+    ...fieldValues,
+    ...moneyFieldsData,
+  });
 
   return {
     meta: {
@@ -198,11 +196,13 @@ export function buildHeadlessForm(
   });
 }
 
+const passthroughFiles: FileConverter = async (files) => files;
+
 export function parseValuesForValidation(
   form: JSONSchemaFormResultWithFieldsets,
   strategy: HeadlessFormStrategy,
   values: FieldValues,
-  convertFiles: FileConverter,
+  convertFiles: FileConverter = passthroughFiles,
 ): Promise<FieldValues> {
   // buildOnce keeps invisible values on purpose. The fields still hold the
   // visibility of the previous change, so dropping their values would hide

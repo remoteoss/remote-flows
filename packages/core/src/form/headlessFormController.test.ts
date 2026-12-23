@@ -294,7 +294,7 @@ describe('createHeadlessFormController', () => {
     );
   });
 
-  it('passes files through by default and uses config.convertFiles when provided', async () => {
+  it('skips config.convertFiles during validation and uses it when parsing form values', async () => {
     const files = [{ name: 'contract.pdf', id: 'file-1' }];
 
     const defaultController = createHeadlessFormController();
@@ -310,11 +310,91 @@ describe('createHeadlessFormController', () => {
     customController.sync({ schema: structuredClone(fileSchema) });
 
     await customController.handleValidation({ contract: files });
-    expect(convertFiles).toHaveBeenCalledWith(files);
+    expect(convertFiles).not.toHaveBeenCalled();
 
     const parsed = await customController.parseFormValues({ contract: files });
     expect(parsed).toEqual({ contract: [{ name: 'converted.pdf' }] });
-    expect(convertFiles).toHaveBeenCalledTimes(2);
+    expect(convertFiles).toHaveBeenCalledTimes(1);
+    expect(convertFiles).toHaveBeenCalledWith(files);
+  });
+
+  it('preserves non-plain file objects across validation without flattening them', async () => {
+    class MockFile {
+      readonly #name: string;
+      constructor(name: string) {
+        this.#name = name;
+      }
+      get name() {
+        return this.#name;
+      }
+    }
+
+    const file = new MockFile('contract.pdf');
+    const convertFiles = vi.fn().mockResolvedValue([{ name: 'converted.pdf' }]);
+    const controller = createHeadlessFormController({ convertFiles });
+    controller.sync({
+      schema: {
+        ...structuredClone(fileSchema),
+        required: ['contract'],
+      },
+    });
+
+    const result = await controller.handleValidation({ contract: [file] });
+
+    expect(convertFiles).not.toHaveBeenCalled();
+    expect(result?.formErrors).toBeUndefined();
+  });
+
+  it('preserves non-plain file objects when rebuilding from lastValidated after options change', async () => {
+    class MockFile {
+      readonly #name: string;
+      constructor(name: string) {
+        this.#name = name;
+      }
+      get name() {
+        return this.#name;
+      }
+    }
+
+    const schema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        contract: {
+          title: 'Contract',
+          type: 'array',
+          'x-jsf-presentation': { inputType: 'file' },
+        },
+        file_label: {
+          title: 'File label',
+          type: 'string',
+          'x-jsf-presentation': { inputType: 'text' },
+          'x-jsf-logic-computedAttrs': { default: 'contract_name' },
+        },
+      },
+      'x-jsf-logic': {
+        computedValues: {
+          contract_name: { rule: { var: 'contract.0.name' } },
+        },
+      },
+    };
+
+    const file = new MockFile('contract.pdf');
+    const controller = createHeadlessFormController();
+    controller.sync({
+      schema,
+      options: { jsfModify: { fields: { file_label: { title: 'Label 1' } } } },
+    });
+
+    await controller.onValuesChange({ contract: [file] });
+
+    const rebuiltForm = controller.sync({
+      schema,
+      options: { jsfModify: { fields: { file_label: { title: 'Label 2' } } } },
+    });
+
+    expect(findField(rebuiltForm, 'file_label')?.default).toBe('contract.pdf');
+    expect(findField(rebuiltForm, 'file_label')?.label).toBe('Label 2');
   });
 
   it('logs actionable jsfModify warnings only when config.logModifyWarnings is true', () => {
@@ -356,19 +436,7 @@ describe('createHeadlessFormController', () => {
   });
 
   it('returns its own result for a validation superseded by a newer one without touching state', async () => {
-    let resolveFirst!: (value: unknown) => void;
-    let callCount = 0;
-    const convertFiles = vi.fn(() => {
-      callCount += 1;
-      if (callCount === 1) {
-        return new Promise((resolve) => {
-          resolveFirst = resolve;
-        });
-      }
-      return Promise.resolve([{ name: 'second.pdf' }]);
-    });
-
-    const controller = createHeadlessFormController({ convertFiles });
+    const controller = createHeadlessFormController();
     const listener = vi.fn();
     controller.subscribe(listener);
     controller.sync({ schema: structuredClone(fileSchema) });
@@ -382,15 +450,12 @@ describe('createHeadlessFormController', () => {
       contract: [{ name: 'second.pdf' }],
     });
 
-    const secondResult = await secondValidation;
+    const [firstResult, secondResult] = await Promise.all([
+      firstValidation,
+      secondValidation,
+    ]);
+
     expect(secondResult).not.toBeNull();
-    expect(findField(controller.getForm(), 'note')?.isVisible).toBe(false);
-    expect(controller.getRevision()).toBe(1);
-    expect(listener).toHaveBeenCalledTimes(1);
-
-    resolveFirst([{ name: 'first.pdf' }]);
-    const firstResult = await firstValidation;
-
     expect(firstResult).toMatchObject({
       formErrors: { note: expect.any(String) },
     });
@@ -400,19 +465,7 @@ describe('createHeadlessFormController', () => {
   });
 
   it('reports whether a validation result is current so callers can skip a stale one', async () => {
-    let resolveFirst!: (value: unknown) => void;
-    let callCount = 0;
-    const convertFiles = vi.fn(() => {
-      callCount += 1;
-      if (callCount === 1) {
-        return new Promise((resolve) => {
-          resolveFirst = resolve;
-        });
-      }
-      return Promise.resolve([{ name: 'second.pdf' }]);
-    });
-
-    const controller = createHeadlessFormController({ convertFiles });
+    const controller = createHeadlessFormController();
     controller.sync({ schema: structuredClone(fileSchema) });
 
     const first = controller.validate({
@@ -424,9 +477,10 @@ describe('createHeadlessFormController', () => {
       contract: [{ name: 'second.pdf' }],
     });
 
-    expect(await second).toMatchObject({ isCurrent: true });
-    resolveFirst([{ name: 'first.pdf' }]);
-    expect(await first).toMatchObject({
+    const [firstOutcome, secondOutcome] = await Promise.all([first, second]);
+
+    expect(secondOutcome).toMatchObject({ isCurrent: true });
+    expect(firstOutcome).toMatchObject({
       isCurrent: false,
       result: { formErrors: { note: expect.any(String) } },
     });
@@ -453,15 +507,7 @@ describe('createHeadlessFormController', () => {
   });
 
   it('returns a real result for a validation whose form sync replaced mid-validation', async () => {
-    let resolveConversion!: (value: unknown) => void;
-    const convertFiles = vi.fn(
-      () =>
-        new Promise((resolve) => {
-          resolveConversion = resolve;
-        }),
-    );
-
-    const controller = createHeadlessFormController({ convertFiles });
+    const controller = createHeadlessFormController();
     const listener = vi.fn();
     controller.subscribe(listener);
     controller.sync({ schema: structuredClone(fileSchema) });
@@ -472,7 +518,6 @@ describe('createHeadlessFormController', () => {
     });
 
     controller.sync({ schema: structuredClone(fileSchema) });
-    resolveConversion([{ name: 'old.pdf' }]);
 
     expect(await pendingValidation).toMatchObject({
       formErrors: { note: expect.any(String) },
