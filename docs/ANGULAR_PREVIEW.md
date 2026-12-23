@@ -260,7 +260,25 @@ Global Payroll admin onboarding needs a component for `text`, `email`, `number`,
 - `multi-select`: an array of option values. Its value is `''` until the user picks something, so treat `''`, `null` and `undefined` as no selection, and always write an array. Angular Material's `mat-select multiple` does both. A multi-select the user never touched is left out of the request, as in React.
 - `countries`: the chosen option's `value`, a country name, or an array of country names when `meta().multiple` is `true`. A multiple `countries` field starts with `''` before any selection: treat `''`, `null` and `undefined` as no selection, and always write an array. The demo renders a multiple select for those fields and keeps an array value.
 - `checkbox`: `true` or `false`.
-- `tel`: the full international number, for example `+61412345678`. The demo uses a plain `type="tel"` input.
+- `tel`: the full international number, for example `+61412345678`. The demo uses a phone input and a country code picker.
+
+### Phone fields
+
+Import `TelInputDirective` from `@remoteoss/remote-flows-angular` and add it to your field component's `imports` along with `ReactiveFormsModule`:
+
+```html
+<input
+  type="tel"
+  [attr.aria-label]="meta().label"
+  [formControl]="formControl()"
+  [rfTelInput]="meta().options"
+  #tel="rfTelInput"
+/>
+```
+
+The directive removes whitespace from user input and shows only the national number when it recognizes the dial code. Typing `+61 412 345 678` displays `412345678` and stores `+61412345678` in the control. Pre-filled values are displayed without rewriting the control.
+
+Use `tel.countries()` to populate your own picker, `tel.selectedCountry()` to show the current choice and `tel.disabled()` to disable it with the input. Call `tel.selectCountry(country)` when the user picks a country. The picker identifies a country by its `name` and `dialCode` together, since countries can share a code. The directive reads these from the option's `label` and optional `meta.countryCode`; the optional `pattern` supplies any area codes. The demo's `TelField` shows a complete implementation.
 
 ### Authentication
 

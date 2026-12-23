@@ -14,6 +14,11 @@ export type FieldOption = {
   value: string;
   label: string;
   disabled?: boolean;
+  pattern?: string;
+  meta?: {
+    countryCode?: string;
+    [key: string]: unknown;
+  };
 };
 
 export type FieldStatement = {
