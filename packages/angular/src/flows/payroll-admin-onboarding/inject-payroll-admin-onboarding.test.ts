@@ -2227,6 +2227,398 @@ function fieldControl(bag: ReturnType<typeof createGPFlow>, key: string) {
   return bag.fields().find((field) => field.key === key)!.control!;
 }
 
+describe('Global Payroll country picker', () => {
+  const countryField = {
+    type: 'string',
+    title: 'Country',
+    oneOf: [
+      { const: 'PRT', title: 'Portugal' },
+      { const: 'ESP', title: 'Spain' },
+    ],
+  };
+
+  let countriesRequests: number;
+  let basicSchemaRequests: string[];
+  let basicSchemaEmployments: (string | null)[];
+
+  beforeEach(() => {
+    countriesRequests = 0;
+    basicSchemaRequests = [];
+    basicSchemaEmployments = [];
+    server.use(
+      http.get('https://gateway.test/v1/countries', () => {
+        countriesRequests += 1;
+        return HttpResponse.json({
+          data: [
+            { code: 'PRT', name: 'Portugal', eor_onboarding: true },
+            { code: 'ESP', name: 'Spain', eor_onboarding: false },
+          ],
+        });
+      }),
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_basic_information',
+        ({ params, request }) => {
+          basicSchemaRequests.push(String(params.countryCode));
+          basicSchemaEmployments.push(
+            new URL(request.url).searchParams.get('employment_id'),
+          );
+          const field =
+            params.countryCode === 'PRT' ? 'tax_identification_number' : 'nie';
+          return HttpResponse.json({
+            data: {
+              ...basicInformationSchema,
+              properties: {
+                country_code: countryField,
+                [field]: { type: 'string', title: field },
+                ...basicInformationSchema.properties,
+              },
+              'x-jsf-order': ['country_code', field, 'name'],
+              required: ['name', field],
+            },
+          });
+        },
+      ),
+    );
+  });
+
+  it.each(['PRT', 'ESP'])(
+    'submits the basic information for %s after starting without a country',
+    async (country) => {
+      const requests = acceptEmployment();
+      const initialValues = signal<PayrollAdminInitialValues>({
+        basic_information: { name: 'Ada' },
+      });
+      const bag = createGPFlow({
+        countryCode: signal(undefined),
+        initialValues,
+      });
+      await ready(bag);
+
+      expect(bag.fields().map((field) => field.key)).toEqual(['country_code']);
+      expect(countriesRequests).toBe(1);
+      expect(basicSchemaRequests).toEqual([]);
+
+      const picker = fieldControl(bag, 'country_code');
+      picker.setValue('PRT');
+      expect(bag.countryCode()).toBe('PRT');
+      await ready(bag);
+
+      expect(bag.fields().map((field) => field.key)).toEqual([
+        'country_code',
+        'tax_identification_number',
+        'name',
+      ]);
+      expect(basicSchemaRequests).toEqual(['PRT']);
+      fieldControl(bag, 'tax_identification_number').setValue('1234');
+      if (country === 'ESP') {
+        const submitting = bag.onSubmit();
+        fieldControl(bag, 'country_code').setValue('ESP');
+        expect(bag.fields()).toEqual([]);
+        await expect(submitting).resolves.toBeUndefined();
+        await expect(bag.onSubmit()).resolves.toBeUndefined();
+        expect(requests).toEqual([]);
+        await ready(bag);
+
+        expect(bag.fields().map((field) => field.key)).toEqual([
+          'country_code',
+          'nie',
+          'name',
+        ]);
+        expect(basicSchemaRequests).toEqual(['PRT', 'ESP']);
+        fieldControl(bag, 'nie').setValue('5678');
+      }
+
+      picker.setValue(country === 'PRT' ? 'ESP' : 'PRT');
+      initialValues.set({ basic_information: { name: 'Updated default' } });
+      expect(fieldControl(bag, 'country_code').value).toBe(country);
+      expect(bag.countryCode()).toBe(country);
+
+      await bag.onSubmit();
+
+      expect(requests).toEqual([
+        {
+          type: 'global_payroll_employee',
+          country_code: country,
+          engaged_by_entity_slug: 'entity-1',
+          basic_information: {
+            country_code: country,
+            name: 'Ada',
+            ...(country === 'PRT'
+              ? { tax_identification_number: '1234' }
+              : { nie: '5678' }),
+          },
+        },
+      ]);
+
+      await ready(bag);
+      bag.back();
+      await ready(bag);
+      expect(fieldControl(bag, 'country_code').value).toBe(country);
+    },
+  );
+
+  it.each([
+    ['countryCode', 'PRT', 'ESP', 'PRT'],
+    ['the initial country', undefined, 'ESP', 'ESP'],
+    ['the initial country with a blank input', '', 'ESP', 'ESP'],
+  ])(
+    'skips the picker when %s is supplied',
+    async (_, inputCountry, initialCountry, expectedCountry) => {
+      const bag = createGPFlow({
+        countryCode: signal(inputCountry),
+        initialValues: signal({
+          basic_information: { country_code: initialCountry },
+        }),
+      });
+      await ready(bag);
+
+      expect(countriesRequests).toBe(0);
+      expect(basicSchemaRequests).toEqual([expectedCountry]);
+      expect(bag.countryCode()).toBe(expectedCountry);
+      expect(nameControl(bag).value).toBe('');
+    },
+  );
+
+  it('reports a missing country without creating an employment', async () => {
+    const requests = acceptEmployment();
+    const bag = createGPFlow({ countryCode: signal('') });
+    await ready(bag);
+    const picker = fieldControl(bag, 'country_code');
+    expect(bag.countryCode()).toBeUndefined();
+    expect(picker.touched).toBe(false);
+
+    const message = 'Country code is required to create an employment.';
+    await expect(bag.onSubmit()).rejects.toEqual({
+      error: new Error(message),
+      rawError: { message },
+      fieldErrors: [],
+    });
+    expect(bag.submitError()).toEqual({ message, fieldErrors: [] });
+    expect(picker.touched).toBe(true);
+    expect(picker.errors).toEqual({ engine: 'Required field' });
+    expect(requests).toEqual([]);
+  });
+
+  it.each([201, 422])(
+    'keeps the submitted country when a create returns HTTP %i after country edits',
+    async (status) => {
+      const pending: { respond?: () => void } = {};
+      const countries: unknown[] = [];
+      const contractSchemas: { country: string; id: string | null }[] = [];
+      server.use(
+        http.post(
+          'https://gateway.test/v1/employments',
+          async ({ request }) => {
+            const body = (await request.json()) as Record<string, unknown>;
+            countries.push(body.country_code);
+            await new Promise<void>((resolve) => {
+              pending.respond = resolve;
+            });
+            return status === 201
+              ? HttpResponse.json(employmentResponse, { status })
+              : HttpResponse.json(
+                  { errors: { basic_information: { name: ['is taken'] } } },
+                  { status },
+                );
+          },
+        ),
+        http.get(
+          'https://gateway.test/v1/countries/:countryCode/global_payroll_contract_details',
+          ({ params, request }) => {
+            contractSchemas.push({
+              country: String(params.countryCode),
+              id: new URL(request.url).searchParams.get('employment_id'),
+            });
+            return HttpResponse.json({ data: basicInformationSchema });
+          },
+        ),
+      );
+      const countryCode = signal('PRT');
+      const bag = createGPFlow({ countryCode });
+      await ready(bag);
+      fillName(bag);
+      fieldControl(bag, 'tax_identification_number').setValue('1234');
+      const submitted = bag.onSubmit();
+      await vi.waitFor(() => expect(pending.respond).toBeDefined());
+      expect(countries).toEqual(['PRT']);
+
+      const field = fieldControl(bag, 'country_code');
+      field.setValue('ESP');
+      countryCode.set('ESP');
+      TestBed.tick();
+      expect(field.value).toBe('PRT');
+      expect(bag.countryCode()).toBe('PRT');
+      pending.respond?.();
+
+      if (status === 201) {
+        await expect(submitted).resolves.toEqual(employmentResponse);
+        await ready(bag);
+        expect(bag.step()).toBe('contract_details');
+        expect(bag.employmentId()).toBe('employment-1');
+        expect(contractSchemas).toEqual([
+          { country: 'PRT', id: 'employment-1' },
+        ]);
+      } else {
+        await expect(submitted).rejects.toBeDefined();
+        expect(bag.step()).toBe('select_country');
+        expect(bag.submitError()?.message).toBe('name: is taken');
+        expect(nameControl(bag).errors).toBeNull();
+        expect(bag.employmentId()).toBeNull();
+        expect(contractSchemas).toEqual([]);
+      }
+      expect(bag.countryCode()).toBe('PRT');
+    },
+  );
+
+  it('shows an empty picker when the country input is cleared', async () => {
+    const countryCode = signal<string | undefined>('PRT');
+    const bag = createGPFlow({ countryCode });
+    await ready(bag);
+    bag.goToStep('invite');
+    bag.goToStep('select_country');
+
+    countryCode.set(undefined);
+    await ready(bag);
+
+    expect(bag.countryCode()).toBeUndefined();
+    const picker = fieldControl(bag, 'country_code');
+    expect(picker.value).toBe('');
+    picker.setValue('PRT');
+    await ready(bag);
+    expect(bag.countryCode()).toBe('PRT');
+    expect(fieldControl(bag, 'tax_identification_number').value).toBe('');
+  });
+
+  it('clears the previous pick when the external employment changes', async () => {
+    const employmentId = signal('employment-a');
+    const bag = createGPFlow({ countryCode: signal(undefined), employmentId });
+    await ready(bag);
+    fieldControl(bag, 'country_code').setValue('PRT');
+    await ready(bag);
+    expect(basicSchemaEmployments).toContain('employment-a');
+
+    employmentId.set('employment-b');
+    await ready(bag);
+
+    expect(bag.employmentId()).toBe('employment-b');
+    expect(bag.countryCode()).toBeUndefined();
+    expect(bag.fields().map((field) => field.key)).toEqual(['country_code']);
+    expect(fieldControl(bag, 'country_code').value).toBe('');
+    expect(basicSchemaEmployments).not.toContain('employment-b');
+  });
+
+  it('resumes on contract details with a prefilled country', async () => {
+    const bag = createGPFlow({
+      countryCode: signal(undefined),
+      employmentId: signal('employment-existing'),
+      initialValues: signal({ basic_information: { country_code: 'PRT' } }),
+    });
+    await ready(bag);
+
+    expect(bag.countryCode()).toBe('PRT');
+    expect(bag.step()).toBe('contract_details');
+    expect(countriesRequests).toBe(0);
+    expect(basicSchemaRequests).toEqual([]);
+    bag.back();
+    expect(bag.step()).toBe('contract_details');
+  });
+
+  it('hides Back to country selection after saving a resumed flow', async () => {
+    const creates = acceptEmployment();
+    const updates: { id: string; body: unknown }[] = [];
+    server.use(
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/basic-information',
+        async ({ params, request }) => {
+          updates.push({
+            id: String(params.employmentId),
+            body: await request.json(),
+          });
+          return HttpResponse.json(employmentResponse);
+        },
+      ),
+    );
+    const bag = createGPFlow({
+      countryCode: signal(undefined),
+      employmentId: signal('employment-existing'),
+    });
+    await ready(bag);
+    fieldControl(bag, 'country_code').setValue('PRT');
+    await ready(bag);
+    expect(bag.step()).toBe('select_country');
+    fillName(bag);
+    fieldControl(bag, 'tax_identification_number').setValue('1234');
+
+    await bag.onSubmit();
+    await ready(bag);
+    expect(updates).toEqual([
+      {
+        id: 'employment-existing',
+        body: {
+          basic_information: {
+            country_code: 'PRT',
+            name: 'Example',
+            tax_identification_number: '1234',
+          },
+        },
+      },
+    ]);
+    expect(creates).toEqual([]);
+    expect(bag.step()).toBe('contract_details');
+    bag.back();
+    expect(bag.step()).toBe('contract_details');
+  });
+
+  it('keeps the picked country and advances when the partner feeds back the newly created employment ID', async () => {
+    acceptEmployment();
+    const updates: { id: string; body: unknown }[] = [];
+    server.use(
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/basic-information',
+        async ({ params, request }) => {
+          updates.push({
+            id: String(params.employmentId),
+            body: await request.json(),
+          });
+          return HttpResponse.json(employmentResponse);
+        },
+      ),
+    );
+    const employmentId = signal<string | undefined>(undefined);
+    const bag = createGPFlow({
+      countryCode: signal(undefined),
+      employmentId,
+      onSuccess: () => {
+        employmentId.set('employment-1');
+      },
+    });
+    await ready(bag);
+
+    fieldControl(bag, 'country_code').setValue('PRT');
+    await ready(bag);
+    fillName(bag);
+    fieldControl(bag, 'tax_identification_number').setValue('1234');
+
+    await bag.onSubmit();
+    await ready(bag);
+
+    expect(bag.employmentId()).toBe('employment-1');
+    expect(bag.countryCode()).toBe('PRT');
+    expect(bag.step()).toBe('contract_details');
+
+    bag.back();
+    await ready(bag);
+    expect(bag.step()).toBe('select_country');
+    expect(bag.countryCode()).toBe('PRT');
+
+    await bag.onSubmit();
+    await ready(bag);
+    expect(updates).toHaveLength(1);
+    expect(updates[0]?.id).toBe('employment-1');
+    expect(bag.step()).toBe('contract_details');
+  });
+});
+
 describe('Global Payroll initial values', () => {
   it('pre-fills basic information and sends it when submitted without edits', async () => {
     const requests = acceptEmployment();
@@ -2528,7 +2920,7 @@ describe('Global Payroll flow component inputs', () => {
   beforeAll(() => {
     setClassMetadata(PayrollAdminOnboardingFlowComponent, null, null, {
       companyId: signalInputForJit(true),
-      countryCode: signalInputForJit(true),
+      countryCode: signalInputForJit(false),
       legalEntityId: signalInputForJit(false),
       employmentId: signalInputForJit(false),
       initialValues: signalInputForJit(false),
@@ -2548,6 +2940,35 @@ describe('Global Payroll flow component inputs', () => {
     `,
   })
   class DefaultHostComponent {}
+
+  @Component({
+    imports: [PayrollAdminOnboardingFlowComponent],
+    template: `
+      <rf-payroll-admin-onboarding-flow
+        companyId="company-1"
+        legalEntityId="entity-1"
+      />
+    `,
+  })
+  class CountryPickerHostComponent {}
+
+  it('renders the flow component without a country input', async () => {
+    server.use(
+      http.get('https://gateway.test/v1/countries', () =>
+        HttpResponse.json({ data: [{ code: 'PRT', name: 'Portugal' }] }),
+      ),
+    );
+    const fixture = TestBed.createComponent(CountryPickerHostComponent);
+    fixture.detectChanges();
+    const flow = fixture.debugElement.children[0]
+      .componentInstance as PayrollAdminOnboardingFlowComponent;
+    await ready(flow.bag);
+
+    expect(flow.countryCode()).toBeUndefined();
+    expect(flow.bag.fields().map((field) => field.key)).toEqual([
+      'country_code',
+    ]);
+  });
 
   @Component({
     imports: [PayrollAdminOnboardingFlowComponent],

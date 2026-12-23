@@ -1,9 +1,9 @@
 import { createClient } from '../client/client';
 import { RequestError } from '../errors';
+import { countriesOptions } from './countries';
 import {
   createGPEmploymentMutation,
   createGPEmploymentResponseMutation,
-  gpAdminCountriesOptions,
   gpFormSchemaOptions,
   gpOnboardingStepsOptions,
   gpLegalEntitiesOptions,
@@ -720,37 +720,19 @@ describe('toGPStepError', () => {
   });
 });
 
-describe('gpAdminCountriesOptions', () => {
-  it('asks for the list of countries', async () => {
-    const { client, requests } = fakeClient(200, { data: [] });
-
-    await gpAdminCountriesOptions(client).queryFn();
-
-    expect(requests[0].method).toBe('GET');
-    expect(requests[0].url.pathname).toBe('/v1/countries');
-  });
-
-  it('rejects with a RequestError that keeps the status when the API refuses', async () => {
-    const body = { message: 'Unauthorized' };
-    const { client } = fakeClient(401, body);
-
-    const error = await gpAdminCountriesOptions(client)
-      .queryFn()
-      .catch((thrown: unknown) => thrown);
-
-    expect(error).toBeInstanceOf(RequestError);
-    expect(error).toMatchObject({ status: 401, body });
-  });
-});
-
 describe('selectGPCountryOptions', () => {
-  it('gives one option per country, labelled by name with its code as value', () => {
-    const response = {
-      data: { data: [{ name: 'Portugal', code: 'PRT' }] },
-    } as unknown as Parameters<typeof selectGPCountryOptions>[0];
+  it('gives one option per country from the shared query, including countries without EOR onboarding', async () => {
+    const { client } = fakeClient(200, {
+      data: [
+        { name: 'Portugal', code: 'PRT', eor_onboarding: true },
+        { name: 'Spain', code: 'ESP', eor_onboarding: false },
+      ],
+    });
+    const response = await countriesOptions(client, 'gp-admin').queryFn();
 
     expect(selectGPCountryOptions(response)).toEqual([
       { label: 'Portugal', value: 'PRT' },
+      { label: 'Spain', value: 'ESP' },
     ]);
   });
 

@@ -7,7 +7,7 @@
 - **Prototype.** The API will change between alpha releases without a deprecation period.
 - **Narrow scope.** Two flows are covered:
   - Create invoice schedule, for contractors (including invoice preview and API error handling). Updating and skipping schedules are not covered yet.
-  - Global Payroll admin onboarding, as a proof of concept: basic information (creates the employment), contract details, administrative details and the invitation, for one country at a time. Pass `employmentId` and `countryCode` to resume an existing employment from contract details. The employee's own onboarding is not covered yet.
+  - Global Payroll admin onboarding, as a proof of concept: country selection, basic information (creates the employment), contract details, administrative details and the invitation. Pass `employmentId` and `countryCode` to resume an existing employment from contract details. The employee's own onboarding is not covered yet.
 - **Open for changes.** The shape of the package, the field components and the flow API are all still up for discussion. If something is awkward, missing or surprising, we want to hear it.
 - **Not for production yet.** Install it with the `alpha` tag and expect to adapt when we release.
 
@@ -127,6 +127,8 @@ protected async save(flow: PayrollAdminOnboardingFlowComponent) {
 
 `rf-payroll-admin-onboarding-flow` accepts an optional `employmentId` input (`string | undefined`). When both `countryCode` and `employmentId` are provided, country selection is hidden and the flow starts on `contract_details`. Schema requests include `employment_id`, and saves update that employment without creating a new one. Calling `flow.bag.back()` on `contract_details` does nothing.
 
+The `countryCode` input is optional. If you omit it, the flow uses `initialValues.basic_information.country_code` when provided. With neither, the first step shows a country picker, then loads basic information for the country the admin chooses. You can read the active country from `flow.bag.countryCode()`.
+
 ```html
 <rf-payroll-admin-onboarding-flow
   #flow="rfPayrollAdminOnboardingFlow"
@@ -142,7 +144,7 @@ Changing `employmentId` resets the flow to the new employment's starting step an
 
 ### Global Payroll steps
 
-`flow.bag.next()` moves to the step after the current one, `flow.bag.back()` moves to the previous step, and `flow.bag.goToStep(step)` jumps to the given step, like `next`, `back` and `goToStep` in React's admin bag. None of them saves the current form to the API. The steps are `select_country`, `contract_details`, `administrative_details` and `invite`. `select_country` collects basic information and still requires the `countryCode` input; the API form key remains `basic_information`. Submitting it again after going back or calling `goToStep('select_country')` updates the employment the flow created instead of creating a second one. `next()` does nothing on `invite`, and `back()` does nothing on `select_country` or while a submission is running. Values entered on a step are kept when you move away with `onSubmit()`, `next()`, `back()` or `goToStep()` (when not submitting), and restored when you return to that step.
+`flow.bag.next()` moves to the step after the current one, `flow.bag.back()` moves to the previous step, and `flow.bag.goToStep(step)` jumps to the given step, like `next`, `back` and `goToStep` in React's admin bag. None of them saves the current form to the API. The steps are `select_country`, `contract_details`, `administrative_details` and `invite`. `select_country` collects basic information once a country is known; the API form key remains `basic_information`. Submitting it again after going back or calling `goToStep('select_country')` updates the employment the flow created instead of creating a second one. `next()` does nothing on `invite`, and `back()` does nothing on `select_country` or while a submission is running. Values entered on a step are kept when you move away with `onSubmit()`, `next()`, `back()` or `goToStep()` (when not submitting), and restored when you return to that step.
 
 `flow.bag.apiSteps()` exposes the employment's onboarding steps after a successful status response, or `[]` before an employment exists, while the first request is pending or after a status-query failure. Providing `employmentId` or creating the employment starts the first request. `flow.bag.isLoading()` includes this initial steps load, not background status refreshes.
 

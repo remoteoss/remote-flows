@@ -5,6 +5,7 @@ import {
   linkedSignal,
   signal,
   Signal,
+  untracked,
 } from '@angular/core';
 import {
   injectMutation,
@@ -13,6 +14,8 @@ import {
 } from '@tanstack/angular-query-experimental';
 import {
   buildGPAdminSteps,
+  buildGPSelectCountrySchema,
+  countriesOptions,
   createGPEmploymentMutation,
   createStepState,
   employmentOptions,
@@ -30,6 +33,7 @@ import {
   inviteGPEmployeeMutation,
   selectDefaultGPLegalEntityId,
   selectEmployment,
+  selectGPCountryOptions,
   selectGPFormSchema,
   selectGPLegalEntities,
   selectGPOnboardingSteps,
@@ -59,7 +63,7 @@ type FormSchema = ReturnType<typeof selectGPFormSchema>;
 
 type PayrollAdminOnboardingOptions = {
   companyId: Signal<string>;
-  countryCode: Signal<string>;
+  countryCode?: Signal<string | undefined>;
   legalEntityId: Signal<string | undefined>;
   employmentId?: Signal<string | undefined>;
   initialValues?: Signal<PayrollAdminInitialValues | undefined>;
@@ -83,9 +87,14 @@ function initialValuesForStep(
   }
 }
 
+function countryFromValues(values: Record<string, unknown> | undefined) {
+  const country = values?.country_code;
+  return typeof country === 'string' && country ? country : undefined;
+}
+
 export function injectPayrollAdminOnboarding({
   companyId,
-  countryCode,
+  countryCode: providedCountryCode,
   legalEntityId,
   employmentId: initialEmploymentId,
   initialValues,
@@ -95,21 +104,69 @@ export function injectPayrollAdminOnboarding({
   const client = inject(REMOTE_CLIENT);
   const queryClient = inject(QueryClient);
 
-  const inputEmploymentId = computed(() => initialEmploymentId?.() || null);
-  const skipCountry = computed(() =>
-    shouldSkipGPCountrySelection({
-      countryCode: countryCode(),
-      initialEmploymentId: inputEmploymentId() ?? undefined,
-    }),
+  const inputCountryCode = computed(
+    () =>
+      providedCountryCode?.() ||
+      countryFromValues(initialValues?.()?.basic_information),
   );
-  const steps = computed(() => {
-    // A different employment needs fresh steps even when country selection stays hidden.
-    inputEmploymentId();
-    return buildGPAdminSteps(skipCountry());
+  const inputEmploymentId = computed(() => initialEmploymentId?.() || null);
+  const createdEmployment = signal<{ id: string; sessionKey: number } | null>(
+    null,
+  );
+  const employmentSession = linkedSignal<
+    string | null,
+    { id: string | null; key: number; resumedId: string | null }
+  >({
+    source: inputEmploymentId,
+    computation: (nextId, previous) => {
+      if (!previous) {
+        return { id: nextId, key: 0, resumedId: nextId };
+      }
+      const created = untracked(createdEmployment);
+      if (
+        previous.value.id === null &&
+        nextId !== null &&
+        created?.id === nextId &&
+        created.sessionKey === previous.value.key
+      ) {
+        return {
+          id: nextId,
+          key: previous.value.key,
+          resumedId: previous.value.resumedId,
+        };
+      }
+      return { id: nextId, key: previous.value.key + 1, resumedId: nextId };
+    },
   });
-  const state = linkedSignal(() => createStepState(steps()));
+  const sessionKey = computed(() => employmentSession().key);
+  const resumedEmploymentId = computed(() => employmentSession().resumedId);
+  const pickedCountry = linkedSignal(() => {
+    sessionKey();
+    return inputCountryCode();
+  });
+  const savingCountry = linkedSignal({
+    source: sessionKey,
+    computation: (): string | undefined => undefined,
+  });
+  const countryCode = computed(() => savingCountry() ?? pickedCountry());
+
+  const steps = computed(() =>
+    buildGPAdminSteps(
+      shouldSkipGPCountrySelection({
+        countryCode: countryCode(),
+        initialEmploymentId: resumedEmploymentId() ?? undefined,
+      }),
+    ),
+  );
+  const state = linkedSignal(() => {
+    sessionKey();
+    return createStepState(untracked(steps));
+  });
   const step = computed(() => state().currentStep.name);
-  const employmentId = linkedSignal(() => inputEmploymentId());
+  const employmentId = linkedSignal(() => {
+    sessionKey();
+    return resumedEmploymentId();
+  });
   const isValidating = signal(false);
   const isSendingInvite = signal(false);
   const isInvitationAccepted = linkedSignal({
@@ -124,7 +181,7 @@ export function injectPayrollAdminOnboarding({
   }));
 
   const employmentQuery = injectQuery(() => {
-    const id = inputEmploymentId();
+    const id = resumedEmploymentId();
     return {
       ...employmentOptions(client, id ?? ''),
       enabled: Boolean(id),
@@ -135,7 +192,7 @@ export function injectPayrollAdminOnboarding({
 
   const settledEmploymentId = signal<string | null>(null);
   effect(() => {
-    const id = inputEmploymentId();
+    const id = resumedEmploymentId();
     if (id && employmentQuery.isPending()) {
       settledEmploymentId.update((settledId) => (settledId === id ? id : null));
     } else {
@@ -149,13 +206,13 @@ export function injectPayrollAdminOnboarding({
 
   const hasSettledEmployment = computed(
     () =>
-      inputEmploymentId() !== null &&
-      settledEmploymentId() === inputEmploymentId(),
+      resumedEmploymentId() !== null &&
+      settledEmploymentId() === resumedEmploymentId(),
   );
   const isLoadingSavedValues = computed(
     () =>
       isSavedValuesStep() &&
-      inputEmploymentId() !== null &&
+      resumedEmploymentId() !== null &&
       !hasSettledEmployment(),
   );
 
@@ -199,6 +256,18 @@ export function injectPayrollAdminOnboarding({
   );
 
   const currentForm = computed(() => GP_ADMIN_FORM_BY_STEP[step()]);
+  const isSelectCountryPhase = computed(
+    () => step() === 'select_country' && !countryCode(),
+  );
+  const countriesQuery = injectQuery(() => ({
+    ...countriesOptions(client, 'gp-admin'),
+    enabled: isSelectCountryPhase(),
+    select: selectGPCountryOptions,
+  }));
+  const countryPickerSchema = computed(() => {
+    const options = countriesQuery.data();
+    return options ? buildGPSelectCountrySchema(options) : undefined;
+  });
 
   const requestedSchemaKey = computed(() => {
     const form = currentForm();
@@ -213,7 +282,7 @@ export function injectPayrollAdminOnboarding({
 
   const schemaQuery = injectQuery(() => {
     const form = currentForm() ?? 'global_payroll_basic_information';
-    const country = countryCode();
+    const country = countryCode() ?? '';
     const id = employmentId() ?? undefined;
     return {
       ...gpFormSchemaOptions(client, country, form, id),
@@ -238,7 +307,11 @@ export function injectPayrollAdminOnboarding({
   );
 
   const formSchema = computed(() =>
-    isLoadingSavedValues() ? undefined : schema(),
+    isSelectCountryPhase()
+      ? countryPickerSchema()
+      : isLoadingSavedValues()
+        ? undefined
+        : schema(),
   );
   const formKey = computed(
     () => `${step()}:${countryCode()}:${employmentId() ?? ''}`,
@@ -247,17 +320,46 @@ export function injectPayrollAdminOnboarding({
   const store = createFormStore({
     schema: formSchema,
     key: formKey,
-    defaultValues: () => ({
-      ...initialValuesForStep(initialValues?.(), step()),
-      ...savedValuesForStep(),
-    }),
-    draftValues: () => getStepValues(state(), step()),
+    defaultValues: () => {
+      const defaults = initialValuesForStep(initialValues?.(), step());
+      return step() === 'select_country'
+        ? { ...defaults, country_code: countryCode() ?? '' }
+        : { ...defaults, ...savedValuesForStep() };
+    },
+    draftValues: () => {
+      const draft = getStepValues(state(), step());
+      return step() === 'select_country'
+        ? { ...draft, country_code: countryCode() ?? '' }
+        : draft;
+    },
+    onValuesChange: syncFormCountry,
   });
+
+  function syncFormCountry(values: Record<string, unknown>) {
+    if (step() !== 'select_country') {
+      return;
+    }
+    const lockedCountry = savingCountry();
+    if (lockedCountry) {
+      if (values.country_code !== lockedCountry) {
+        store
+          .fields()
+          .find((field) => field.key === 'country_code')
+          ?.control?.setValue(lockedCountry, { emitEvent: false });
+      }
+      return;
+    }
+    const country = countryFromValues(values);
+    if (country && country !== countryCode()) {
+      state.update((current) => setStepFieldValues(current, values));
+      pickedCountry.set(country);
+    }
+  }
 
   const failure = linkedSignal<
     {
       step: PayrollAdminStep;
-      countryCode: string;
+      countryCode: string | undefined;
       employmentId: string | null;
     },
     { error: unknown; form?: GPAdminForm; schema?: FormSchema } | null
@@ -276,7 +378,9 @@ export function injectPayrollAdminOnboarding({
       ? toGPSubmitError(
           current.error,
           current.form,
-          current.schema === schema() ? store.isShownOnField : undefined,
+          current.schema && current.schema === schema()
+            ? store.isShownOnField
+            : undefined,
         )
       : null;
   });
@@ -312,7 +416,11 @@ export function injectPayrollAdminOnboarding({
   );
 
   const loadError = computed(() =>
-    hasSettledSchema() ? (schemaQuery.error() ?? null) : null,
+    isSelectCountryPhase()
+      ? (countriesQuery.error() ?? null)
+      : hasSettledSchema()
+        ? (schemaQuery.error() ?? null)
+        : null,
   );
 
   const isLoading = computed(
@@ -321,17 +429,22 @@ export function injectPayrollAdminOnboarding({
       legalEntitiesQuery.isPending() ||
       onboardingSteps.isLoading() ||
       isLoadingSavedValues() ||
-      (Boolean(currentForm()) && !schema() && !loadError()),
+      (Boolean(currentForm()) && !formSchema() && !loadError()),
   );
 
   async function saveStep(
     submittedStep: PayrollAdminStep,
     values: Record<string, unknown>,
     id: string | null,
+    submittedSessionKey: number,
     isCurrentEmployment: () => boolean,
   ): Promise<unknown> {
     switch (submittedStep) {
       case 'select_country': {
+        const country = countryFromValues(values) ?? countryCode();
+        if (!country) {
+          throw new Error('Country code is required to create an employment.');
+        }
         if (id) {
           const response = await updateBasicInformation.mutateAsync({
             employmentId: id,
@@ -346,11 +459,15 @@ export function injectPayrollAdminOnboarding({
           );
         }
         const created = await createEmployment.mutateAsync({
-          countryCode: countryCode(),
+          countryCode: country,
           legalEntityId: legalEntity,
           basicInformation: values,
         });
         if (isCurrentEmployment()) {
+          createdEmployment.set({
+            id: created.employmentId,
+            sessionKey: submittedSessionKey,
+          });
           employmentId.set(created.employmentId);
         }
         return created.data;
@@ -375,33 +492,63 @@ export function injectPayrollAdminOnboarding({
   }
 
   async function onSubmit() {
-    if (!formSchema() || isSubmitting()) {
+    const activeFormSchema = formSchema();
+    if (!activeFormSchema || isSubmitting()) {
       return;
     }
     const submittedEmploymentId = employmentId();
-    const submittedInputEmploymentId = inputEmploymentId();
-    const isCurrentEmployment = () =>
-      inputEmploymentId() === submittedInputEmploymentId;
+    const submittedSessionKey = sessionKey();
+    const submittedResumedEmploymentId = resumedEmploymentId();
+    const isCurrentEmployment = () => sessionKey() === submittedSessionKey;
     const submittedStep = step();
+    const submittedCountry = countryCode();
+    const submittedInputCountry = inputCountryCode();
     const submittedSchema = schema();
     const submittedForm = currentForm();
     const submittedValues = store.rawValues();
     clearSubmitError();
     isValidating.set(true);
     try {
+      if (submittedStep === 'select_country') {
+        const rawCountry = countryFromValues(submittedValues);
+        if (rawCountry && rawCountry !== submittedCountry) {
+          syncFormCountry(submittedValues);
+          return;
+        }
+      }
       const { hasErrors, values } = await store.submit();
-      if (hasErrors || !isCurrentEmployment()) {
+      if (!isCurrentEmployment() || submittedCountry !== countryCode()) {
         return;
+      }
+      if (submittedStep === 'select_country') {
+        if (step() === submittedStep && activeFormSchema !== formSchema()) {
+          return;
+        }
+        if (!submittedCountry) {
+          throw new Error('Country code is required to create an employment.');
+        }
+      }
+      if (hasErrors) {
+        return;
+      }
+      if (submittedStep === 'select_country') {
+        const parsedCountry = countryFromValues(values);
+        if (parsedCountry && parsedCountry !== submittedCountry) {
+          syncFormCountry(values);
+          return;
+        }
+        savingCountry.set(submittedCountry);
       }
       const data = await saveStep(
         submittedStep,
         values,
         submittedEmploymentId,
+        submittedSessionKey,
         isCurrentEmployment,
       );
       if (
         submittedEmploymentId &&
-        submittedInputEmploymentId &&
+        submittedResumedEmploymentId &&
         (submittedStep === 'contract_details' ||
           submittedStep === 'administrative_details')
       ) {
@@ -431,8 +578,12 @@ export function injectPayrollAdminOnboarding({
       if (!isCurrentEmployment()) {
         return;
       }
-      failure.set({ error, form: submittedForm, schema: submittedSchema });
-      if (submittedSchema === schema()) {
+      const errorSchema =
+        savingCountry() && submittedInputCountry !== inputCountryCode()
+          ? undefined
+          : submittedSchema;
+      failure.set({ error, form: submittedForm, schema: errorSchema });
+      if (errorSchema && errorSchema === schema()) {
         store.showServerErrors(
           toGPSubmitError(error, submittedForm).fieldErrors,
         );
@@ -444,6 +595,13 @@ export function injectPayrollAdminOnboarding({
       }
       throw stepError;
     } finally {
+      if (isCurrentEmployment()) {
+        const country = savingCountry();
+        if (country) {
+          pickedCountry.set(country);
+          savingCountry.set(undefined);
+        }
+      }
       isValidating.set(false);
     }
   }
@@ -568,6 +726,7 @@ export function injectPayrollAdminOnboarding({
 
   return {
     step,
+    countryCode,
     employmentId: employmentId.asReadonly(),
     legalEntityId: resolvedLegalEntityId,
     legalEntities,

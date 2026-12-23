@@ -145,6 +145,7 @@ export {
   gpOnboardingStepsOptions,
   inviteGPEmployeeMutation,
   selectDefaultGPLegalEntityId,
+  selectGPCountryOptions,
   selectGPFormSchema,
   selectGPLegalEntities,
   selectGPOnboardingSteps,
@@ -163,6 +164,7 @@ export {
   GP_ADMIN_FORM_BY_STEP,
   shouldSkipGPCountrySelection,
 } from './domains/gp-admin-onboarding/steps';
+export { buildGPSelectCountrySchema } from './domains/gp-admin-onboarding/selectCountrySchema';
 export {
   buildCreateInvoiceSchedulePayload,
   createInvoiceScheduleMutation,

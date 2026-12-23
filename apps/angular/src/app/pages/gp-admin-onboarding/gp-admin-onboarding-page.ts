@@ -20,7 +20,7 @@ const STEP_TITLES: Record<string, string> = {
     MatProgressSpinnerModule,
   ],
   template: `
-    <h1>Global Payroll onboarding ({{ countryCode }})</h1>
+    <h1>Global Payroll onboarding</h1>
     @if (companyId) {
       <rf-payroll-admin-onboarding-flow
         #flow="rfPayrollAdminOnboardingFlow"
@@ -167,6 +167,6 @@ const STEP_TITLES: Record<string, string> = {
 export class GpAdminOnboardingPage {
   private readonly params = new URLSearchParams(window.location.search);
   protected readonly companyId = this.params.get('companyId') ?? '';
-  protected readonly countryCode = this.params.get('countryCode') ?? 'PRI';
+  protected readonly countryCode = this.params.get('countryCode') || undefined;
   protected readonly stepTitles = STEP_TITLES;
 }
