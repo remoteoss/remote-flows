@@ -22,6 +22,7 @@ export type FieldStatement = {
 };
 
 export type FieldMeta = {
+  name: string;
   label: string;
   hideLabel: boolean;
   description: string | null;
@@ -103,6 +104,7 @@ function toMeta(
 ): FieldMeta {
   const isForced = hasForcedValue(field);
   return {
+    name: field.name,
     label: field.label ?? field.name,
     hideLabel: field.hideLabel === true,
     description: field.description ?? null,

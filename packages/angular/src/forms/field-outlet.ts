@@ -26,7 +26,7 @@ export class FieldOutlet {
   });
 
   protected readonly inputs = computed(() => {
-    const { meta, control, children, array } = this.view();
-    return { meta, control, children, array };
+    const { key, meta, control, children, array } = this.view();
+    return { path: key, meta, control, children, array };
   });
 }

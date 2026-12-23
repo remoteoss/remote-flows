@@ -181,6 +181,7 @@ Pass `money` amounts in cents (API units) — for example `500000` renders as `5
 - Global Payroll admin onboarding: the flow now always calls `GET /v1/companies/{company_id}/legal-entities`, also when you pass `legalEntityId`, and `flow.bag.isLoading()` waits for it. If your proxy allow-lists routes, forward this one.
 - Field components: the `fields` map is keyed by the field's `type`, as in React, and `meta().inputType` is renamed `meta().type`. A select that takes several values now needs a `multi-select` component.
 - Field components: a field whose schema fixes its value has the type `forced-value` instead of its own type, except in a `group-array` row, so provide a `forced-value` component. `meta()` has a new `forcedValue` member.
+- Field components: `FieldComponent` has a new required `path` input and `meta()` has a new `name` member. When rendering a field component directly outside `<rf-field>`, pass `[path]="path()"`; any `FieldMeta` literals need `name`.
 
 ### Writing a field component
 
@@ -189,6 +190,8 @@ Extend `FieldComponent` and render the field with your own markup. It gives you:
 - `meta()`: the field's `label`, `description`, `required`, `multiple` (`true` when the field takes several values, such as a `countries` field), `disabled`, `options` (for selects, multi-selects, countries, radios and tel fields), `type` and `additionalProps` (for example the `currency` of a money field).
 - `formControl()`: the control to bind with `[formControl]`.
 - `visibleError()`: the error message once the field has been touched or the form submitted, otherwise `null`.
+
+`path()` is the field's unique dotted path in the form (`email`, `address.city`, `items.0.amount`), stable for an accessibility `id` and useful to disambiguate nested fields that share a name. `meta().name` is the field's own name in the schema, such as `email` or `city`. To lock a pre-filled field, render it as read-only or non-interactive (for example, show the current value as read-only text, or set `[readonly]` on text inputs) when `meta().name` (or `path()` for nested fields) is in a list you chose — the pre-filled value is still submitted with the form. Don't call `formControl().disable()`: the form store manages the control's disabled state from `meta().disabled`.
 
 ```ts
 import { Component } from '@angular/core';

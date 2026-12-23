@@ -39,6 +39,7 @@ export const FIELD_COMPONENTS = new InjectionToken<FieldComponents>(
 
 @Directive()
 export abstract class FieldComponent {
+  readonly path = input.required<string>();
   readonly meta = input.required<FieldMeta>();
   readonly control = input<AbstractControl | null>(null);
   readonly children = input<FieldView[]>([]);
