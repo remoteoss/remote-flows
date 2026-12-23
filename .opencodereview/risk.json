@@ -8,6 +8,8 @@
   },
   "human_review_paths": [
     ".opencodereview/**",
+    "**/CODE_REVIEW.md",
+    "**/CODE_REVIEW.*.md",
     ".agents/**",
     ".claude/**",
     "AGENTS.md",

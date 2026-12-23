@@ -1,0 +1,3 @@
+## Shared code
+
+Review changed or added code only. Pick the React Query pattern deliberately: a queryOptions factory when consumers vary the select, enabled or staleTime, a custom hook when the transformation is fixed. Never import a function you have not confirmed exists. Mutations follow mutateAsyncOrThrow and isMutationError. Do not add new createHeadlessForm imports. HTML from API responses must go through sanitizeHtml. New API calls start with a core factory and selector, bound in React with withClient or createClientMutation in the flow's api.ts or in src/common/api/ when shared across flows (for example src/common/api/contractor-contract-details.ts); do not call the generated SDK directly from new React code.

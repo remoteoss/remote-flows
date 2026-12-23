@@ -1,0 +1,3 @@
+## Components
+
+Review changed or added code only. Follow the component pattern used by sibling components and keep field renderers overridable through the FormFieldsContext map. Schema-provided strings (extra, description, statement) must render through BaseFormDescription or sanitizeHtml, never as a bare child. Styling must use theme tokens, not hard-coded colors. Report accessibility regressions: missing labels, lost focus handling, keyboard traps. Customizable components are a logic component plus a default presentation component under default/, registered in src/lazy-default-components.ts, with their prop types exported and documented, and public component classes keep the RemoteFlows__ prefix and RemoteFlows_VariantName variants.

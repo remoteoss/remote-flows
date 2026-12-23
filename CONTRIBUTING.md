@@ -48,7 +48,7 @@ In the internal repository:
 - The pipeline runs the checks, the coverage and bundle size reports, the preview deployments, the end-to-end tests, the schema canary (on matching merge requests and on schedule), the nightly end-to-end tests and the schema snapshots. On `main`, it also updates the README badge values, kept in gists on GitHub.
 - An automation account posts the preview seed links on a merge request that has the `seed-preview` label (or comes from a `bump-contract-details` branch) and opens or updates the merge request that updates the schema canary report.
 - Scheduled follow-up jobs open or update an internal ticket when a scheduled run (nightly end-to-end tests, schema canary or schema snapshots) fails, and close it when the run passes again.
-- An automated code reviewer reviews merge requests against the rules in `.opencodereview/` and can approve low-risk changes that do not touch human-review paths.
+- An automated code reviewer reviews merge requests against the rules in `CODE_REVIEW*.md` and can approve low-risk changes that do not touch human-review paths.
 - A release account creates the `v<version>` tag on `main` when `package.json` gets a new version. It creates no other tag: a hotfix tag is created by a maintainer, on the hotfix branch (see [DEVELOPMENT.md](./DEVELOPMENT.md#hotfix-release-from-a-specific-version)).
 - A security scan runs on every merge request and shows as a check.
 - An integration links each merge request to its internal ticket in a comment.
