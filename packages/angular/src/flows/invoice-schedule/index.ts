@@ -19,6 +19,7 @@ export {
 
 export type {
   CreatedInvoiceSchedules,
+  InvoiceScheduleError,
   InvoiceSchedulePayload,
   InvoiceSchedulePreview,
   InvoiceSchedulePreviewResult,

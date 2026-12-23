@@ -8,6 +8,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import {
   CreatedInvoiceSchedules,
+  InvoiceScheduleError,
   InvoiceScheduleFlow,
   InvoiceSchedulePayload,
   InvoiceSchedulePreview,
@@ -55,7 +56,9 @@ import { InvoicePreviewDialog } from './invoice-preview-dialog';
               mat-stroked-button
               rfInvoiceSchedulePreview
               (previewed)="openPreview($event)"
-              (previewFailed)="onPreviewError($event)"
+              (previewFailed)="
+                onPreviewError($event, flow.bag.previewError()?.message)
+              "
             >
               {{
                 flow.bag.isPreviewing()
@@ -111,9 +114,9 @@ export class CreateInvoicePage {
     });
   }
 
-  protected onPreviewError(error: Error) {
+  protected onPreviewError(error: InvoiceScheduleError, message?: string) {
     this.snackBar.open(
-      `Could not preview the invoice: ${error.message}`,
+      `Could not preview the invoice: ${message ?? error.error.message}`,
       'Dismiss',
     );
   }
@@ -126,7 +129,7 @@ export class CreateInvoicePage {
     console.log('onSuccess', response);
   }
 
-  protected onError(error: Error) {
+  protected onError(error: InvoiceScheduleError) {
     console.log('onError', error);
   }
 

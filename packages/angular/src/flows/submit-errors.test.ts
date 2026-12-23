@@ -17,11 +17,24 @@ import {
   QueryClient,
 } from '@tanstack/angular-query-experimental';
 import { http, HttpResponse } from 'msw';
-import type { GPStepError } from '@remoteoss/remote-flows-core';
+import { type GPStepError } from '@remoteoss/remote-flows-core';
 import { createClient } from '@remoteoss/remote-flows-core/client/client';
 import { server } from '@/src/tests/server';
 import { controlState } from '../forms/control-state';
-import { FieldView } from '../forms/field-contract';
+import { FIELD_COMPONENTS, FieldView } from '../forms/field-contract';
+import { FieldOutlet } from '../forms/field-outlet';
+import {
+  InvoiceScheduleFlowComponent,
+  InvoiceScheduleFormComponent,
+  InvoiceSchedulePreviewDirective,
+  RequestError,
+  type InvoiceScheduleError,
+  type SubmitError,
+} from '../index';
+import {
+  injectIdentity,
+  injectMagicLink,
+} from '../magic-link/inject-magic-link';
 import { REMOTE_CLIENT } from '../provide-remote-flows';
 import {
   injectInvoiceSchedule,
@@ -1066,24 +1079,30 @@ describe('invoice schedule submit errors', () => {
     return date.toISOString().slice(0, 10);
   }
 
-  async function createInvoiceScheduleFlow() {
+  function mockInvoiceScheduleLoad() {
     server.use(
-      http.get('https://gateway.test/v1/employments/emp-1', () =>
+      http.get('https://gateway.test/v1/employments/:employmentId', () =>
         HttpResponse.json({
-          data: { employment: { id: 'emp-1', contractor_type: 'standard' } },
+          data: { employment: { contractor_type: 'standard' } },
         }),
       ),
       http.get(
-        'https://gateway.test/v1/contractors/employments/emp-1/contractor-currencies',
+        'https://gateway.test/v1/contractors/employments/:employmentId/contractor-currencies',
         () => HttpResponse.json({ data: [{ code: 'USD' }] }),
       ),
+    );
+  }
+
+  async function createInvoiceScheduleFlow(employmentId = signal('emp-1')) {
+    mockInvoiceScheduleLoad();
+    server.use(
       http.post('https://gateway.test/v1/contractor-invoice-schedules', () =>
         HttpResponse.json({ message: 'Schedule rejected' }, { status: 422 }),
       ),
     );
     const bag = TestBed.runInInjectionContext(() =>
       injectInvoiceSchedule({
-        employmentId: signal('emp-1'),
+        employmentId,
         defaultValues: {
           currency: 'USD',
           periodicity: 'one_time',
@@ -1096,6 +1115,288 @@ describe('invoice schedule submit errors', () => {
     return bag;
   }
 
+  const createUrl = 'https://gateway.test/v1/contractor-invoice-schedules';
+  const previewUrl =
+    'https://gateway.test/v1/employments/:employmentId/contractor-invoices/preview';
+
+  function deferred<T = void>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  @Component({
+    imports: [
+      InvoiceScheduleFlowComponent,
+      InvoiceScheduleFormComponent,
+      InvoiceSchedulePreviewDirective,
+    ],
+    template: `
+      <rf-invoice-schedule-flow
+        employmentId="emp-1"
+        #flow="rfInvoiceScheduleFlow"
+      >
+        <rf-invoice-schedule-form
+          [beforeSubmit]="beforeSubmit"
+          (submitFailed)="submitFailures.push($event)"
+        />
+        <button
+          rfInvoiceSchedulePreview
+          (previewFailed)="
+            previewFailures.push([$event, flow.bag.previewError()])
+          "
+        >
+          Preview
+        </button>
+      </rf-invoice-schedule-flow>
+    `,
+  })
+  class InvoiceScheduleHost {
+    beforeSubmit?: () => void;
+    readonly submitFailures: InvoiceScheduleError[] = [];
+    readonly previewFailures: [InvoiceScheduleError, SubmitError | null][] = [];
+  }
+
+  async function renderInvoiceSchedule(beforeSubmit?: () => void) {
+    mockInvoiceScheduleLoad();
+    setClassMetadata(InvoiceScheduleFlowComponent, null, null, {
+      employmentId: signalInputForJit(true),
+    });
+    setClassMetadata(InvoiceScheduleFormComponent, null, null, {
+      beforeSubmit: signalInputForJit(false),
+      submitFailed: [{ type: Output }],
+    });
+    setClassMetadata(InvoiceSchedulePreviewDirective, null, null, {
+      previewFailed: [{ type: Output }],
+    });
+    setClassMetadata(FieldOutlet, null, null, {
+      view: signalInputForJit(true),
+    });
+    TestBed.overrideComponent(FieldOutlet, {
+      set: {
+        template: '',
+        providers: [{ provide: FIELD_COMPONENTS, useValue: {} }],
+      },
+    });
+    const fixture = TestBed.createComponent(InvoiceScheduleHost);
+    fixture.componentInstance.beforeSubmit = beforeSubmit;
+    fixture.detectChanges();
+    const flow = fixture.debugElement.children[0]
+      .componentInstance as InvoiceScheduleFlowComponent;
+    const { bag } = flow;
+    await ready(bag);
+    controlOf(bag, 'currency').setValue('USD');
+    controlOf(bag, 'periodicity').setValue('one_time');
+    controlOf(bag, 'start_date').setValue(dayFromToday(1));
+    const items = () => bag.fields().find(({ key }) => key === 'items')!.array!;
+    if (!items().rows.length) {
+      items().add();
+    }
+    const item = items().rows[0];
+    item.fields
+      .find(({ key }) => key === 'items.0.description')!
+      .control!.setValue('Services');
+    item.fields
+      .find(({ key }) => key === 'items.0.amount')!
+      .control!.setValue(100);
+    fixture.detectChanges();
+    const element: HTMLElement = fixture.nativeElement;
+    return { element, bag, host: fixture.componentInstance };
+  }
+
+  it('emits submitFailed without sending a request when beforeSubmit throws', async () => {
+    const request = vi.fn(() => HttpResponse.error());
+    server.use(http.post(createUrl, request));
+    const rejection = new Error('Cannot submit this schedule');
+    const { element, bag, host } = await renderInvoiceSchedule(() => {
+      throw rejection;
+    });
+
+    element
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { cancelable: true }));
+
+    await vi.waitFor(() =>
+      expect(host.submitFailures).toEqual([
+        {
+          error: rejection,
+          rawError: { message: rejection.message },
+          fieldErrors: [],
+        },
+      ]),
+    );
+    expect(bag.submitError()).toEqual({
+      message: rejection.message,
+      fieldErrors: [],
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('exposes the preview error synchronously in the previewFailed output on network failure', async () => {
+    server.use(http.post(previewUrl, () => HttpResponse.error()));
+    const { element, host } = await renderInvoiceSchedule();
+
+    element.querySelector('button')!.click();
+
+    await vi.waitFor(() => expect(host.previewFailures).toHaveLength(1));
+    const [[failure, previewError]] = host.previewFailures;
+    expect(failure.error).toBeInstanceOf(RequestError);
+    expect(failure).toEqual({
+      error: failure.error,
+      rawError: expect.any(TypeError),
+      fieldErrors: [],
+    });
+    expect(previewError).toEqual({
+      message: failure.error.message,
+      fieldErrors: [],
+    });
+  });
+
+  it('clears the last submit and preview when employment changes', async () => {
+    const employmentId = signal('emp-1');
+    const bag = await createInvoiceScheduleFlow(employmentId);
+    server.use(
+      http.post(previewUrl, () =>
+        HttpResponse.json({ message: 'Preview rejected' }, { status: 422 }),
+      ),
+    );
+    expect((await bag.onSubmit()).status).toBe('failed');
+    expect((await bag.previewInvoice()).status).toBe('failed');
+
+    employmentId.set('emp-2');
+
+    expect(bag.submitError()).toBeNull();
+    expect(bag.previewError()).toBeNull();
+    expect(bag.result()).toBeNull();
+    expect(bag.previewResult()).toBeNull();
+
+    await ready(bag);
+    server.use(
+      http.post(createUrl, () =>
+        HttpResponse.json({ data: { successes: [{ id: 'schedule-2' }] } }),
+      ),
+      http.post(previewUrl, () =>
+        HttpResponse.json({
+          data: { contractor_invoice_preview: { content: 'cGRm' } },
+        }),
+      ),
+    );
+    expect((await bag.onSubmit()).status).toBe('created');
+    expect((await bag.previewInvoice()).status).toBe('previewed');
+
+    employmentId.set('emp-3');
+
+    expect(bag.createdScheduleId()).toBeNull();
+    expect(bag.preview()).toBeNull();
+  });
+
+  it.each([false, true])(
+    'ignores late submit and preview responses after an employment switch (rejected: %s)',
+    async (rejected) => {
+      const employmentId = signal('emp-1');
+      const bag = await createInvoiceScheduleFlow(employmentId);
+      const oldSubmitStarted = deferred();
+      const oldPreviewStarted = deferred();
+      const newSubmitStarted = deferred();
+      const finishOld = deferred();
+      const finishNew = deferred();
+      const failure = () =>
+        HttpResponse.json({ message: 'Old request rejected' }, { status: 422 });
+      const created = (id: string) =>
+        HttpResponse.json({ data: { successes: [{ id }] } });
+      server.use(
+        http.post(createUrl, async ({ request }) => {
+          const {
+            contractor_invoice_schedules: [schedule],
+          } = (await request.json()) as {
+            contractor_invoice_schedules: { employment_id: string }[];
+          };
+          if (schedule.employment_id === 'emp-1') {
+            oldSubmitStarted.resolve();
+            await finishOld.promise;
+            return rejected ? failure() : created('schedule-1');
+          }
+          newSubmitStarted.resolve();
+          await finishNew.promise;
+          return created('schedule-2');
+        }),
+        http.post(previewUrl, async () => {
+          oldPreviewStarted.resolve();
+          await finishOld.promise;
+          return rejected
+            ? failure()
+            : HttpResponse.json({
+                data: { contractor_invoice_preview: { content: 'cGRm' } },
+              });
+        }),
+      );
+      const oldPreview = bag.previewInvoice();
+      await oldPreviewStarted.promise;
+      const oldSubmit = bag.onSubmit();
+      await oldSubmitStarted.promise;
+
+      try {
+        employmentId.set('emp-2');
+        expect(bag.isSubmitting()).toBe(false);
+        expect(bag.isPreviewing()).toBe(false);
+        await ready(bag);
+        const newSubmit = bag.onSubmit();
+        await newSubmitStarted.promise;
+
+        finishOld.resolve();
+        expect(await oldSubmit).toEqual({ status: 'skipped' });
+        expect(await oldPreview).toEqual({ status: 'skipped' });
+        expect(bag.result()).toBeNull();
+        expect(bag.previewResult()).toBeNull();
+        expect(bag.submitError()).toBeNull();
+        expect(bag.previewError()).toBeNull();
+        expect(bag.isSubmitting()).toBe(true);
+
+        finishNew.resolve();
+        expect((await newSubmit).status).toBe('created');
+        expect(bag.createdScheduleId()).toBe('schedule-2');
+      } finally {
+        finishOld.resolve();
+        finishNew.resolve();
+        await Promise.all([oldSubmit, oldPreview]);
+      }
+    },
+  );
+
+  it.each([false, true])(
+    'skips an awaited beforeSubmit after employment changes (throws: %s)',
+    async (throws) => {
+      const employmentId = signal('emp-1');
+      const bag = await createInvoiceScheduleFlow(employmentId);
+      const started = deferred<InvoiceSchedulePayload>();
+      const finish = deferred();
+      const request = vi.fn(() => HttpResponse.error());
+      server.use(http.post(createUrl, request));
+      const submitting = bag.onSubmit({
+        beforeSubmit: (payload) => {
+          started.resolve(payload);
+          return finish.promise;
+        },
+      });
+      expect((await started.promise).employment_id).toBe('emp-1');
+
+      employmentId.set('emp-2');
+      if (throws) {
+        finish.reject(new Error('Old hook rejected'));
+      } else {
+        finish.resolve();
+      }
+
+      expect(await submitting).toEqual({ status: 'skipped' });
+      expect(request).not.toHaveBeenCalled();
+      expect(bag.submitError()).toBeNull();
+    },
+  );
+
   it('exposes a SubmitError with the API message', async () => {
     const bag = await createInvoiceScheduleFlow();
 
@@ -1104,6 +1405,381 @@ describe('invoice schedule submit errors', () => {
     expect(bag.submitError()).toEqual({
       message: 'Schedule rejected',
       fieldErrors: [],
+    });
+  });
+
+  const apiErrorCases = [
+    {
+      name: 'plain errors map without message',
+      status: 422,
+      body: { errors: { currency: ['is invalid'] } },
+      stepMessage: 'Something went wrong. Please try again later.',
+      submitMessage: 'currency: is invalid',
+      fieldErrors: [
+        {
+          field: 'currency',
+          messages: ['is invalid'],
+          userFriendlyLabel: 'currency',
+        },
+      ],
+    },
+    {
+      name: 'plain errors map with message',
+      status: 422,
+      body: {
+        message: 'Schedule rejected',
+        errors: { currency: ['is invalid'] },
+      },
+      stepMessage: 'Schedule rejected',
+      submitMessage: 'Schedule rejected; currency: is invalid',
+      fieldErrors: [
+        {
+          field: 'currency',
+          messages: ['is invalid'],
+          userFriendlyLabel: 'currency',
+        },
+      ],
+    },
+    {
+      name: 'nested message with param',
+      status: 422,
+      body: {
+        error: {
+          message: {
+            code: 'parameter_value_invalid',
+            message: 'Start date must be in the future',
+            param: 'start_date',
+          },
+        },
+      },
+      stepMessage: 'Something went wrong. Please try again later.',
+      submitMessage: 'start_date: Start date must be in the future',
+      fieldErrors: [
+        {
+          field: 'start_date',
+          messages: ['Start date must be in the future'],
+          userFriendlyLabel: 'start_date',
+        },
+      ],
+    },
+    {
+      name: 'nested message without param',
+      status: 409,
+      body: {
+        error: {
+          message: {
+            code: 'conflict',
+            message: 'Schedule already exists',
+          },
+        },
+      },
+      stepMessage: 'Schedule already exists',
+      submitMessage: 'Schedule already exists',
+      fieldErrors: [],
+    },
+    {
+      name: 'nothing readable',
+      status: 500,
+      body: { error: { message: { code: 'boom' } } },
+      stepMessage: 'Something went wrong. Please try again later.',
+      submitMessage: 'Something went wrong. Please try again later.',
+      fieldErrors: [],
+    },
+  ];
+
+  it.each(apiErrorCases)(
+    'reports $name on create like React',
+    async ({ status, body, stepMessage, submitMessage, fieldErrors }) => {
+      const bag = await createInvoiceScheduleFlow();
+      server.use(
+        http.post('https://gateway.test/v1/contractor-invoice-schedules', () =>
+          HttpResponse.json(body, { status }),
+        ),
+      );
+
+      const outcome = await bag.onSubmit();
+
+      expect(outcome).toEqual({
+        status: 'failed',
+        error: {
+          error: expect.any(Error),
+          rawError: body,
+          fieldErrors,
+        },
+      });
+      if (outcome.status === 'failed') {
+        expect(outcome.error.error.message).toBe(stepMessage);
+      }
+      expect(bag.submitError()).toEqual({
+        message: submitMessage,
+        fieldErrors,
+      });
+    },
+  );
+
+  it('falls back to the generic message on a non-JSON create failure', async () => {
+    const bag = await createInvoiceScheduleFlow();
+    server.use(
+      http.post(
+        'https://gateway.test/v1/contractor-invoice-schedules',
+        () =>
+          new HttpResponse(
+            '<html><body><h1>502 Bad Gateway</h1></body></html>',
+            {
+              status: 502,
+              headers: { 'Content-Type': 'text/html' },
+            },
+          ),
+      ),
+    );
+
+    const outcome = await bag.onSubmit();
+
+    expect(outcome).toEqual({
+      status: 'failed',
+      error: {
+        error: expect.any(Error),
+        rawError: { message: 'Something went wrong. Please try again later.' },
+        fieldErrors: [],
+      },
+    });
+    if (outcome.status === 'failed') {
+      expect(outcome.error.error.message).toBe(
+        'Something went wrong. Please try again later.',
+      );
+    }
+    expect(bag.submitError()).toEqual({
+      message: 'Something went wrong. Please try again later.',
+      fieldErrors: [],
+    });
+  });
+
+  it('reports HTTP 200 bulk failures like React', async () => {
+    const bag = await createInvoiceScheduleFlow();
+    server.use(
+      http.post('https://gateway.test/v1/contractor-invoice-schedules', () =>
+        HttpResponse.json({
+          data: {
+            successes: [],
+            failures: [{ employment_id: 'emp-1', errors: ['failed'] }],
+          },
+        }),
+      ),
+    );
+
+    const outcome = await bag.onSubmit();
+
+    expect(outcome).toEqual({
+      status: 'failed',
+      error: {
+        error: new Error('Failed to create invoice schedule'),
+        rawError: { message: 'Failed to create invoice schedule' },
+        fieldErrors: [],
+      },
+    });
+    expect(bag.submitError()).toEqual({
+      message: 'Failed to create invoice schedule',
+      fieldErrors: [],
+    });
+  });
+
+  it.each(apiErrorCases)(
+    'reports $name on preview like React',
+    async ({ status, body, stepMessage, submitMessage, fieldErrors }) => {
+      const bag = await createInvoiceScheduleFlow();
+      server.use(
+        http.post(
+          'https://gateway.test/v1/employments/emp-1/contractor-invoices/preview',
+          () => HttpResponse.json(body, { status }),
+        ),
+      );
+
+      const outcome = await bag.previewInvoice();
+
+      expect(outcome).toEqual({
+        status: 'failed',
+        error: {
+          error: expect.any(Error),
+          rawError: body,
+          fieldErrors,
+        },
+      });
+      if (outcome.status === 'failed') {
+        expect(outcome.error.error.message).toBe(stepMessage);
+      }
+      expect(bag.previewError()).toEqual({
+        message: submitMessage,
+        fieldErrors,
+      });
+    },
+  );
+
+  it('reports an empty HTTP 200 preview response as a structured error', async () => {
+    const bag = await createInvoiceScheduleFlow();
+    server.use(
+      http.post(
+        'https://gateway.test/v1/employments/emp-1/contractor-invoices/preview',
+        () => HttpResponse.json({ data: {} }),
+      ),
+    );
+
+    const outcome = await bag.previewInvoice();
+
+    expect(outcome).toEqual({
+      status: 'failed',
+      error: {
+        error: new Error('Failed to preview invoice'),
+        rawError: { message: 'Failed to preview invoice' },
+        fieldErrors: [],
+      },
+    });
+    expect(bag.previewError()).toEqual({
+      message: 'Failed to preview invoice',
+      fieldErrors: [],
+    });
+  });
+
+  it('prefers the nested error envelope over an outer summary message', async () => {
+    const bag = await createInvoiceScheduleFlow();
+    const body = {
+      message: 'Outer summary',
+      error: { message: { message: 'Schedule already exists' } },
+    };
+    server.use(
+      http.post('https://gateway.test/v1/contractor-invoice-schedules', () =>
+        HttpResponse.json(body, { status: 422 }),
+      ),
+    );
+
+    const outcome = await bag.onSubmit();
+
+    expect(outcome).toEqual({
+      status: 'failed',
+      error: {
+        error: expect.objectContaining({ message: 'Schedule already exists' }),
+        rawError: body,
+        fieldErrors: [],
+      },
+    });
+    expect(bag.submitError()).toEqual({
+      message: 'Schedule already exists',
+      fieldErrors: [],
+    });
+  });
+
+  it('preserves the API error body on employment and currency load failures', async () => {
+    const nestedWithoutParam = {
+      error: {
+        message: { code: 'forbidden', message: 'Employment forbidden' },
+      },
+    };
+    server.use(
+      http.get('https://gateway.test/v1/employments/emp-1', () =>
+        HttpResponse.json(nestedWithoutParam, { status: 403 }),
+      ),
+      http.get(
+        'https://gateway.test/v1/contractors/employments/emp-1/contractor-currencies',
+        () => HttpResponse.json({ data: [{ code: 'USD' }] }),
+      ),
+    );
+    const bag = TestBed.runInInjectionContext(() =>
+      injectInvoiceSchedule({ employmentId: signal('emp-1') }),
+    );
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(bag.error()).not.toBeNull();
+    });
+
+    expect(bag.error()).toBeInstanceOf(RequestError);
+    expect(bag.error()).toMatchObject({
+      status: 403,
+      message: 'Employment forbidden',
+      body: nestedWithoutParam,
+    });
+  });
+
+  it('preserves field errors in RequestError on currency load failure', async () => {
+    const nestedWithParam = {
+      error: {
+        message: {
+          code: 'parameter_value_invalid',
+          message: 'Invalid employment id',
+          param: 'employment_id',
+        },
+      },
+    };
+    server.use(
+      http.get('https://gateway.test/v1/employments/emp-1', () =>
+        HttpResponse.json({
+          data: { employment: { id: 'emp-1', contractor_type: 'standard' } },
+        }),
+      ),
+      http.get(
+        'https://gateway.test/v1/contractors/employments/emp-1/contractor-currencies',
+        () => HttpResponse.json(nestedWithParam, { status: 422 }),
+      ),
+    );
+    const bag = TestBed.runInInjectionContext(() =>
+      injectInvoiceSchedule({ employmentId: signal('emp-1') }),
+    );
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(bag.error()).not.toBeNull();
+    });
+
+    expect(bag.error()).toBeInstanceOf(RequestError);
+    expect(bag.error()).toMatchObject({
+      status: 422,
+      body: nestedWithParam,
+      errors: { employment_id: ['Invalid employment id'] },
+    });
+  });
+
+  it('preserves API error bodies in injectIdentity and injectMagicLink', async () => {
+    const identityBody = {
+      error: { message: { code: 'unauthorized', message: 'Token expired' } },
+    };
+    const magicLinkBody = {
+      error: {
+        message: {
+          code: 'parameter_value_invalid',
+          message: 'Unknown user',
+          param: 'user_id',
+        },
+      },
+    };
+    server.use(
+      http.get('https://gateway.test/v1/identity/current', () =>
+        HttpResponse.json(identityBody, { status: 401 }),
+      ),
+      http.post('https://gateway.test/v1/magic-link', () =>
+        HttpResponse.json(magicLinkBody, { status: 422 }),
+      ),
+    );
+    const { identity, magicLink } = TestBed.runInInjectionContext(() => ({
+      identity: injectIdentity(),
+      magicLink: injectMagicLink(),
+    }));
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(identity.error()).not.toBeNull();
+    });
+
+    expect(identity.error()).toBeInstanceOf(RequestError);
+    expect(identity.error()).toMatchObject({
+      status: 401,
+      message: 'Token expired',
+      body: identityBody,
+    });
+
+    const thrown = await magicLink
+      .mutateAsync({ path: '/dashboard', user_id: 'u-1' })
+      .catch((err: unknown) => err);
+    expect(thrown).toBeInstanceOf(RequestError);
+    expect(thrown).toMatchObject({
+      status: 422,
+      body: magicLinkBody,
+      errors: { user_id: ['Unknown user'] },
     });
   });
 

@@ -1,6 +1,16 @@
 export { convertFromCents, convertToCents, round } from './money';
-export { RequestError, toSubmitError } from './errors';
-export type { FieldError, NormalizedFieldError, SubmitError } from './errors';
+export {
+  RequestError,
+  toStepError,
+  toSubmitError,
+  unwrapOrThrow,
+} from './errors';
+export type {
+  FieldError,
+  NormalizedFieldError,
+  StepError,
+  SubmitError,
+} from './errors';
 export {
   checkFieldHasForcedValue,
   fieldsetHasVisibleContent,

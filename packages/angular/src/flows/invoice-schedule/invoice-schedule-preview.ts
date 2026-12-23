@@ -1,6 +1,9 @@
 import { Directive, output } from '@angular/core';
 import { injectInvoiceScheduleFlow } from './invoice-schedule-flow';
-import type { InvoiceSchedulePreview } from './inject-invoice-schedule';
+import type {
+  InvoiceScheduleError,
+  InvoiceSchedulePreview,
+} from './inject-invoice-schedule';
 
 @Directive({
   selector: 'button[rfInvoiceSchedulePreview]',
@@ -14,10 +17,13 @@ export class InvoiceSchedulePreviewDirective {
   protected readonly flow = injectInvoiceScheduleFlow();
 
   readonly previewed = output<InvoiceSchedulePreview>();
-  readonly previewFailed = output<Error>();
+  readonly previewFailed = output<InvoiceScheduleError>();
 
   protected async preview() {
     const result = await this.flow.bag.previewInvoice();
+    if (this.flow.bag.previewResult() !== result) {
+      return;
+    }
     if (result.status === 'previewed') {
       this.previewed.emit(result.preview);
     }

@@ -6,7 +6,7 @@
 
 - **Prototype.** The API will change between alpha releases without a deprecation period.
 - **Narrow scope.** Two flows are covered:
-  - Create invoice schedule, for contractors. Previewing, updating and skipping schedules are not, and API errors are not surfaced yet.
+  - Create invoice schedule, for contractors (including invoice preview and API error handling). Updating and skipping schedules are not covered yet.
   - Global Payroll admin onboarding, as a proof of concept: basic information (creates the employment), contract details, administrative details and the invitation, for one country at a time. Pass `employmentId` and `countryCode` to resume an existing employment from contract details. The employee's own onboarding is not covered yet.
 - **Open for changes.** The shape of the package, the field components and the flow API are all still up for discussion. If something is awkward, missing or surprising, we want to hear it.
 - **Not for production yet.** Install it with the `alpha` tag and expect to adapt when we release.
@@ -73,7 +73,7 @@ In Global Payroll admin onboarding, an error that matches a field shows under th
 
 The message and the field errors stay until the user moves to another step, the employment changes or a new `countryCode` changes the form. A new `companyId` or `legalEntityId` doesn't clear them, as in React. For the same employment, a rejection that arrives after the user moved on or the form changed is still reported, with its field errors listed in the message, because they no longer match the fields on screen.
 
-In create invoice schedule, `fieldErrors` is always empty for now.
+In create invoice schedule, `submitError()` and `previewError()` return a `SubmitError` with the API's message and `fieldErrors` (with field errors listed in `message`), matching React. `rf-invoice-schedule-form`'s `submitFailed` output, `rfInvoiceSchedulePreview`'s `previewFailed` output, and the failed outcomes of `onSubmit()` and `previewInvoice()` report an `InvoiceScheduleError` (`{ error, rawError, fieldErrors }`, exported by the package), the same shape React's `onError` receives.
 
 ### Global Payroll step events
 
@@ -189,6 +189,9 @@ Pass `money` amounts in cents (API units) — for example `500000` renders as `5
 - Global Payroll admin onboarding additions: `apiSteps()` and `refetchSteps()` expose onboarding status and a status-only refresh; existing `isComplete()` now reads from `apiSteps()`. `refreshOnboardingStatus()` remains available.
 - Global Payroll admin onboarding: `submitError()` was `string | null`. Replace `{{ error }}` with `{{ error.message }}`.
 - Create invoice schedule: `submitError()` was `Error | null`. `.message` still works, but it is no longer an `Error`, so `instanceof Error` and `.stack` don't.
+- Create invoice schedule: failed `InvoiceScheduleSubmitResult` and `InvoiceSchedulePreviewResult`, `rf-invoice-schedule-form`'s `submitFailed` output and `rfInvoiceSchedulePreview`'s `previewFailed` output now emit an `InvoiceScheduleError` (`{ error, rawError, fieldErrors }`) instead of `Error`, matching React's `onError`. `previewError()` is now `SubmitError | null` instead of `Error | null`. `submitError()` and `previewError()` now include the API's `fieldErrors` (from `errors` maps and nested `param` messages), read nested messages without a `param`, and fall back to `"Something went wrong. Please try again later."` when nothing in an API error body is readable.
+- Invoice schedule load queries and `injectIdentity()` now reject API errors with a `RequestError` instead of `Error("Request failed with status N")`. `injectMagicLink()` now rejects API errors with a `RequestError` instead of `Error("Magic link request failed (N)")`. A successful HTTP 200 response without a URL still throws `Error("Magic link request failed (200)")`.
+- Import `RequestError` from `@remoteoss/remote-flows-angular` to inspect `.status`, `.body` and `.errors`. `.message` uses readable API text when available, including a nested message only when it has no `param`. A nested message with a `param` is a field error, not the request message.
 - Global Payroll admin onboarding: `skipToInvite()` is removed. Use `flow.bag.goToStep('invite')` or `flow.bag.next()`.
 - Global Payroll admin onboarding: `PayrollAdminStep` now uses `select_country` instead of `basic_information` and no longer includes `done`. Replace checks for `step() === 'done'` with `isComplete()` and navigation to `basic_information` with `flow.bag.goToStep('select_country')`.
 - Global Payroll admin onboarding: `sendInvite()` now does nothing after the invitation is accepted, even if onboarding is still incomplete. Read `isInvitationAccepted()` for acceptance and use `refreshOnboardingStatus()` to check completion without another POST. `isComplete()` remains API-derived.
