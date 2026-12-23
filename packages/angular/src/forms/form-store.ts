@@ -1,4 +1,11 @@
-import { computed, effect, Signal, signal, untracked } from '@angular/core';
+import {
+  computed,
+  effect,
+  isDevMode,
+  Signal,
+  signal,
+  untracked,
+} from '@angular/core';
 import {
   AbstractControl,
   FormArray,
@@ -8,20 +15,19 @@ import {
 import {
   createFormEngine,
   getIn,
-  shouldForceLockedDefault,
   type FieldNode,
   type HeadlessFormOptions,
   type NormalizedFieldError,
   type Path,
+  type SettledFieldState,
+  type SettledForm,
 } from '@remoteoss/remote-flows-core';
-import { ENGINE_ERROR } from './control-state';
+import { ENGINE_ERROR, SERVER_ERROR } from './control-state';
 import { ArrayView, FieldView } from './field-contract';
 import { createServerErrors, setControlError } from './server-errors';
 
 type Values = Record<string, unknown>;
 type Schema = Record<string, unknown>;
-
-const MAX_VALIDATION_PASSES = 5;
 
 type CreateFormStoreArgs = {
   schema: Signal<Schema | undefined>;
@@ -136,65 +142,127 @@ function pathOf(control: AbstractControl): Path {
   return path;
 }
 
-function forEachControl(
-  nodes: FieldNode[],
-  group: FormGroup,
-  visit: (node: FieldNode, control: AbstractControl) => void,
-) {
-  for (const node of nodes) {
-    const control = group.controls[node.name];
-    if (!control) {
-      continue;
+function controlAt(group: FormGroup, path: Path): AbstractControl | null {
+  let current: AbstractControl | undefined = group;
+  for (const segment of path) {
+    if (typeof segment === 'number') {
+      current = current instanceof FormArray ? current.at(segment) : undefined;
+    } else {
+      current =
+        current instanceof FormGroup ? current.controls[segment] : undefined;
     }
-    if (node.kind === 'fieldset' && control instanceof FormGroup) {
-      forEachControl(node.children, control, visit);
-    } else if (node.kind === 'array' && node.array) {
-      const { itemFields } = node.array;
-      for (const row of (control as FormArray).controls) {
-        forEachControl(itemFields, row as FormGroup, visit);
-      }
-    } else if (node.kind === 'control') {
-      visit(node, control);
+    if (!current) {
+      return null;
+    }
+  }
+  return current;
+}
+
+function preservingAncestorServerErrors(
+  control: AbstractControl,
+  clearServerError: (control: AbstractControl) => void,
+  action: () => void,
+) {
+  const saved: Array<[AbstractControl, string]> = [];
+  let parent = control.parent;
+  while (parent) {
+    const serverError = parent.errors?.[SERVER_ERROR];
+    if (typeof serverError === 'string') {
+      saved.push([parent, serverError]);
+    }
+    parent = parent.parent;
+  }
+  action();
+  for (const [ancestor, message] of saved) {
+    if (ancestor.enabled) {
+      setControlError(ancestor, SERVER_ERROR, message);
+    } else {
+      clearServerError(ancestor);
     }
   }
 }
 
-function forceLockedDefaults(
-  nodes: FieldNode[],
-  group: FormGroup,
-  values: Values,
+function updateAncestorsSilently(
+  control: AbstractControl,
   clearServerError: (control: AbstractControl) => void,
-): boolean {
-  let forcedValues = false;
-  forEachControl(nodes, group, (node, control) => {
-    const lockedDefault = node.lockedDefault(values);
-    if (shouldForceLockedDefault(control.value, lockedDefault)) {
-      clearServerError(control);
-      control.setValue(lockedDefault, { emitEvent: false });
-      forcedValues = true;
+) {
+  preservingAncestorServerErrors(control, clearServerError, () => {
+    let parent = control.parent;
+    while (parent) {
+      parent.updateValueAndValidity({ onlySelf: true, emitEvent: false });
+      parent = parent.parent;
     }
   });
-  return forcedValues;
+}
+
+function applyForcedValues(
+  group: FormGroup,
+  settled: SettledForm,
+  clearServerError: (control: AbstractControl) => void,
+) {
+  for (const path of settled.forcedPaths) {
+    const control = controlAt(group, path);
+    if (!control) {
+      continue;
+    }
+    clearServerError(control);
+    control.setValue(getIn(settled.values, path), { onlySelf: true });
+    control.markAsDirty();
+    updateAncestorsSilently(control, clearServerError);
+  }
 }
 
 function syncDisabled(
   nodes: FieldNode[],
   group: FormGroup,
-  values: Values,
+  settledFields: Record<string, SettledFieldState>,
   clearServerError: (control: AbstractControl) => void,
+  base = '',
 ) {
-  forEachControl(nodes, group, (node, control) => {
-    const locked = node.meta(values).disabled;
-    if (locked !== control.enabled) {
-      return;
+  for (const node of nodes) {
+    const key = base ? `${base}.${node.name}` : node.name;
+    const control = group.controls[node.name];
+    if (!control) {
+      continue;
     }
-    clearServerError(control);
-    if (locked) {
-      control.disable({ emitEvent: false });
-    } else {
-      control.enable({ emitEvent: false });
+    if (node.kind === 'fieldset' && control instanceof FormGroup) {
+      syncDisabled(
+        node.children,
+        control,
+        settledFields,
+        clearServerError,
+        key,
+      );
+    } else if (
+      node.kind === 'array' &&
+      node.array &&
+      control instanceof FormArray
+    ) {
+      const { itemFields } = node.array;
+      for (const [index, row] of control.controls.entries()) {
+        syncDisabled(
+          itemFields,
+          row as FormGroup,
+          settledFields,
+          clearServerError,
+          `${key}.${index}`,
+        );
+      }
+    } else if (node.kind === 'control') {
+      const locked = settledFields[key]?.locked ?? false;
+      if (locked !== control.enabled) {
+        continue;
+      }
+      clearServerError(control);
+      preservingAncestorServerErrors(control, clearServerError, () => {
+        if (locked) {
+          control.disable({ emitEvent: false });
+        } else {
+          control.enable({ emitEvent: false });
+        }
+      });
     }
-  });
+  }
 }
 
 function applyErrors(control: AbstractControl, errors: Values) {
@@ -222,9 +290,9 @@ export function createFormStore({
   draftValues,
   options,
 }: CreateFormStoreArgs) {
-  const engine = createFormEngine(options);
+  const engine = createFormEngine({ ...options, isDevMode: isDevMode() });
 
-  // Bumped after each validation (which follows every value change) and after a row is added or removed.
+  // Bumped after each settlement (which follows every value change) and after a row is added or removed.
   // fields() reads the raw form values, which are not a signal, so this is what makes it recompute.
   const revision = signal(0);
   let lastKey: unknown;
@@ -261,6 +329,7 @@ export function createFormStore({
       nodes: synced.nodes,
       group,
       parse: synced.parse,
+      settledFields: null as Record<string, SettledFieldState> | null,
       serverErrors: createServerErrors(group, () => fieldControls(fields())),
     };
   });
@@ -270,14 +339,18 @@ export function createFormStore({
     group: FormGroup,
     base: string,
     values: Values,
+    settledFields: Record<string, SettledFieldState> | null,
+    clearSettledFields: () => void,
   ): FieldView[] {
     return nodes.flatMap((node): FieldView[] => {
-      const meta = node.meta(values);
+      const key = base ? `${base}.${node.name}` : node.name;
+      const settled = settledFields?.[key];
+      const meta = settled ? settled.meta : node.meta(values);
+      const visible = settled ? settled.visible : node.isVisible(values);
       // Hidden fields keep their control and value but never reach a partner's components, as in React.
-      if (!node.isVisible(values) || meta.type === 'hidden') {
+      if (!visible || meta.type === 'hidden') {
         return [];
       }
-      const key = base ? `${base}.${node.name}` : node.name;
       const control = group.controls[node.name] ?? null;
 
       if (node.kind === 'fieldset' && control instanceof FormGroup) {
@@ -286,7 +359,14 @@ export function createFormStore({
             key,
             meta,
             control,
-            children: toViews(node.children, control, key, values),
+            children: toViews(
+              node.children,
+              control,
+              key,
+              values,
+              settledFields,
+              clearSettledFields,
+            ),
             array: null,
           },
         ];
@@ -300,6 +380,7 @@ export function createFormStore({
           canAdd:
             config.maxItems === undefined || rows.length < config.maxItems,
           add: () => {
+            clearSettledFields();
             control.push(buildGroup(config.itemFields, config.blankRow()));
             revision.update((count) => count + 1);
           },
@@ -307,10 +388,18 @@ export function createFormStore({
             id: row,
             canRemove: rows.length > config.minItems,
             remove: () => {
+              clearSettledFields();
               control.removeAt(control.controls.indexOf(row));
               revision.update((count) => count + 1);
             },
-            fields: toViews(config.itemFields, row, `${key}.${index}`, values),
+            fields: toViews(
+              config.itemFields,
+              row,
+              `${key}.${index}`,
+              values,
+              settledFields,
+              clearSettledFields,
+            ),
           })),
         };
         return [{ key, meta, control, children: [], array }];
@@ -324,41 +413,42 @@ export function createFormStore({
     revision();
     const current = form();
     return current
-      ? toViews(current.nodes, current.group, '', current.group.getRawValue())
+      ? toViews(
+          current.nodes,
+          current.group,
+          '',
+          current.group.getRawValue(),
+          current.settledFields,
+          () => {
+            current.settledFields = null;
+          },
+        )
       : [];
   });
 
-  async function validateValues(
+  async function settleValues(
     current: NonNullable<ReturnType<typeof form>>,
     submittedValues: Values,
   ) {
-    let rawValues = submittedValues;
-    for (let pass = 1; ; pass++) {
-      const validation = await engine.validate(rawValues);
-      if (!validation?.isCurrent || current !== form()) {
-        return { validation, rawValues };
-      }
-      const forcedValues =
-        pass <= MAX_VALIDATION_PASSES &&
-        forceLockedDefaults(
-          current.nodes,
-          current.group,
-          rawValues,
-          current.serverErrors.clearControl,
-        );
-      if (!forcedValues) {
-        syncDisabled(
-          current.nodes,
-          current.group,
-          rawValues,
-          current.serverErrors.clearControl,
-        );
-        applyErrors(current.group, validation.errors);
-        revision.update((count) => count + 1);
-        return { validation, rawValues };
-      }
-      rawValues = current.group.getRawValue();
+    const settled = await engine.settle(submittedValues);
+    if (!settled?.isCurrent || current !== form()) {
+      return settled;
     }
+    syncDisabled(
+      current.nodes,
+      current.group,
+      settled.fields,
+      current.serverErrors.clearControl,
+    );
+    applyForcedValues(
+      current.group,
+      settled,
+      current.serverErrors.clearControl,
+    );
+    applyErrors(current.group, settled.errors);
+    current.settledFields = settled.fields;
+    revision.update((count) => count + 1);
+    return settled;
   }
 
   async function validate() {
@@ -366,11 +456,8 @@ export function createFormStore({
     if (!current) {
       return {};
     }
-    const { validation } = await validateValues(
-      current,
-      current.group.getRawValue(),
-    );
-    return validation?.isCurrent ? validation.errors : null;
+    const settled = await settleValues(current, current.group.getRawValue());
+    return settled?.isCurrent ? settled.errors : null;
   }
 
   effect((onCleanup) => {
@@ -394,15 +481,14 @@ export function createFormStore({
       return { hasErrors: false, values: {} };
     }
     current.group.markAllAsTouched();
-    const { validation, rawValues } = await validateValues(
-      current,
-      current.group.getRawValue(),
-    );
-    const hasErrors = Object.keys(validation?.errors ?? {}).length > 0;
-    const parse = validation?.parse ?? current.parse;
+    const settled = await settleValues(current, current.group.getRawValue());
+    if (!settled) {
+      return { hasErrors: true, values: {} };
+    }
+    const hasErrors = Object.keys(settled.errors).length > 0;
     return {
       hasErrors,
-      values: hasErrors ? {} : await parse(rawValues),
+      values: hasErrors ? {} : await settled.parse(settled.values),
     };
   }
 

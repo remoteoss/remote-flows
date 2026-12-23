@@ -10,7 +10,6 @@ export {
   isForceValue,
   resolveFieldDynamicProperties,
   resolveGroupArrayFields,
-  shouldForceLockedDefault,
 } from './form/fieldHelpers';
 export type { GroupArrayFields } from './form/fieldHelpers';
 export {
@@ -44,7 +43,13 @@ export type {
   FieldStatement,
 } from './form/fieldTree';
 export { createFormEngine } from './form/formEngine';
-export type { FormEngine, SyncedForm } from './form/formEngine';
+export type {
+  FormEngine,
+  FormEngineOptions,
+  SettledFieldState,
+  SettledForm,
+  SyncedForm,
+} from './form/formEngine';
 export { prettifyFormValues } from './form/prettifyFormValues';
 export {
   getOnboardingInviteMode,

@@ -230,3 +230,811 @@ describe.each([
     });
   });
 });
+
+const yesNo = (title: string) => ({
+  title,
+  type: 'string',
+  oneOf: [
+    { const: 'yes', title: 'Yes' },
+    { const: 'no', title: 'No' },
+  ],
+  'x-jsf-presentation': { inputType: 'radio' },
+});
+
+const sevenSteps = [
+  'step_1',
+  'step_2',
+  'step_3',
+  'step_4',
+  'step_5',
+  'step_6',
+  'step_7',
+];
+
+const longChainSchema = {
+  type: 'object',
+  properties: {
+    approved: yesNo('Approved?'),
+    ...Object.fromEntries(
+      sevenSteps.map((step) => [step, yesNo(`Approved at ${step}?`)]),
+    ),
+  },
+  required: ['step_7'],
+};
+
+const longChainModify = Object.fromEntries(
+  sevenSteps.map((step, index) => [
+    step,
+    {
+      presentation: {
+        calculateDynamicProperties: (values: Record<string, unknown>) =>
+          values[index === 0 ? 'approved' : sevenSteps[index - 1]] === 'yes'
+            ? { readOnly: true, default: 'yes' }
+            : {},
+      },
+    },
+  ]),
+);
+
+const cyclicSchema = {
+  type: 'object',
+  properties: {
+    first: { title: 'First', type: 'string' },
+    second: { title: 'Second', type: 'string' },
+  },
+};
+
+const cyclicModify = {
+  first: {
+    presentation: {
+      calculateDynamicProperties: (values: Record<string, unknown>) => ({
+        readOnly: true,
+        default: values.second === 'yes' ? 'no' : 'yes',
+      }),
+    },
+  },
+  second: {
+    presentation: {
+      calculateDynamicProperties: (values: Record<string, unknown>) => ({
+        readOnly: true,
+        default: values.first === 'yes' ? 'yes' : 'no',
+      }),
+    },
+  },
+};
+
+const nestedFieldsetSchema = {
+  type: 'object',
+  properties: {
+    show_details: yesNo('Show details?'),
+    details: {
+      title: 'Details',
+      type: 'object',
+      properties: {
+        currency: { title: 'Currency', type: 'string' },
+      },
+      'x-jsf-presentation': { inputType: 'fieldset' },
+    },
+  },
+};
+
+const settleGroupArraySchema = {
+  type: 'object',
+  properties: {
+    show_items: yesNo('Show items?'),
+    items: {
+      title: 'Items',
+      type: 'array',
+      'x-jsf-presentation': { inputType: 'group-array' },
+      items: {
+        type: 'object',
+        properties: {
+          label: { title: 'Label', type: 'string' },
+          currency: {
+            title: 'Currency',
+            type: 'string',
+            readOnly: true,
+            default: 'EUR',
+          },
+        },
+      },
+    },
+  },
+};
+
+const conditionalCascadeSchema = {
+  type: 'object',
+  'x-rmt-meta': { jsfVersion: '1' },
+  properties: {
+    trigger: {
+      title: 'Trigger',
+      type: 'string',
+      readOnly: true,
+      default: 'yes',
+      'x-jsf-presentation': { inputType: 'text' },
+    },
+    details: {
+      title: 'Details',
+      type: 'object',
+      'x-jsf-presentation': { inputType: 'fieldset' },
+      properties: {},
+    },
+  },
+  allOf: [
+    {
+      if: {
+        properties: { trigger: { const: 'yes' } },
+        required: ['trigger'],
+      },
+      then: {
+        properties: {
+          details: {
+            properties: {
+              currency: {
+                title: 'Currency',
+                type: 'string',
+                readOnly: true,
+                default: 'EUR',
+                'x-jsf-presentation': { inputType: 'text' },
+              },
+              note: {
+                title: 'Note',
+                type: 'string',
+                'x-jsf-presentation': { inputType: 'text' },
+              },
+            },
+            required: ['note'],
+          },
+        },
+      },
+      else: {
+        properties: {
+          details: false,
+        },
+      },
+    },
+  ],
+};
+
+describe('FormEngine.settle', () => {
+  it('returns null when no schema is synced', async () => {
+    const engine = createFormEngine();
+
+    expect(await engine.settle({ name: 'Ada' })).toBeNull();
+  });
+
+  it('settles a chain of more than five locked fields without hitting a hardcoded cap', async () => {
+    const engine = createFormEngine({
+      jsfModify: { fields: longChainModify },
+    });
+    engine.sync(longChainSchema);
+
+    const settled = await engine.settle({
+      approved: 'yes',
+      step_1: '',
+      step_2: '',
+      step_3: '',
+      step_4: '',
+      step_5: '',
+      step_6: '',
+      step_7: '',
+    });
+
+    expect(settled?.isCurrent).toBe(true);
+    expect(settled?.errors).toEqual({});
+    expect(settled?.values).toEqual({
+      approved: 'yes',
+      step_1: 'yes',
+      step_2: 'yes',
+      step_3: 'yes',
+      step_4: 'yes',
+      step_5: 'yes',
+      step_6: 'yes',
+      step_7: 'yes',
+    });
+    expect(settled?.forcedPaths).toEqual(sevenSteps.map((step) => [step]));
+    expect(settled?.fields.step_7).toMatchObject({
+      visible: true,
+      locked: true,
+    });
+    expect(await settled?.parse(settled.values)).toEqual(settled?.values);
+  });
+
+  it('stops a cyclic lock cascade at controls + 1 passes and warns in dev mode', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      let evaluations = 0;
+      const engine = createFormEngine({
+        jsfModify: {
+          fields: {
+            first: {
+              presentation: {
+                calculateDynamicProperties: (
+                  values: Record<string, unknown>,
+                ) => {
+                  evaluations += 1;
+                  return cyclicModify.first.presentation.calculateDynamicProperties(
+                    values,
+                  );
+                },
+              },
+            },
+            second: cyclicModify.second,
+          },
+        },
+      });
+      engine.sync(cyclicSchema);
+      evaluations = 0;
+
+      const settled = await engine.settle({ first: 'no', second: 'no' });
+
+      expect(settled?.isCurrent).toBe(true);
+      expect(settled?.values).toEqual({ first: 'yes', second: 'yes' });
+      expect(settled?.forcedPaths).toEqual([['first'], ['second']]);
+      expect(settled?.errors).toEqual({});
+      expect(settled?.fields.first).toMatchObject({
+        visible: true,
+        locked: true,
+      });
+      expect(settled?.fields.second).toMatchObject({
+        visible: true,
+        locked: true,
+      });
+      expect(evaluations).toBe(8);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledWith(
+        'Form did not settle after 3 validation passes. Check for cyclic locked defaults.',
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('does not warn on a cycle when isDevMode is false', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      let evaluations = 0;
+      const engine = createFormEngine({
+        isDevMode: false,
+        jsfModify: {
+          fields: {
+            first: {
+              presentation: {
+                calculateDynamicProperties: (
+                  values: Record<string, unknown>,
+                ) => {
+                  evaluations += 1;
+                  return cyclicModify.first.presentation.calculateDynamicProperties(
+                    values,
+                  );
+                },
+              },
+            },
+            second: cyclicModify.second,
+          },
+        },
+      });
+      engine.sync(cyclicSchema);
+      evaluations = 0;
+
+      const settled = await engine.settle({ first: 'no', second: 'no' });
+
+      expect(settled?.isCurrent).toBe(true);
+      expect(settled?.values).toEqual({ first: 'yes', second: 'yes' });
+      expect(settled?.forcedPaths).toEqual([['first'], ['second']]);
+      expect(settled?.errors).toEqual({});
+      expect(evaluations).toBe(8);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('does not force skipped fields while still forcing dynamically hidden fields', async () => {
+    const hiddenLockedSchema = {
+      type: 'object',
+      properties: {
+        invisible_field: { title: 'Invisible', type: 'string' },
+        hidden_flag_field: { title: 'Hidden flag', type: 'string' },
+        deprecated_field: { title: 'Deprecated', type: 'string' },
+        hidden_locked_field: { title: 'Hidden locked', type: 'string' },
+        hidden_const_field: { title: 'Hidden const', type: 'string' },
+        visible_field: { title: 'Visible', type: 'string' },
+      },
+    };
+    const engine = createFormEngine({
+      jsfModify: {
+        fields: {
+          invisible_field: {
+            presentation: {
+              calculateDynamicProperties: () => ({
+                isVisible: false,
+                readOnly: true,
+                default: 'SHOULD_NOT_FORCE',
+              }),
+            },
+          },
+          hidden_flag_field: {
+            presentation: {
+              calculateDynamicProperties: () => ({
+                hidden: true,
+                readOnly: true,
+                default: 'SHOULD_NOT_FORCE',
+              }),
+            },
+          },
+          deprecated_field: {
+            presentation: {
+              calculateDynamicProperties: () => ({
+                deprecated: true,
+                readOnly: true,
+                default: 'SHOULD_NOT_FORCE',
+              }),
+            },
+          },
+          hidden_locked_field: {
+            presentation: {
+              calculateDynamicProperties: () => ({
+                type: 'hidden',
+                readOnly: true,
+                default: 'COMPUTED_LOCKED',
+              }),
+            },
+          },
+          hidden_const_field: {
+            presentation: {
+              calculateDynamicProperties: () => ({
+                type: 'hidden',
+                const: 'COMPUTED_CONST',
+                default: 'COMPUTED_CONST',
+              }),
+            },
+          },
+          visible_field: {
+            presentation: {
+              calculateDynamicProperties: () => ({
+                readOnly: true,
+                default: 'FORCED',
+              }),
+            },
+          },
+        },
+      },
+    });
+    engine.sync(hiddenLockedSchema);
+
+    const settled = await engine.settle({
+      invisible_field: 'original',
+      hidden_flag_field: 'original',
+      deprecated_field: 'original',
+      hidden_locked_field: 'stale',
+      hidden_const_field: 'stale',
+      visible_field: '',
+    });
+
+    expect(settled?.values).toEqual({
+      invisible_field: 'original',
+      hidden_flag_field: 'original',
+      deprecated_field: 'original',
+      hidden_locked_field: 'stale',
+      hidden_const_field: 'COMPUTED_CONST',
+      visible_field: 'FORCED',
+    });
+    expect(settled?.forcedPaths).toEqual([
+      ['hidden_const_field'],
+      ['visible_field'],
+    ]);
+    expect(settled?.fields.invisible_field?.visible).toBe(false);
+    expect(settled?.fields.hidden_flag_field?.visible).toBe(false);
+    expect(settled?.fields.deprecated_field?.visible).toBe(false);
+    expect(settled?.fields.hidden_locked_field).toMatchObject({
+      visible: false,
+      locked: true,
+    });
+    expect(settled?.fields.hidden_locked_field?.meta.type).toBe('hidden');
+    expect(settled?.fields.hidden_const_field).toMatchObject({
+      visible: false,
+      locked: false,
+    });
+    expect(settled?.fields.hidden_const_field?.meta.type).toBe('hidden');
+    expect(settled?.fields.visible_field).toMatchObject({
+      visible: true,
+      locked: true,
+    });
+  });
+
+  it('does not force children of a hidden fieldset and forces them once visible', async () => {
+    const engine = createFormEngine({
+      jsfModify: {
+        fields: {
+          details: {
+            presentation: {
+              calculateDynamicProperties: (
+                values: Record<string, unknown>,
+              ) => ({
+                isVisible: values.show_details === 'yes',
+              }),
+            },
+          },
+          'details.currency': {
+            presentation: {
+              calculateDynamicProperties: () => ({
+                readOnly: true,
+                default: 'EUR',
+              }),
+            },
+          },
+        },
+      },
+    });
+    engine.sync(nestedFieldsetSchema);
+
+    const hidden = await engine.settle({
+      show_details: 'no',
+      details: { currency: 'USD' },
+    });
+
+    expect(hidden?.values).toEqual({
+      show_details: 'no',
+      details: { currency: 'USD' },
+    });
+    expect(hidden?.forcedPaths).toEqual([]);
+    expect(hidden?.fields.details?.visible).toBe(false);
+    expect(hidden?.fields['details.currency']?.visible).toBe(false);
+
+    const shown = await engine.settle({
+      show_details: 'yes',
+      details: { currency: 'USD' },
+    });
+
+    expect(shown?.values).toEqual({
+      show_details: 'yes',
+      details: { currency: 'EUR' },
+    });
+    expect(shown?.forcedPaths).toEqual([['details', 'currency']]);
+    expect(shown?.fields.details?.visible).toBe(true);
+    expect(shown?.fields['details.currency']).toMatchObject({
+      visible: true,
+      locked: true,
+    });
+  });
+
+  it('does not mutate caller values across nested fieldsets and group-array rows', async () => {
+    const engine = createFormEngine({
+      jsfModify: {
+        fields: {
+          items: {
+            presentation: {
+              calculateDynamicProperties: (
+                values: Record<string, unknown>,
+              ) => ({
+                isVisible: values.show_items === 'yes',
+              }),
+            },
+          },
+        },
+      },
+    });
+    engine.sync(settleGroupArraySchema);
+
+    const row0 = { label: 'Bonus 1', currency: 'USD' };
+    const row1 = { label: 'Bonus 2', currency: 'GBP' };
+    const input = { show_items: 'yes', items: [row0, row1] };
+
+    const settled = await engine.settle(input);
+
+    expect(settled?.values).toEqual({
+      show_items: 'yes',
+      items: [
+        { label: 'Bonus 1', currency: 'EUR' },
+        { label: 'Bonus 2', currency: 'EUR' },
+      ],
+    });
+    expect(settled?.forcedPaths).toEqual([
+      ['items', 0, 'currency'],
+      ['items', 1, 'currency'],
+    ]);
+    expect(settled?.fields['items.0.currency']).toMatchObject({
+      visible: true,
+      locked: true,
+    });
+    expect(settled?.fields['items.1.currency']).toMatchObject({
+      visible: true,
+      locked: true,
+    });
+    expect(input.items[0]).toBe(row0);
+    expect(row0.currency).toBe('USD');
+    expect(row1.currency).toBe('GBP');
+
+    const hidden = await engine.settle({
+      show_items: 'no',
+      items: [{ label: 'Bonus 1', currency: 'USD' }],
+    });
+
+    expect(hidden?.values).toEqual({
+      show_items: 'no',
+      items: [{ label: 'Bonus 1', currency: 'USD' }],
+    });
+    expect(hidden?.forcedPaths).toEqual([]);
+    expect(hidden?.fields['items.0.currency']?.visible).toBe(false);
+  });
+
+  it('marks an earlier settle as not current when superseded by a newer one', async () => {
+    const engine = createFormEngine({
+      jsfModify: { fields: longChainModify },
+    });
+    engine.sync(longChainSchema);
+
+    const first = engine.settle({
+      approved: 'yes',
+      step_1: '',
+      step_2: '',
+      step_3: '',
+      step_4: '',
+      step_5: '',
+      step_6: '',
+      step_7: '',
+    });
+    const second = engine.settle({
+      approved: 'no',
+      step_1: '',
+      step_2: '',
+      step_3: '',
+      step_4: '',
+      step_5: '',
+      step_6: '',
+      step_7: '',
+    });
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    expect(firstResult?.isCurrent).toBe(false);
+    expect(firstResult?.errors).toEqual({});
+    expect(firstResult?.values.step_7).toBe('yes');
+    expect(secondResult?.isCurrent).toBe(true);
+    expect(secondResult?.values.step_1).toBe('');
+    expect(secondResult?.errors).toHaveProperty('step_7');
+  });
+
+  it('marks an in-flight settle as not current when superseded by validate without altering live state', async () => {
+    const engine = createFormEngine();
+    const synced = engine.sync(noteSchema, { show_note: 'no' });
+
+    const settledPromise = engine.settle({
+      show_note: 'yes',
+      note: 'Submitted note',
+    });
+    const validationPromise = engine.validate({
+      show_note: 'no',
+      note: 'Ignored note',
+    });
+    const [settled, validation] = await Promise.all([
+      settledPromise,
+      validationPromise,
+    ]);
+
+    expect(settled?.isCurrent).toBe(false);
+    expect(settled?.values).toEqual({
+      show_note: 'yes',
+      note: 'Submitted note',
+    });
+    expect(settled?.errors).toEqual({});
+    expect(settled?.fields.note?.visible).toBe(true);
+    expect(
+      await settled?.parse({ show_note: 'yes', note: 'Submitted note' }),
+    ).toEqual({
+      show_note: 'yes',
+      note: 'Submitted note',
+    });
+    expect(validation?.isCurrent).toBe(true);
+    expect(validation?.errors).toEqual({});
+    expect(
+      await synced?.parse({ show_note: 'no', note: 'Ignored note' }),
+    ).toEqual({
+      show_note: 'no',
+    });
+  });
+
+  it('marks an in-flight settle as not current when superseded by sync without altering live state', async () => {
+    const engine = createFormEngine({
+      jsfModify: { fields: longChainModify },
+    });
+    engine.sync(longChainSchema);
+
+    const settledPromise = engine.settle({
+      approved: 'yes',
+      step_1: '',
+      step_2: '',
+      step_3: '',
+      step_4: '',
+      step_5: '',
+      step_6: '',
+      step_7: '',
+    });
+    const nextSynced = engine.sync(schema);
+    const settled = await settledPromise;
+
+    expect(settled?.isCurrent).toBe(false);
+    expect(settled?.errors).toEqual({});
+    expect(settled?.values.step_7).toBe('yes');
+    expect(settled?.forcedPaths).toEqual(sevenSteps.map((step) => [step]));
+    expect(nextSynced?.nodes.map((node) => node.name)).toEqual(['name']);
+    expect(await engine.validate({ name: '' })).toMatchObject({
+      isCurrent: true,
+      errors: { name: expect.any(String) },
+    });
+  });
+
+  it('seeds isolated settle passes from current values so conditional fieldsets report nested errors', async () => {
+    const conditionalFieldsetSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        show_details: yesNo('Show details?'),
+        details: {
+          title: 'Details',
+          type: 'object',
+          properties: {
+            note: {
+              title: 'Note',
+              type: 'string',
+              'x-jsf-presentation': { inputType: 'text' },
+            },
+          },
+          'x-jsf-presentation': { inputType: 'fieldset' },
+        },
+      },
+      allOf: [
+        {
+          if: {
+            properties: { show_details: { const: 'yes' } },
+            required: ['show_details'],
+          },
+          then: {
+            properties: {
+              details: {
+                required: ['note'],
+              },
+            },
+          },
+          else: {
+            properties: {
+              details: false,
+            },
+          },
+        },
+      ],
+    };
+
+    const engine = createFormEngine();
+    const synced = engine.sync(conditionalFieldsetSchema, {
+      show_details: 'no',
+    });
+
+    const first = engine.settle({
+      show_details: 'yes',
+      details: { note: '' },
+    });
+    const second = engine.settle({
+      show_details: 'no',
+      details: { note: 'Ignored' },
+    });
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    expect(firstResult?.isCurrent).toBe(false);
+    expect(firstResult?.errors).toEqual({
+      details: { note: expect.any(String) },
+    });
+    expect(firstResult?.fields.details?.visible).toBe(true);
+    expect(firstResult?.fields['details.note']?.visible).toBe(true);
+    expect(secondResult?.isCurrent).toBe(true);
+    expect(secondResult?.errors).toEqual({});
+    expect(secondResult?.fields.details?.visible).toBe(false);
+    expect(
+      await synced?.parse({ show_details: 'no', details: { note: 'Ignored' } }),
+    ).toEqual({ show_details: 'no' });
+  });
+
+  it('rebuilds live nodes and pass budget when an earlier forced value unlocks conditional schema defaults', async () => {
+    const engine = createFormEngine();
+    const synced = engine.sync(conditionalCascadeSchema, { trigger: 'no' });
+
+    const settled = await engine.settle({
+      trigger: '',
+      details: { currency: 'USD', note: '' },
+    });
+
+    expect(settled?.isCurrent).toBe(true);
+    expect(settled?.values).toEqual({
+      trigger: 'yes',
+      details: { currency: 'EUR', note: '' },
+    });
+    expect(settled?.forcedPaths).toEqual([
+      ['trigger'],
+      ['details', 'currency'],
+    ]);
+    expect(settled?.errors).toEqual({
+      details: { note: expect.any(String) },
+    });
+    expect(settled?.fields['details.currency']).toMatchObject({
+      visible: true,
+      locked: true,
+    });
+    expect(settled?.fields['details.note']).toMatchObject({
+      visible: true,
+      locked: false,
+    });
+    expect(synced?.nodes.map((node) => node.name)).toEqual([
+      'trigger',
+      'details',
+    ]);
+    expect(synced?.nodes[1]?.children).toEqual([]);
+  });
+
+  it('rebuilds isolated passes and pass budget when an earlier forced value unlocks conditional schema defaults', async () => {
+    const engine = createFormEngine();
+    const synced = engine.sync(conditionalCascadeSchema, { trigger: 'no' });
+
+    const first = engine.settle({
+      trigger: '',
+      details: { currency: 'USD', note: '' },
+    });
+    const second = engine.sync(schema);
+    const firstResult = await first;
+
+    expect(firstResult?.isCurrent).toBe(false);
+    expect(firstResult?.values).toEqual({
+      trigger: 'yes',
+      details: { currency: 'EUR', note: '' },
+    });
+    expect(firstResult?.forcedPaths).toEqual([
+      ['trigger'],
+      ['details', 'currency'],
+    ]);
+    expect(firstResult?.errors).toEqual({
+      details: { note: expect.any(String) },
+    });
+    expect(firstResult?.fields['details.currency']).toMatchObject({
+      visible: true,
+      locked: true,
+    });
+    expect(firstResult?.fields['details.note']).toMatchObject({
+      visible: true,
+      locked: false,
+    });
+    expect(synced?.nodes.map((node) => node.name)).toEqual([
+      'trigger',
+      'details',
+    ]);
+    expect(synced?.nodes[1]?.children).toEqual([]);
+    expect(second?.nodes.map((node) => node.name)).toEqual(['name']);
+  });
+
+  it('handles a form with zero controls cleanly in one pass without warning', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const statementOnlySchema = {
+        type: 'object',
+        properties: {
+          notice: {
+            type: 'string',
+            'x-jsf-presentation': {
+              inputType: 'hidden',
+              statement: { title: 'Notice', description: 'Read carefully' },
+            },
+          },
+        },
+      };
+      const engine = createFormEngine();
+      engine.sync(statementOnlySchema);
+
+      const settled = await engine.settle({});
+
+      expect(settled?.isCurrent).toBe(true);
+      expect(settled?.errors).toEqual({});
+      expect(settled?.forcedPaths).toEqual([]);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+});

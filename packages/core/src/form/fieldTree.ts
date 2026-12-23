@@ -51,6 +51,7 @@ export type FieldNode = {
   kind: 'control' | 'statement' | 'fieldset' | 'array';
   /** True when not skipped; consumers must also filter out controls with meta.type === 'hidden'. */
   isVisible: (values: Record<string, unknown>) => boolean;
+  isSkipped: (values: Record<string, unknown>) => boolean;
   meta: (values: Record<string, unknown>) => FieldMeta;
   lockedDefault: (values: Record<string, unknown>) => unknown;
   children: FieldNode[];
@@ -164,6 +165,7 @@ export function toFieldNodes(
           ? fieldsetHasVisibleContent(resolved, values, resolve)
           : true;
       },
+      isSkipped: (values) => Boolean(isFieldSkipped(resolve(live(), values))),
       meta: (values) =>
         toMeta(
           resolve(live(), values),
