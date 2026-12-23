@@ -26,13 +26,31 @@ describe.each(FORM_SCENARIO_ENGINES)(
 
         expect(
           form.nodes
-            .filter((node) => node.isVisible(values))
+            .filter(
+              (node) =>
+                node.isVisible(values) && node.meta(values).type !== 'hidden',
+            )
             .map((node) => node.name),
         ).toEqual(expected.visibleFields);
         expect(Object.keys(validation?.errors ?? {})).toEqual(
           expected.errorFields,
         );
         expect(await form.parse(values)).toEqual(expected.parsed);
+        const hiddenFields = form.nodes
+          .filter(
+            (node) =>
+              node.kind === 'control' && node.meta(values).type === 'hidden',
+          )
+          .map((node): [string, unknown] => [
+            node.name,
+            node.lockedDefault(values),
+          ])
+          .sort(([left], [right]) => left.localeCompare(right));
+        expect(hiddenFields).toEqual(
+          Object.entries(expected.hiddenFields ?? {}).sort(([left], [right]) =>
+            left.localeCompare(right),
+          ),
+        );
       },
     );
   },

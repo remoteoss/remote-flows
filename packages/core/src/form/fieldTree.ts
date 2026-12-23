@@ -4,6 +4,7 @@ import {
   getBlankRowValues,
   getFieldRenderType,
   isFieldSkipped,
+  isForcedHiddenValue,
   resolveFieldDynamicProperties,
   resolveGroupArrayFields,
 } from './fieldHelpers';
@@ -47,6 +48,7 @@ export type ArrayConfig = {
 export type FieldNode = {
   name: string;
   kind: 'control' | 'statement' | 'fieldset' | 'array';
+  /** True when not skipped; consumers must also filter out controls with meta.type === 'hidden'. */
   isVisible: (values: Record<string, unknown>) => boolean;
   meta: (values: Record<string, unknown>) => FieldMeta;
   lockedDefault: (values: Record<string, unknown>) => unknown;
@@ -143,9 +145,6 @@ export function toFieldNodes(
       return [];
     }
     const isStatement = initial.type === 'hidden' && Boolean(initial.statement);
-    if (initial.type === 'hidden' && !isStatement) {
-      return [];
-    }
 
     const live = () =>
       getFields().find((field) => field.name === initial.name) ?? initial;
@@ -172,8 +171,14 @@ export function toFieldNodes(
         ),
       lockedDefault: (values) => {
         const resolved = resolve(live(), values);
-        if (hasForcedValue(resolved)) {
+        if (
+          hasForcedValue(resolved) ||
+          (!isStatement && isForcedHiddenValue(resolved))
+        ) {
           return resolved.const;
+        }
+        if (!isStatement && resolved.type === 'hidden') {
+          return undefined;
         }
         return isLocked(resolved) ? resolved.default : undefined;
       },

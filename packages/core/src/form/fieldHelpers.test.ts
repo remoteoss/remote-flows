@@ -1,6 +1,7 @@
 import {
   fieldsetHasVisibleContent,
   getBlankRowValues,
+  isForcedHiddenValue,
   resolveGroupArrayFields,
   shouldForceLockedDefault,
 } from './fieldHelpers';
@@ -38,6 +39,47 @@ describe('getBlankRowValues', () => {
 
     expect(getBlankRowValues(fields)).toEqual({ title: '', tags: [] });
   });
+});
+
+describe('isForcedHiddenValue', () => {
+  it('only forces hidden fields whose const matches their default', () => {
+    expect(
+      isForcedHiddenValue({
+        type: 'hidden',
+        const: 'full_time',
+        default: 'full_time',
+      }),
+    ).toBe(true);
+    expect(
+      isForcedHiddenValue({
+        type: 'hidden',
+        const: 'full_time',
+        default: 'part_time',
+      }),
+    ).toBe(false);
+    expect(
+      isForcedHiddenValue({
+        type: 'hidden',
+        const: 'full_time',
+      }),
+    ).toBe(false);
+    expect(
+      isForcedHiddenValue({
+        type: 'text',
+        const: 'full_time',
+        default: 'full_time',
+      }),
+    ).toBe(false);
+  });
+
+  it.each([false, 0, ''])(
+    'forces a matching hidden falsy value %j',
+    (value) => {
+      expect(
+        isForcedHiddenValue({ type: 'hidden', const: value, default: value }),
+      ).toBe(true);
+    },
+  );
 });
 
 describe('shouldForceLockedDefault', () => {

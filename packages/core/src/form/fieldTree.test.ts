@@ -13,10 +13,68 @@ describe('toFieldNodes', () => {
     expect(toFieldNodes(() => fields)).toEqual([]);
   });
 
-  it('gives no node for a hidden field without a statement', () => {
-    const fields = [{ name: 'token', type: 'hidden', inputType: 'hidden' }];
+  it('keeps a hidden control and its forced default without showing it', () => {
+    const fields = [
+      {
+        name: 'work_schedule',
+        type: 'hidden',
+        inputType: 'hidden',
+        const: 'full_time',
+        default: 'full_time',
+      },
+    ];
 
-    expect(toFieldNodes(() => fields)).toEqual([]);
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.kind).toBe('control');
+    expect(node.isVisible({})).toBe(true);
+    expect(node.meta({}).type).toBe('hidden');
+    expect(node.meta({}).forcedValue).toBeNull();
+    expect(node.lockedDefault({})).toBe('full_time');
+  });
+
+  it.each(['disabled', 'readOnly'])(
+    'does not force a hidden schema default when %s without a const',
+    (lockedFlag) => {
+      const fields = [
+        {
+          name: 'ledger_source',
+          type: 'hidden',
+          inputType: 'hidden',
+          default: 'schema_default',
+          [lockedFlag]: true,
+        },
+      ];
+
+      const [node] = toFieldNodes(() => fields);
+
+      expect(node.kind).toBe('control');
+      expect(node.lockedDefault({})).toBeUndefined();
+    },
+  );
+
+  it('keeps a control when its resolved type changes from hidden to text and back', () => {
+    const fields = [
+      {
+        name: 'note',
+        type: 'hidden',
+        inputType: 'hidden',
+        calculateDynamicProperties: (values: Record<string, unknown>) => ({
+          type: values.add_note === 'yes' ? 'text' : 'hidden',
+          isVisible: values.available !== false,
+        }),
+      },
+    ];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.isVisible({})).toBe(true);
+    expect(node.meta({}).type).toBe('hidden');
+    expect(node.isVisible({ add_note: 'yes' })).toBe(true);
+    expect(node.meta({ add_note: 'yes' }).type).toBe('text');
+    expect(node.isVisible({ add_note: 'yes', available: false })).toBe(false);
+    expect(node.isVisible({ add_note: 'no' })).toBe(true);
+    expect(node.meta({ add_note: 'no' }).type).toBe('hidden');
   });
 
   it('gives a statement node for a hidden field with a statement', () => {
@@ -25,6 +83,8 @@ describe('toFieldNodes', () => {
         name: 'notice',
         type: 'hidden',
         inputType: 'hidden',
+        const: 'read',
+        default: 'read',
         statement: { title: 'Heads up', description: 'Read this' },
       },
     ];
@@ -33,6 +93,8 @@ describe('toFieldNodes', () => {
 
     expect(node.kind).toBe('statement');
     expect(node.meta({}).type).toBe('statement');
+    expect(node.isVisible({})).toBe(true);
+    expect(node.lockedDefault({})).toBeUndefined();
   });
 
   it('gives the multi-select type for a select that takes several values', () => {
@@ -126,22 +188,34 @@ describe('toFieldNodes', () => {
     expect(node.lockedDefault({})).toBeNull();
   });
 
-  it('keeps the field type and does not force the value of a field with a fixed value in an array row', () => {
+  it('keeps field types and only forces hidden fixed values in array rows', () => {
     const fields = [
       {
         name: 'payments',
         type: 'group-array',
         inputType: 'group-array',
-        fields: [{ ...textField('currency'), const: 'EUR', default: 'EUR' }],
+        fields: [
+          { ...textField('currency'), const: 'EUR', default: 'EUR' },
+          {
+            name: 'payment_method',
+            type: 'hidden',
+            inputType: 'hidden',
+            const: 'bank_transfer',
+            default: 'bank_transfer',
+          },
+        ],
       },
     ];
 
     const [payments] = toFieldNodes(() => fields);
-    const [currency] = payments.array?.itemFields ?? [];
+    const [currency, paymentMethod] = payments.array?.itemFields ?? [];
 
     expect(currency.meta({}).type).toBe('text');
     expect(currency.meta({}).forcedValue).toBeNull();
     expect(currency.lockedDefault({})).toBeUndefined();
+    expect(paymentMethod.meta({}).type).toBe('hidden');
+    expect(paymentMethod.meta({}).forcedValue).toBeNull();
+    expect(paymentMethod.lockedDefault({})).toBe('bank_transfer');
   });
 
   it('gives the forced-value type for a fieldset child whose value is fixed', () => {
