@@ -242,7 +242,15 @@ export const JsonSchemaPlayground = () => {
                                   : 'bg-red-100 text-red-800'
                               }`}
                             >
-                              {JSON.stringify(result.data, null, 2)}
+                              {JSON.stringify(
+                                result.data,
+                                (_key, value) =>
+                                  typeof value === 'string' &&
+                                  value.length > 200
+                                    ? `${value.slice(0, 80)}... (${value.length} chars)`
+                                    : value,
+                                2,
+                              )}
                             </pre>
                           </div>
                         ),

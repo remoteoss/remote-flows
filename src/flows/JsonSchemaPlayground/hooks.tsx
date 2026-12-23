@@ -56,6 +56,7 @@ export const useJsonSchemaPlayground = (
     form: headlessForm,
     handleValidation,
     onValuesChange,
+    parseFormValues,
   } = useHeadlessForm({
     schema: currentSchemaData.schema,
     strategy: 'buildOnce',
@@ -78,11 +79,12 @@ export const useJsonSchemaPlayground = (
       setState((prev) => ({ ...prev, isSubmitting: true }));
 
       try {
-        await onSubmit?.(values);
+        const parsedValues = await parseFormValues(values);
+        await onSubmit?.(parsedValues);
 
         const result: JsonSchemaPlaygroundResult = {
           success: true,
-          data: values,
+          data: parsedValues,
           timestamp: new Date().toISOString(),
         };
 
@@ -110,7 +112,7 @@ export const useJsonSchemaPlayground = (
         throw error;
       }
     },
-    [onSubmit, onError],
+    [onSubmit, onError, parseFormValues],
   );
 
   // Handle form reset
