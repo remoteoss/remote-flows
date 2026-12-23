@@ -4,16 +4,14 @@ import type { FieldValues } from 'react-hook-form';
 import { getV1CountriesCountryCodeForm } from '@/src/client';
 import { Client } from '@/src/client/client';
 import { useClient } from '@/src/context';
-// oxlint-disable-next-line no-restricted-imports -- TODO: move onto useHeadlessForm, see docs/USE_HEADLESS_FORM_ROLLOUT.md
-import { createHeadlessForm } from '@/src/common/createHeadlessForm';
 import { toOneOf } from '@/src/common/headlessForm';
 import { useHeadlessForm } from '@/src/common/useHeadlessForm';
-import { JSONSchemaFormResultWithFieldsets } from '@/src/flows/types';
 import { countriesOptions } from '@/src/common/api/countries';
 import {
   createGPEmploymentResponseMutation,
   employmentOptions,
   inviteGPEmployeeMutation,
+  selectGPFormSchema,
   updateGPAdministrativeDetailsMutation,
   updateGPBasicInformationMutation,
   updateGPContractDetailsMutation,
@@ -28,13 +26,14 @@ export type GPAdminSchemaType =
 export const useGPFormSchema = (
   countryCode: string | undefined,
   schemaType: GPAdminSchemaType | undefined,
-  fieldValues: FieldValues,
+  initialValues?: FieldValues,
   queryOptions?: { enabled?: boolean; employmentId?: string },
-): ReturnType<typeof useQuery<JSONSchemaFormResultWithFieldsets>> => {
+) => {
   const { client } = useClient();
   const employmentId = queryOptions?.employmentId;
-  return useQuery({
-    queryKey: ['gp-form-schema', countryCode, schemaType, employmentId],
+  const queryKey = ['gp-form-schema', countryCode, schemaType, employmentId];
+  const { data, isLoading } = useQuery({
+    queryKey,
     enabled: !!countryCode && !!schemaType && (queryOptions?.enabled ?? true),
     retry: false,
     queryFn: async () => {
@@ -58,12 +57,18 @@ export const useGPFormSchema = (
       }
       return response;
     },
-    select: ({ data }) =>
-      createHeadlessForm(
-        (data?.data as Record<string, unknown>) || {},
-        fieldValues,
-      ),
+    select: (response) => ({ schema: selectGPFormSchema(response), queryKey }),
   });
+
+  const schema = useMemo(() => (data ? { ...data.schema } : undefined), [data]);
+
+  const headlessForm = useHeadlessForm({
+    schema,
+    initialValues,
+    strategy: 'buildOnce',
+  });
+
+  return { ...headlessForm, isLoading };
 };
 
 export const useGPCountrySelectSchema = () => {
