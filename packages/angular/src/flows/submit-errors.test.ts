@@ -1,7 +1,6 @@
 import '@angular/compiler';
 import {
   Component,
-  Input,
   Output,
   provideZonelessChangeDetection,
   signal,
@@ -20,6 +19,7 @@ import { http, HttpResponse } from 'msw';
 import type { GPStepError } from '@remoteoss/remote-flows-core';
 import { createClient } from '@remoteoss/remote-flows-core/client/client';
 import { server } from '@/src/tests/server';
+import { signalInputForJit } from '../../test-utils/jit';
 import { controlState } from '../forms/control-state';
 import { FieldView } from '../forms/field-contract';
 import { REMOTE_CLIENT } from '../provide-remote-flows';
@@ -654,12 +654,6 @@ describe('Global Payroll step callbacks', () => {
     expect(bag.step()).toBe('invite');
   });
 });
-
-function signalInputForJit(required: boolean) {
-  return [
-    { type: Input, args: [{ isSignal: true, required, transform: undefined }] },
-  ];
-}
 
 describe('Global Payroll flow component outputs', () => {
   beforeAll(() => {

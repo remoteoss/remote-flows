@@ -1,11 +1,19 @@
 export { provideRemoteFlows } from './provide-remote-flows';
 export type {
+  FieldMeta,
+  FieldOption,
+  FieldStatement,
   GPStepError,
   NormalizedFieldError,
   SubmitError,
 } from '@remoteoss/remote-flows-core';
 export { FieldComponent } from './forms/field-contract';
-export type { FieldComponents } from './forms/field-contract';
+export type {
+  ArrayView,
+  FieldComponents,
+  FieldView,
+  RowView,
+} from './forms/field-contract';
 export { FieldOutlet } from './forms/field-outlet';
 export {
   InvoiceScheduleFlow,

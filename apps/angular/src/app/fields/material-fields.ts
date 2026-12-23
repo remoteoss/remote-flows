@@ -162,9 +162,13 @@ export class MultiSelectField extends FieldComponent {
   imports: [MultiSelectField, SelectField],
   template: `
     @if (meta().multiple) {
-      <app-multi-select-field [meta]="meta()" [control]="control()" />
+      <app-multi-select-field
+        [path]="path()"
+        [meta]="meta()"
+        [control]="control()"
+      />
     } @else {
-      <app-select-field [meta]="meta()" [control]="control()" />
+      <app-select-field [path]="path()" [meta]="meta()" [control]="control()" />
     }
   `,
 })

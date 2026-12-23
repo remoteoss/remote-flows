@@ -136,6 +136,14 @@ describe('toFieldNodes', () => {
     ]);
   });
 
+  it('gives the field name in its meta', () => {
+    const fields = [textField('email')];
+
+    const [node] = toFieldNodes(() => fields);
+
+    expect(node.meta({}).name).toBe('email');
+  });
+
   it('gives the field type, not its input type', () => {
     const fields = [{ name: 'salary', type: 'text', inputType: 'money' }];
 
