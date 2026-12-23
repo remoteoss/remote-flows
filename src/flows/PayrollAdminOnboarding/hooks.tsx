@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FieldValues } from 'react-hook-form';
 import {
   useGPOnboardingSteps,
@@ -10,7 +10,6 @@ import type { PayrollAdminOnboardingFlowProps } from '@/src/flows/PayrollAdminOn
 import { useEmploymentQuery } from '@/src/common/api/employment';
 import { useErrorReporting } from '@/src/components/error-handling/useErrorReporting';
 import { mutationToPromise } from '@/src/lib/mutations';
-import { parseJSFToValidate } from '@/src/components/form/utils';
 import { toAdminFormValues } from '@/src/flows/PayrollAdminOnboarding/utils';
 import {
   useGPFormSchema,
@@ -78,10 +77,16 @@ export const usePayrollAdminOnboarding = ({
   const initialValuesCountryCode = (
     initialValues?.basic_information as { country_code?: string } | undefined
   )?.country_code;
+  const startingCountryCode = initialCountryCode ?? initialValuesCountryCode;
 
   const [internalCountryCode, setInternalCountryCode] = useState<
     string | undefined
-  >(initialCountryCode ?? initialValuesCountryCode);
+  >(startingCountryCode);
+  const [countrySwitch, setCountrySwitch] = useState<{
+    step: AdminStepKey;
+    countryCode: string;
+    values: FieldValues;
+  }>();
 
   // Only skip country selection when resuming an existing employment — both
   // country and employmentId must be known upfront. Providing only countryCode
@@ -103,6 +108,9 @@ export const usePayrollAdminOnboarding = ({
   const onStepChange = useCallback(
     (step: Step<AdminStepKey>) => {
       updateErrorContext({ step: step.name });
+      setCountrySwitch((snapshot) =>
+        snapshot?.step === step.name ? snapshot : undefined,
+      );
     },
     [updateErrorContext],
   );
@@ -163,18 +171,41 @@ export const usePayrollAdminOnboarding = ({
     [savedSection],
   );
 
-  const savedStepValues = {
-    ...(initialValues?.[
-      currentStep === 'select_country' ? 'basic_information' : currentStep
-    ] as FieldValues | undefined),
-    ...savedApiValues,
-    ...(stepState.values?.[currentStep] as FieldValues | undefined),
-  };
+  const partnerStepValues = initialValues?.[
+    currentStep === 'select_country' ? 'basic_information' : currentStep
+  ] as FieldValues | undefined;
+  const selectedCountryCode =
+    currentStep === 'select_country' &&
+    internalCountryCode !== startingCountryCode
+      ? internalCountryCode
+      : undefined;
+  const draftStepValues = stepState.values?.[currentStep];
+  const countrySwitchValues =
+    countrySwitch?.step === currentStep &&
+    countrySwitch.countryCode === internalCountryCode
+      ? countrySwitch.values
+      : undefined;
+  const draftValues = useMemo(() => {
+    if (!selectedCountryCode && !countrySwitchValues) {
+      return draftStepValues;
+    }
+    return {
+      ...draftStepValues,
+      ...countrySwitchValues,
+      ...(selectedCountryCode ? { country_code: selectedCountryCode } : {}),
+    };
+  }, [draftStepValues, countrySwitchValues, selectedCountryCode]);
 
-  const currentSchemaQuery = useGPFormSchema(
+  const {
+    form: gpForm,
+    isLoading: isLoadingGPForm,
+    handleValidation: handleGPValidation,
+    onValuesChange: onGPValuesChange,
+    parseFormValues: parseGPFormValues,
+  } = useGPFormSchema(
     internalCountryCode,
     schemaTypeByStep[currentStep],
-    { ...savedStepValues, ...fieldValues },
+    savedApiValues,
     {
       employmentId:
         currentStep !== 'select_country' ? internalEmploymentId : undefined,
@@ -185,12 +216,45 @@ export const usePayrollAdminOnboarding = ({
   // is chosen, then switch to the basic-information schema.
   const isSelectCountryPhase =
     currentStep === 'select_country' && !internalCountryCode;
-  const currentSchema = isSelectCountryPhase
-    ? countrySelectForm
-    : currentSchemaQuery.data;
+
+  const syncedFormRef = useRef<typeof gpForm>(null);
+
+  // useHeadlessForm is seeded strictly with API-unit savedApiValues (cents).
+  // Replay display-unit partner/draft/country-switch values through
+  // onValuesChange once per newly built form so parseJSFToValidate owns all
+  // display-to-API conversions (including nested and conditional money fields).
+  useEffect(() => {
+    if (!gpForm || isSelectCountryPhase) {
+      syncedFormRef.current = null;
+      return;
+    }
+    if (syncedFormRef.current === gpForm) {
+      return;
+    }
+    syncedFormRef.current = gpForm;
+    if (!partnerStepValues && !draftValues) {
+      return;
+    }
+    void onGPValuesChange({
+      ...partnerStepValues,
+      ...toAdminFormValues(savedApiValues, gpForm.fields),
+      ...draftValues,
+    });
+  }, [
+    gpForm,
+    isSelectCountryPhase,
+    partnerStepValues,
+    savedApiValues,
+    draftValues,
+    onGPValuesChange,
+  ]);
+  const currentForm = isSelectCountryPhase ? countrySelectForm : gpForm;
   const isLoadingSchema = isSelectCountryPhase
     ? isLoadingCountrySelect
-    : currentSchemaQuery.isLoading;
+    : isLoadingGPForm;
+  const handleValidation = isSelectCountryPhase
+    ? handleCountrySelectValidation
+    : handleGPValidation;
 
   // Saved money comes back in cents, so it only becomes a form default once
   // the step's schema says which fields are money.
@@ -202,7 +266,7 @@ export const usePayrollAdminOnboarding = ({
       ...initialValues,
       [currentStep]: {
         ...(initialValues?.[currentStep] as FieldValues | undefined),
-        ...toAdminFormValues(savedApiValues, currentSchemaQuery.data?.fields),
+        ...toAdminFormValues(savedApiValues, gpForm?.fields),
       },
     };
   }, [
@@ -210,7 +274,7 @@ export const usePayrollAdminOnboarding = ({
     isSavedValuesStep,
     currentStep,
     savedApiValues,
-    currentSchemaQuery.data?.fields,
+    gpForm?.fields,
   ]);
 
   const isLoadingSavedValues =
@@ -261,28 +325,23 @@ export const usePayrollAdminOnboarding = ({
       setFieldValues(values);
       const countryCode = values.country_code as string | undefined;
       if (countryCode && countryCode !== internalCountryCode) {
+        setCountrySwitch({
+          step: currentStep,
+          countryCode,
+          values: { ...values },
+        });
         setInternalCountryCode(countryCode);
+      } else if (!isSelectCountryPhase) {
+        void onGPValuesChange(values);
       }
     },
-    [internalCountryCode, setFieldValues],
-  );
-
-  const handleValidation = useCallback(
-    async (values: FieldValues) => {
-      if (isSelectCountryPhase) {
-        return handleCountrySelectValidation(values);
-      }
-      if (!currentSchema) {
-        return null;
-      }
-      const parsedValues = await parseJSFToValidate(
-        values,
-        currentSchema.fields,
-        { isPartialValidation: false },
-      );
-      return currentSchema.handleValidation(parsedValues);
-    },
-    [isSelectCountryPhase, handleCountrySelectValidation, currentSchema],
+    [
+      currentStep,
+      internalCountryCode,
+      isSelectCountryPhase,
+      onGPValuesChange,
+      setFieldValues,
+    ],
   );
 
   const parseFormValues = useCallback(
@@ -290,14 +349,14 @@ export const usePayrollAdminOnboarding = ({
       if (isSelectCountryPhase) {
         return parseCountrySelectFormValues(values);
       }
-      if (!currentSchema) {
-        return values;
-      }
-      return parseJSFToValidate(values, currentSchema.fields, {
-        isPartialValidation: false,
-      });
+      return gpForm ? parseGPFormValues(values) : values;
     },
-    [isSelectCountryPhase, parseCountrySelectFormValues, currentSchema],
+    [
+      isSelectCountryPhase,
+      parseCountrySelectFormValues,
+      gpForm,
+      parseGPFormValues,
+    ],
   );
 
   const onSubmit = useCallback(
@@ -429,8 +488,8 @@ export const usePayrollAdminOnboarding = ({
     options,
     apiSteps,
     refetchSteps,
-    fields: currentSchema?.fields ?? [],
-    meta: (currentSchema?.meta ??
+    fields: currentForm?.fields ?? [],
+    meta: (currentForm?.meta ??
       {}) as JSONSchemaFormResultWithFieldsets['meta'],
     fieldValues,
     setFieldValues: handleFieldValues,
