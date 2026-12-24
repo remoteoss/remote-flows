@@ -258,6 +258,7 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
       initialValues: signal({
         contract_details: {
           job_title: 'Partner title',
+          annual_salary: 9000,
           work_email: 'ada@example.com',
         },
       }),
@@ -265,6 +266,7 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
     await ready(bag);
 
     expect(control(bag, 'job_title').value).toBe('Payroll analyst');
+    expect(control(bag, 'annual_salary').value).toBe(5000);
     expect(control(bag, 'work_email').value).toBe('ada@example.com');
   });
 
@@ -274,6 +276,7 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
     await ready(bag);
 
     control(bag, 'job_title').setValue('Payroll lead');
+    control(bag, 'annual_salary').setValue('');
     bag.next();
     await ready(bag);
     expect(control(bag, 'tax_number').value).toBe('123-456');
@@ -282,7 +285,13 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
     await ready(bag);
 
     expect(control(bag, 'job_title').value).toBe('Payroll lead');
+    expect(control(bag, 'annual_salary').value).toBe('');
     expect(putBodies).toEqual({});
+
+    await bag.onSubmit();
+    expect(putBodies.contract_details).toEqual({
+      contract_details: { job_title: 'Payroll lead' },
+    });
   });
 
   it('opens with initialValues and still submits when the saved read fails', async () => {

@@ -9,6 +9,7 @@ import {
   resolveGroupArrayFields,
 } from './fieldHelpers';
 import type { GroupArrayFields } from './fieldHelpers';
+import { getInitialGroupArrayRows } from './form';
 
 export type FieldOption = {
   value: string;
@@ -49,6 +50,7 @@ export type ArrayConfig = {
   addFieldText: string;
   itemFields: FieldNode[];
   blankRow: () => Record<string, unknown>;
+  defaultRow: () => Record<string, unknown>;
 };
 
 export type FieldNode = {
@@ -221,6 +223,7 @@ export function toFieldNodes(
           neverForced,
         ),
         blankRow: () => getBlankRowValues(live().fields),
+        defaultRow: () => getInitialGroupArrayRows(live(), [{}])[0],
       };
     }
 

@@ -45,6 +45,10 @@ export type {
   HeadlessFormStrategy,
 } from './form/headlessForm';
 export { createHeadlessFormController } from './form/headlessFormController';
+export {
+  omitUnsetSavedValues,
+  syncInitialDisplayValues,
+} from './form/initialDisplayValues';
 export { getIn } from './form/path';
 export type { Path } from './form/path';
 export type {

@@ -2236,6 +2236,11 @@ describe('Global Payroll country picker', () => {
       { const: 'ESP', title: 'Spain' },
     ],
   };
+  const allowanceField = {
+    title: 'Allowance',
+    type: ['integer', 'null'],
+    'x-jsf-presentation': { inputType: 'money', currency: 'EUR' },
+  };
 
   let countriesRequests: number;
   let basicSchemaRequests: string[];
@@ -2270,9 +2275,10 @@ describe('Global Payroll country picker', () => {
               properties: {
                 country_code: countryField,
                 [field]: { type: 'string', title: field },
+                allowance: allowanceField,
                 ...basicInformationSchema.properties,
               },
-              'x-jsf-order': ['country_code', field, 'name'],
+              'x-jsf-order': ['country_code', field, 'name', 'allowance'],
               required: ['name', field],
             },
           });
@@ -2286,7 +2292,7 @@ describe('Global Payroll country picker', () => {
     async (country) => {
       const requests = acceptEmployment();
       const initialValues = signal<PayrollAdminInitialValues>({
-        basic_information: { name: 'Ada' },
+        basic_information: { name: 'Ada', allowance: 100 },
       });
       const bag = createGPFlow({
         countryCode: signal(undefined),
@@ -2307,8 +2313,11 @@ describe('Global Payroll country picker', () => {
         'country_code',
         'tax_identification_number',
         'name',
+        'allowance',
       ]);
       expect(basicSchemaRequests).toEqual(['PRT']);
+      expect(fieldControl(bag, 'allowance').value).toBe(100);
+      fieldControl(bag, 'allowance').setValue('125');
       fieldControl(bag, 'tax_identification_number').setValue('1234');
       if (country === 'ESP') {
         const submitting = bag.onSubmit();
@@ -2323,8 +2332,10 @@ describe('Global Payroll country picker', () => {
           'country_code',
           'nie',
           'name',
+          'allowance',
         ]);
         expect(basicSchemaRequests).toEqual(['PRT', 'ESP']);
+        expect(fieldControl(bag, 'allowance').value).toBe('125');
         fieldControl(bag, 'nie').setValue('5678');
       }
 
@@ -2343,6 +2354,7 @@ describe('Global Payroll country picker', () => {
           basic_information: {
             country_code: country,
             name: 'Ada',
+            allowance: 12500,
             ...(country === 'PRT'
               ? { tax_identification_number: '1234' }
               : { nie: '5678' }),
@@ -2354,6 +2366,7 @@ describe('Global Payroll country picker', () => {
       bag.back();
       await ready(bag);
       expect(fieldControl(bag, 'country_code').value).toBe(country);
+      expect(fieldControl(bag, 'allowance').value).toBe('125');
     },
   );
 
@@ -2765,20 +2778,20 @@ describe('Global Payroll initial values', () => {
     expect(updates).toEqual([{ basic_information: { name: 'Grace' } }]);
   });
 
-  it('converts initialValues money amounts from cents and preserves display edits across navigation', async () => {
+  it('submits display-unit initialValues as cents and preserves display edits across navigation', async () => {
     const contractDetailsSchema = {
       type: 'object',
       'x-rmt-meta': { jsfVersion: '1' },
       additionalProperties: false,
       properties: {
-        annual_salary: {
+        salary: {
           title: 'Annual salary',
           type: ['integer', 'null'],
           'x-jsf-presentation': { inputType: 'money', currency: 'CAD' },
         },
       },
-      required: ['annual_salary'],
-      'x-jsf-order': ['annual_salary'],
+      required: ['salary'],
+      'x-jsf-order': ['salary'],
     };
     const contractUpdates: unknown[] = [];
     acceptEmployment();
@@ -2798,7 +2811,7 @@ describe('Global Payroll initial values', () => {
     const bag = createGPFlow({
       initialValues: signal({
         basic_information: { name: 'Ada' },
-        contract_details: { annual_salary: 500000 },
+        contract_details: { salary: 5000 },
       }),
     });
     await ready(bag);
@@ -2806,12 +2819,10 @@ describe('Global Payroll initial values', () => {
     expect(bag.step()).toBe('contract_details');
     await ready(bag);
 
-    expect(fieldControl(bag, 'annual_salary').value).toBe(5000);
+    expect(fieldControl(bag, 'salary').value).toBe(5000);
 
     await bag.onSubmit();
-    expect(contractUpdates).toEqual([
-      { contract_details: { annual_salary: 500000 } },
-    ]);
+    expect(contractUpdates).toEqual([{ contract_details: { salary: 500000 } }]);
     expect(bag.step()).toBe('administrative_details');
     await vi.waitFor(() => {
       TestBed.tick();
@@ -2821,93 +2832,131 @@ describe('Global Payroll initial values', () => {
     bag.back();
     expect(bag.step()).toBe('contract_details');
     await ready(bag);
-    expect(fieldControl(bag, 'annual_salary').value).toBe(5000);
+    expect(fieldControl(bag, 'salary').value).toBe(5000);
 
-    fieldControl(bag, 'annual_salary').setValue('6000');
+    fieldControl(bag, 'salary').setValue('6000');
     bag.next();
     expect(bag.step()).toBe('administrative_details');
     bag.back();
     expect(bag.step()).toBe('contract_details');
     await ready(bag);
 
-    expect(fieldControl(bag, 'annual_salary').value).toBe('6000');
+    expect(fieldControl(bag, 'salary').value).toBe('6000');
 
     await bag.onSubmit();
     expect(contractUpdates).toEqual([
-      { contract_details: { annual_salary: 500000 } },
-      { contract_details: { annual_salary: 600000 } },
+      { contract_details: { salary: 500000 } },
+      { contract_details: { salary: 600000 } },
     ]);
   });
 
-  it('shows conditional fields seeded by initialValues and submits them without edits', async () => {
-    const conditionalSchema = {
-      type: 'object',
-      'x-rmt-meta': { jsfVersion: '1' },
-      properties: {
-        kind: {
-          type: 'string',
-          title: 'Kind',
-          oneOf: [
-            { const: 'a', title: 'A' },
-            { const: 'b', title: 'B' },
-          ],
-          'x-jsf-presentation': { inputType: 'select' },
+  it.each([undefined, 5000])(
+    'creates conditional fieldset controls for a partner prefill with allowance %s',
+    async (allowance) => {
+      const conditionalSchema = {
+        type: 'object',
+        'x-rmt-meta': { jsfVersion: '1' },
+        properties: {
+          kind: {
+            type: 'string',
+            title: 'Kind',
+            oneOf: [
+              { const: 'a', title: 'A' },
+              { const: 'b', title: 'B' },
+            ],
+            'x-jsf-presentation': { inputType: 'select' },
+          },
+          details: {
+            type: 'object',
+            title: 'Details',
+            'x-jsf-presentation': { inputType: 'fieldset' },
+            properties: {},
+          },
         },
-        detail: {
-          type: 'string',
-          title: 'Detail',
-          oneOf: [
-            { const: 'x', title: 'X' },
-            { const: 'y', title: 'Y' },
-          ],
-          'x-jsf-presentation': { inputType: 'select' },
-        },
-      },
-      required: ['kind'],
-      allOf: [
+        required: ['kind'],
+        allOf: [
+          {
+            if: { properties: { kind: { const: 'a' } }, required: ['kind'] },
+            then: {
+              required: ['details'],
+              properties: {
+                details: {
+                  properties: {
+                    note: {
+                      type: 'string',
+                      title: 'Note',
+                      default: 'Standard',
+                    },
+                    allowance: {
+                      type: ['integer', 'null'],
+                      title: 'Allowance',
+                      'x-jsf-presentation': {
+                        inputType: 'money',
+                        currency: 'CAD',
+                      },
+                    },
+                  },
+                  required: ['note'],
+                },
+              },
+            },
+            else: { properties: { details: false } },
+          },
+        ],
+      };
+      const contractUpdates: unknown[] = [];
+      acceptEmployment();
+      server.use(
+        http.get(
+          'https://gateway.test/v1/countries/:countryCode/global_payroll_contract_details',
+          () => HttpResponse.json({ data: conditionalSchema }),
+        ),
+        http.put(
+          'https://gateway.test/v2/employments/:employmentId/contract-details',
+          async ({ request }) => {
+            contractUpdates.push(await request.json());
+            return HttpResponse.json({ data: {} });
+          },
+        ),
+      );
+      const bag = createGPFlow({
+        initialValues: signal({
+          basic_information: { name: 'Ada' },
+          contract_details: {
+            kind: 'a',
+            ...(allowance === undefined ? {} : { details: { allowance } }),
+          },
+        }),
+      });
+      await ready(bag);
+      await bag.onSubmit();
+      expect(bag.step()).toBe('contract_details');
+      await ready(bag);
+
+      expect(fieldControl(bag, 'kind').value).toBe('a');
+      const details = bag.fields().find((field) => field.key === 'details');
+      expect(
+        details?.children.map(({ key, control }) => [key, control?.value]),
+      ).toEqual([
+        ['details.note', 'Standard'],
+        ['details.allowance', allowance ?? ''],
+      ]);
+
+      await bag.onSubmit();
+      expect(contractUpdates).toEqual([
         {
-          if: { properties: { kind: { const: 'a' } }, required: ['kind'] },
-          then: { required: ['detail'] },
-          else: { properties: { detail: false } },
+          contract_details: {
+            kind: 'a',
+            details: {
+              note: 'Standard',
+              ...(allowance === undefined ? {} : { allowance: 500000 }),
+            },
+          },
         },
-      ],
-    };
-    const contractUpdates: unknown[] = [];
-    acceptEmployment();
-    server.use(
-      http.get(
-        'https://gateway.test/v1/countries/:countryCode/global_payroll_contract_details',
-        () => HttpResponse.json({ data: conditionalSchema }),
-      ),
-      http.put(
-        'https://gateway.test/v2/employments/:employmentId/contract-details',
-        async ({ request }) => {
-          contractUpdates.push(await request.json());
-          return HttpResponse.json({ data: {} });
-        },
-      ),
-    );
-    const bag = createGPFlow({
-      initialValues: signal({
-        basic_information: { name: 'Ada' },
-        contract_details: { kind: 'a', detail: 'x' },
-      }),
-    });
-    await ready(bag);
-    await bag.onSubmit();
-    expect(bag.step()).toBe('contract_details');
-    await ready(bag);
-
-    expect(bag.fields().map((field) => field.key)).toEqual(['kind', 'detail']);
-    expect(fieldControl(bag, 'kind').value).toBe('a');
-    expect(fieldControl(bag, 'detail').value).toBe('x');
-
-    await bag.onSubmit();
-    expect(contractUpdates).toEqual([
-      { contract_details: { kind: 'a', detail: 'x' } },
-    ]);
-    expect(bag.step()).toBe('administrative_details');
-  });
+      ]);
+      expect(bag.step()).toBe('administrative_details');
+    },
+  );
 });
 
 function signalInputForJit(required: boolean) {
