@@ -181,19 +181,57 @@ function applyForcedValues(
   }
 }
 
+function syncControlDisabled(
+  control: AbstractControl,
+  locked: boolean,
+  clearServerError: (control: AbstractControl) => void,
+) {
+  if (locked !== control.enabled) {
+    return;
+  }
+  clearServerError(control);
+  preservingAncestorServerErrors(control, clearServerError, () => {
+    if (locked) {
+      control.disable({ emitEvent: false });
+    } else {
+      control.enable({ emitEvent: false });
+    }
+  });
+}
+
+function collectDirtyArrays(control: AbstractControl, arrays: FormArray[]) {
+  if (control instanceof FormArray) {
+    if (control.dirty) {
+      arrays.push(control);
+    }
+    for (const row of control.controls) {
+      collectDirtyArrays(row, arrays);
+    }
+  } else if (control instanceof FormGroup) {
+    for (const child of Object.values(control.controls)) {
+      collectDirtyArrays(child, arrays);
+    }
+  }
+}
+
 function syncDisabled(
   nodes: FieldNode[],
   group: FormGroup,
   settledFields: Record<string, SettledFieldState>,
   clearServerError: (control: AbstractControl) => void,
   base = '',
+  arrayLocked?: boolean,
 ) {
+  if (arrayLocked !== undefined && Object.keys(group.controls).length === 0) {
+    syncControlDisabled(group, arrayLocked, clearServerError);
+  }
   for (const node of nodes) {
     const key = base ? `${base}.${node.name}` : node.name;
     const control = group.controls[node.name];
     if (!control) {
       continue;
     }
+    const locked = arrayLocked || (settledFields[key]?.locked ?? false);
     if (node.kind === 'fieldset' && control instanceof FormGroup) {
       syncDisabled(
         node.children,
@@ -201,6 +239,7 @@ function syncDisabled(
         settledFields,
         clearServerError,
         key,
+        arrayLocked,
       );
     } else if (
       node.kind === 'array' &&
@@ -208,6 +247,9 @@ function syncDisabled(
       control instanceof FormArray
     ) {
       const { itemFields } = node.array;
+      if (control.length === 0) {
+        syncControlDisabled(control, locked, clearServerError);
+      }
       for (const [index, row] of control.controls.entries()) {
         syncDisabled(
           itemFields,
@@ -215,21 +257,11 @@ function syncDisabled(
           settledFields,
           clearServerError,
           `${key}.${index}`,
+          locked,
         );
       }
     } else if (node.kind === 'control') {
-      const locked = settledFields[key]?.locked ?? false;
-      if (locked !== control.enabled) {
-        continue;
-      }
-      clearServerError(control);
-      preservingAncestorServerErrors(control, clearServerError, () => {
-        if (locked) {
-          control.disable({ emitEvent: false });
-        } else {
-          control.enable({ emitEvent: false });
-        }
-      });
+      syncControlDisabled(control, locked, clearServerError);
     }
   }
 }
@@ -322,13 +354,15 @@ export function createFormStore({
     group: FormGroup,
     base: string,
     values: Values,
-    settledFields: Record<string, SettledFieldState> | null,
-    clearSettledFields: () => void,
+    current: NonNullable<ReturnType<typeof form>>,
+    isParentArrayLocked?: () => boolean,
   ): FieldView[] {
+    const arrayLocked = isParentArrayLocked?.() ?? false;
     return nodes.flatMap((node): FieldView[] => {
       const key = base ? `${base}.${node.name}` : node.name;
-      const settled = settledFields?.[key];
-      const meta = settled ? settled.meta : node.meta(values);
+      const settled = current.settledFields?.[key];
+      const ownMeta = settled?.meta ?? node.meta(values);
+      const meta = arrayLocked ? { ...ownMeta, disabled: true } : ownMeta;
       const visible = settled ? settled.visible : node.isVisible(values);
       // Hidden fields keep their control and value but never reach a partner's components, as in React.
       if (!visible || meta.type === 'hidden') {
@@ -347,8 +381,8 @@ export function createFormStore({
               control,
               key,
               values,
-              settledFields,
-              clearSettledFields,
+              current,
+              isParentArrayLocked,
             ),
             array: null,
           },
@@ -358,21 +392,38 @@ export function createFormStore({
       if (node.kind === 'array' && node.array && control instanceof FormArray) {
         const config = node.array;
         const rows = control.controls as FormGroup[];
+        const isLocked = () =>
+          (isParentArrayLocked?.() ?? false) ||
+          (current.settledFields?.[pathOf(control).join('.')]?.locked ??
+            node.meta(current.group.getRawValue()).disabled);
+        const canAdd = (locked: boolean) =>
+          !locked &&
+          (config.maxItems === undefined || control.length < config.maxItems);
+        const canRemove = (locked: boolean) =>
+          !locked && control.length > config.minItems;
         const array: ArrayView = {
           addFieldText: config.addFieldText,
-          canAdd:
-            config.maxItems === undefined || rows.length < config.maxItems,
+          canAdd: canAdd(meta.disabled),
           add: () => {
-            clearSettledFields();
+            if (!canAdd(isLocked())) {
+              return;
+            }
+            current.settledFields = null;
             control.push(buildGroup(config.itemFields, config.blankRow()));
+            control.markAsDirty();
             revision.update((count) => count + 1);
           },
           rows: rows.map((row, index) => ({
             id: row,
-            canRemove: rows.length > config.minItems,
+            canRemove: canRemove(meta.disabled),
             remove: () => {
-              clearSettledFields();
-              control.removeAt(control.controls.indexOf(row));
+              const index = control.controls.indexOf(row);
+              if (index < 0 || !canRemove(isLocked())) {
+                return;
+              }
+              current.settledFields = null;
+              control.removeAt(index);
+              control.markAsDirty();
               revision.update((count) => count + 1);
             },
             fields: toViews(
@@ -380,8 +431,8 @@ export function createFormStore({
               row,
               `${key}.${index}`,
               values,
-              settledFields,
-              clearSettledFields,
+              current,
+              isLocked,
             ),
           })),
         };
@@ -401,10 +452,7 @@ export function createFormStore({
           current.group,
           '',
           current.group.getRawValue(),
-          current.settledFields,
-          () => {
-            current.settledFields = null;
-          },
+          current,
         )
       : [];
   });
@@ -417,12 +465,17 @@ export function createFormStore({
     if (!settled?.isCurrent || current !== form()) {
       return settled;
     }
+    const dirtyArrays: FormArray[] = [];
+    collectDirtyArrays(current.group, dirtyArrays);
     syncDisabled(
       current.nodes,
       current.group,
       settled.fields,
       current.serverErrors.clearControl,
     );
+    for (const array of dirtyArrays) {
+      array.markAsDirty({ emitEvent: false });
+    }
     applyForcedValues(
       current.group,
       settled,
