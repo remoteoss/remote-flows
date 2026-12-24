@@ -366,6 +366,227 @@ describe('createFormStore', () => {
     },
   );
 
+  it('makes a captured remove callback safe to call twice', () => {
+    const inventions = inventionsSchema.properties.inventions;
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal({
+          ...inventionsSchema,
+          properties: {
+            inventions: {
+              ...inventions,
+              minItems: 0,
+              'x-jsf-presentation': {
+                ...inventions['x-jsf-presentation'],
+                minItems: 0,
+              },
+            },
+          },
+        }),
+        defaultValues: {
+          inventions: [{ title: 'First' }, { title: 'Second' }],
+        },
+      }),
+    );
+    TestBed.tick();
+
+    const rows = store.fields()[0].array?.rows;
+    if (!rows) {
+      throw new Error('The inventions array is not shown');
+    }
+    const secondRow = rows[1].id;
+    const removeFirstRow = rows[0].remove;
+
+    removeFirstRow();
+    expect(store.fields()[0].array?.rows[0].canRemove).toBe(true);
+    removeFirstRow();
+
+    expect(store.fields()[0].array?.rows.map((row) => row.id)).toEqual([
+      secondRow,
+    ]);
+    expect(store.rawValues()).toEqual({
+      inventions: [{ title: 'Second', budget: '' }],
+    });
+  });
+
+  it('ignores add commands when the array is already at maxItems', () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(inventionsSchema),
+        defaultValues: {
+          inventions: [{ title: 'First' }, { title: 'Second' }],
+        },
+      }),
+    );
+    TestBed.tick();
+    const arrayControl = store.fields()[0].control;
+
+    store.fields()[0].array?.add();
+
+    expect(store.fields()[0].array?.rows).toHaveLength(2);
+    expect(store.rawValues()).toEqual({
+      inventions: [
+        { title: 'First', budget: '' },
+        { title: 'Second', budget: '' },
+      ],
+    });
+    expect(arrayControl?.pristine).toBe(true);
+    expect(arrayControl?.parent?.pristine).toBe(true);
+  });
+
+  it('ignores remove commands when the array is at minItems', () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(inventionsSchema),
+        defaultValues: { inventions: [{ title: 'Only row' }] },
+      }),
+    );
+    TestBed.tick();
+    const row = store.fields()[0].array?.rows[0];
+    const arrayControl = store.fields()[0].control;
+
+    row?.remove();
+
+    expect(store.fields()[0].array?.rows.map((current) => current.id)).toEqual([
+      row?.id,
+    ]);
+    expect(store.rawValues()).toEqual({
+      inventions: [{ title: 'Only row', budget: '' }],
+    });
+    expect(arrayControl?.pristine).toBe(true);
+    expect(arrayControl?.parent?.pristine).toBe(true);
+  });
+
+  it.each(['disabled', 'readOnly'])(
+    'locks the array and its row controls when the schema sets %s',
+    async (lock) => {
+      const inventions = inventionsSchema.properties.inventions;
+      const store = TestBed.runInInjectionContext(() =>
+        createFormStore({
+          schema: signal({
+            ...inventionsSchema,
+            properties: {
+              inventions: {
+                ...inventions,
+                [lock]: true,
+                maxItems: 3,
+                'x-jsf-presentation': {
+                  ...inventions['x-jsf-presentation'],
+                  maxItems: 3,
+                },
+              },
+            },
+          }),
+          defaultValues: {
+            inventions: [{ title: 'First' }, { title: 'Second' }],
+          },
+        }),
+      );
+      TestBed.tick();
+      await store.validate();
+
+      const { array, control } = store.fields()[0];
+      expect(array?.canAdd).toBe(false);
+      expect(array?.rows.map((row) => row.canRemove)).toEqual([false, false]);
+      for (const row of array?.rows ?? []) {
+        expect(row.fields.map((field) => field.control?.disabled)).toEqual([
+          true,
+          true,
+        ]);
+      }
+
+      array?.add();
+      expect(store.fields()[0].array?.rows).toHaveLength(2);
+      array?.rows[0].remove();
+      expect(store.rawValues()).toEqual({
+        inventions: [
+          { title: 'First', budget: '' },
+          { title: 'Second', budget: '' },
+        ],
+      });
+      expect(control?.pristine).toBe(true);
+    },
+  );
+
+  it('allows adding and removing rows in an enabled array with read-only row fields', async () => {
+    const inventions = inventionsSchema.properties.inventions;
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal({
+          ...inventionsSchema,
+          properties: {
+            inventions: {
+              ...inventions,
+              items: {
+                ...inventions.items,
+                properties: {
+                  title: {
+                    ...inventions.items.properties.title,
+                    default: undefined,
+                    readOnly: true,
+                  },
+                  budget: {
+                    ...inventions.items.properties.budget,
+                    readOnly: true,
+                  },
+                },
+              },
+            },
+          },
+        }),
+        defaultValues: { inventions: [{ title: 'Untitled invention' }] },
+      }),
+    );
+    TestBed.tick();
+    await store.validate();
+
+    const arrayControl = store.fields()[0].control;
+    const formControl = arrayControl?.parent;
+    expect(arrayControl?.disabled).toBe(true);
+    expect(store.fields()[0].array?.canAdd).toBe(true);
+    store.fields()[0].array?.add();
+    await store.validate();
+
+    expect(store.fields()[0].array?.rows).toHaveLength(2);
+    expect(arrayControl?.disabled).toBe(true);
+    expect(arrayControl?.dirty).toBe(true);
+    expect(formControl?.dirty).toBe(true);
+    const row = store.fields()[0].array?.rows[0];
+    expect(row?.canRemove).toBe(true);
+    row?.remove();
+    expect(store.fields()[0].array?.rows).toHaveLength(1);
+
+    formControl?.reset();
+    await store.validate();
+
+    expect(arrayControl?.pristine).toBe(true);
+    expect(formControl?.pristine).toBe(true);
+  });
+
+  it('marks the array and its form dirty after successful structural changes', () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(inventionsSchema),
+        defaultValues: { inventions: [{ title: 'First' }] },
+      }),
+    );
+    TestBed.tick();
+    const field = store.fields()[0];
+    const arrayControl = field.control;
+    const formControl = arrayControl?.parent;
+
+    field.array?.add();
+
+    expect(arrayControl?.dirty).toBe(true);
+    expect(formControl?.dirty).toBe(true);
+
+    arrayControl?.markAsPristine();
+    store.fields()[0].array?.rows[1].remove();
+
+    expect(arrayControl?.dirty).toBe(true);
+    expect(formControl?.dirty).toBe(true);
+  });
+
   it('reveals function-valued group-array rows after a conditional answer', async () => {
     const schema = {
       type: 'object',
