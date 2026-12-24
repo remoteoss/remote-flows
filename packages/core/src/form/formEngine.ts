@@ -77,6 +77,7 @@ const nodesFrom = (form: JSONSchemaFormResultWithFieldsets) =>
   toFieldNodes(
     () =>
       form.fields as unknown as ReturnType<Parameters<typeof toFieldNodes>[0]>,
+    form.meta?.['x-jsf-fieldsets'],
   );
 
 function countControls(
@@ -86,6 +87,10 @@ function countControls(
 ): number {
   let count = 0;
   for (const node of nodes) {
+    if (node.kind === 'fieldset-flat') {
+      count += countControls(node.children, values, prefix);
+      continue;
+    }
     const path = [...prefix, node.name];
     if (node.kind === 'fieldset') {
       count += countControls(node.children, values, path);
@@ -114,6 +119,10 @@ function collectForcedValues(
 ): ForcedValue[] {
   for (const node of nodes) {
     if (node.isSkipped(values)) {
+      continue;
+    }
+    if (node.kind === 'fieldset-flat') {
+      collectForcedValues(node.children, values, prefix, forced);
       continue;
     }
     const path = [...prefix, node.name];
@@ -153,12 +162,18 @@ function collectFieldStates(
     const meta = node.meta(values);
     const visible =
       parentVisible && node.isVisible(values) && meta.type !== 'hidden';
-    states[pathKey(path)] = {
+    const stateKey =
+      node.kind === 'fieldset-flat'
+        ? `fieldset-flat:${pathKey(path)}`
+        : pathKey(path);
+    states[stateKey] = {
       visible,
       locked: meta.disabled,
       meta,
     };
-    if (node.kind === 'fieldset') {
+    if (node.kind === 'fieldset-flat') {
+      collectFieldStates(node.children, values, visible, prefix, states);
+    } else if (node.kind === 'fieldset') {
       collectFieldStates(node.children, values, visible, path, states);
     } else if (node.kind === 'array' && node.array) {
       const rows = getIn(values, path);

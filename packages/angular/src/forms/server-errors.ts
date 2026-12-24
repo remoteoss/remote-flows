@@ -18,14 +18,15 @@ export function setControlError(
 
 export function createServerErrors(
   group: FormGroup,
-  fieldControls: () => ReadonlySet<AbstractControl>,
+  renderedFieldControls: () => ReadonlySet<AbstractControl>,
+  eligibleFieldControls: () => ReadonlySet<AbstractControl> = renderedFieldControls,
 ) {
   const shown = new Map<AbstractControl, Subscription>();
 
   function controlOf({ field }: NormalizedFieldError) {
     const control = group.get(field);
     // A locked field's error goes in the form message: the user can't edit the field, and renderers hide errors on disabled controls.
-    return control && control.enabled && fieldControls().has(control)
+    return control && control.enabled && eligibleFieldControls().has(control)
       ? control
       : null;
   }
@@ -62,8 +63,10 @@ export function createServerErrors(
   }
 
   return {
-    isShownOnField: (fieldError: NormalizedFieldError) =>
-      controlOf(fieldError) !== null,
+    isShownOnField: (fieldError: NormalizedFieldError) => {
+      const control = controlOf(fieldError);
+      return control !== null && renderedFieldControls().has(control);
+    },
     apply,
     clear,
     clearControl,

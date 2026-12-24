@@ -13,6 +13,7 @@ export type JSFFieldset = {
   [x: string]: {
     propertiesByName: string[];
     title: string;
+    description?: string;
   };
 };
 

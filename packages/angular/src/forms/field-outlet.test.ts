@@ -5,7 +5,7 @@ import {
   ɵsetClassMetadata as setClassMetadata,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { FormControl } from '@angular/forms';
+import { FormControl, FormGroup } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 import {
   BrowserTestingModule,
@@ -13,7 +13,11 @@ import {
 } from '@angular/platform-browser/testing';
 import type { FieldMeta } from '@remoteoss/remote-flows-core';
 import { signalInputForJit } from '../../test-utils/jit';
-import { FieldComponent, FIELD_COMPONENTS, FieldView } from './field-contract';
+import {
+  FieldComponent,
+  FIELD_COMPONENTS,
+  type FieldView,
+} from './field-contract';
 import { FieldOutlet } from './field-outlet';
 
 @Component({
@@ -21,6 +25,19 @@ import { FieldOutlet } from './field-outlet';
   template: '{{ meta().name }}|{{ path() }}',
 })
 class TextField extends FieldComponent {}
+
+@Component({
+  selector: 'test-legacy-fieldset',
+  imports: [FieldOutlet],
+  template: `
+    <fieldset class="legacy-fieldset">
+      @for (child of children(); track child.key) {
+        <rf-field [view]="child" />
+      }
+    </fieldset>
+  `,
+})
+class LegacyFieldset extends FieldComponent {}
 
 const cityMeta: FieldMeta = {
   name: 'city',
@@ -65,13 +82,15 @@ beforeAll(() => {
     view: signalInputForJit(true),
   });
   // Mirrors FieldComponent's signal inputs for Angular JIT; keep in sync with field-contract.ts.
-  setClassMetadata(TextField, null, null, {
-    path: signalInputForJit(true),
-    meta: signalInputForJit(true),
-    control: signalInputForJit(false),
-    children: signalInputForJit(false),
-    array: signalInputForJit(false),
-  });
+  for (const fieldComponent of [TextField, LegacyFieldset]) {
+    setClassMetadata(fieldComponent, null, null, {
+      path: signalInputForJit(true),
+      meta: signalInputForJit(true),
+      control: signalInputForJit(false),
+      children: signalInputForJit(false),
+      array: signalInputForJit(false),
+    });
+  }
 });
 
 beforeEach(() => {
@@ -102,6 +121,38 @@ describe('FieldOutlet', () => {
     expect(field.array()).toBe(cityField.array);
   });
 
+  it('renders flat-fieldset children directly when the registry has no flat-fieldset component', () => {
+    TestBed.overrideProvider(FIELD_COMPONENTS, {
+      useValue: { text: TextField, fieldset: LegacyFieldset },
+    });
+    const group = new FormGroup({ city: new FormControl('Paris') });
+    const legacyGroup: FieldView = {
+      key: 'address',
+      meta: { ...cityMeta, name: 'address', type: 'fieldset' },
+      control: group,
+      children: [
+        { ...cityField, key: 'address.city', control: group.controls['city'] },
+      ],
+      array: null,
+    };
+    const flatFieldset: FieldView = {
+      key: 'fieldset-flat:address',
+      meta: { ...cityMeta, name: 'address', type: 'fieldset-flat' },
+      control: null,
+      children: [legacyGroup],
+      array: null,
+    };
+    const fixture = TestBed.createComponent(FieldOutlet);
+    fixture.componentRef.setInput('view', flatFieldset);
+
+    expect(() => fixture.detectChanges()).not.toThrow();
+    const legacy = fixture.debugElement.query(By.directive(LegacyFieldset))
+      .componentInstance as LegacyFieldset;
+    expect(legacy.control()).toBe(group);
+    expect(fixture.nativeElement.textContent.trim()).toBe('city|address.city');
+    expect(fixture.nativeElement.style.display).toBe('contents');
+  });
+
   it.each([
     [
       'signature',
@@ -111,22 +162,28 @@ describe('FieldOutlet', () => {
       'toString',
       'Field type "toString" is not supported (field "contract.toString").',
     ],
-  ])('shows an alert for an unregistered %s field', (type, message) => {
-    TestBed.overrideProvider(FIELD_COMPONENTS, { useValue: {} });
-    const fixture = TestBed.createComponent(FieldOutlet);
-    const view: FieldView = {
-      key: `contract.${type}`,
-      meta: { ...cityMeta, name: type, type },
-      control: null,
-      children: [],
-      array: null,
-    };
-    fixture.componentRef.setInput('view', view);
+  ])(
+    'shows a structured alert for an unregistered %s field',
+    (type, message) => {
+      TestBed.overrideProvider(FIELD_COMPONENTS, { useValue: {} });
+      const fixture = TestBed.createComponent(FieldOutlet);
+      const view: FieldView = {
+        key: `contract.${type}`,
+        meta: { ...cityMeta, name: type, type },
+        control: null,
+        children: [],
+        array: null,
+      };
+      fixture.componentRef.setInput('view', view);
 
-    expect(() => fixture.detectChanges()).not.toThrow();
-    const alert = fixture.debugElement.query(
-      By.css('p.rf-field-unsupported[role="alert"]'),
-    );
-    expect(alert.nativeElement.textContent.trim()).toBe(message);
-  });
+      expect(() => fixture.detectChanges()).not.toThrow();
+      const alert = fixture.debugElement.query(
+        By.css('p.rf-field-unsupported[role="alert"]'),
+      ).nativeElement as HTMLParagraphElement;
+      expect(alert.textContent?.trim()).toBe(message);
+      expect(alert.dataset['diagnostic']).toBe('unsupported-field-component');
+      expect(alert.dataset['fieldType']).toBe(type);
+      expect(alert.dataset['fieldPath']).toBe(`contract.${type}`);
+    },
+  );
 });

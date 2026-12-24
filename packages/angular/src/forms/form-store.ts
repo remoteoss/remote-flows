@@ -26,7 +26,11 @@ import {
   type SettledForm,
 } from '@remoteoss/remote-flows-core';
 import { ENGINE_ERROR, SERVER_ERROR } from './control-state';
-import { ArrayView, FieldView } from './field-contract';
+import {
+  type ArrayView,
+  type FieldComponents,
+  type FieldView,
+} from './field-contract';
 import { createServerErrors, setControlError } from './server-errors';
 
 type Values = Record<string, unknown>;
@@ -35,6 +39,7 @@ type Schema = Record<string, unknown>;
 type CreateFormStoreArgs = {
   schema: Signal<Schema | undefined>;
   key?: Signal<unknown>;
+  fieldComponents?: FieldComponents;
   /** A function must be pure: it reads the step's values, does not read this store and does not write signals. */
   defaultValues?: Values | (() => Values);
   partnerValues?: () => Values;
@@ -52,13 +57,18 @@ const asObject = (value: unknown): Values =>
 const asArray = (value: unknown): Values[] =>
   Array.isArray(value) ? (value as Values[]) : [];
 
-function buildGroup(nodes: FieldNode[], values: Values): FormGroup {
-  const controls: Record<string, AbstractControl> = {};
+function addControls(
+  nodes: FieldNode[],
+  values: Values,
+  controls: Record<string, AbstractControl>,
+) {
   for (const node of nodes) {
     if (node.kind === 'statement') {
       continue;
     }
-    if (node.kind === 'fieldset') {
+    if (node.kind === 'fieldset-flat') {
+      addControls(node.children, values, controls);
+    } else if (node.kind === 'fieldset') {
       controls[node.name] = buildGroup(
         node.children,
         asObject(values[node.name]),
@@ -72,25 +82,64 @@ function buildGroup(nodes: FieldNode[], values: Values): FormGroup {
       controls[node.name] = new FormControl<unknown>(values[node.name] ?? '');
     }
   }
+}
+
+function buildGroup(nodes: FieldNode[], values: Values): FormGroup {
+  const controls: Record<string, AbstractControl> = {};
+  addControls(nodes, values, controls);
   return new FormGroup(controls);
 }
 
-function fieldControls(
+function collectFieldControls(
   views: FieldView[],
-  controls = new Set<AbstractControl>(),
+  controls: Set<AbstractControl>,
+  shouldVisit: (view: FieldView) => boolean,
+  shouldAdd: (view: FieldView) => boolean,
 ) {
   for (const view of views) {
+    if (!shouldVisit(view)) {
+      continue;
+    }
     if (
+      shouldAdd(view) &&
       view.control &&
       !(view.control instanceof FormGroup) &&
       view.meta.type !== 'forced-value'
     ) {
       controls.add(view.control);
     }
-    fieldControls(view.children, controls);
-    view.array?.rows.forEach((row) => fieldControls(row.fields, controls));
+    collectFieldControls(view.children, controls, shouldVisit, shouldAdd);
+    view.array?.rows.forEach((row) =>
+      collectFieldControls(row.fields, controls, shouldVisit, shouldAdd),
+    );
   }
   return controls;
+}
+
+function fieldControls(views: FieldView[]) {
+  return collectFieldControls(
+    views,
+    new Set(),
+    () => true,
+    () => true,
+  );
+}
+
+function renderedFieldControls(
+  views: FieldView[],
+  components?: FieldComponents,
+) {
+  const hasComponent = (view: FieldView) =>
+    components
+      ? Object.prototype.hasOwnProperty.call(components, view.meta.type) &&
+        Boolean(components[view.meta.type])
+      : true;
+  return collectFieldControls(
+    views,
+    new Set(),
+    (view) => hasComponent(view) || view.meta.type === 'fieldset-flat',
+    hasComponent,
+  );
 }
 
 function pathOf(control: AbstractControl): Path {
@@ -226,6 +275,17 @@ function syncDisabled(
     syncControlDisabled(group, arrayLocked, clearServerError);
   }
   for (const node of nodes) {
+    if (node.kind === 'fieldset-flat') {
+      syncDisabled(
+        node.children,
+        group,
+        settledFields,
+        clearServerError,
+        base,
+        arrayLocked,
+      );
+      continue;
+    }
     const key = base ? `${base}.${node.name}` : node.name;
     const control = group.controls[node.name];
     if (!control) {
@@ -287,6 +347,7 @@ function applyErrors(control: AbstractControl, errors: Values) {
 export function createFormStore({
   schema,
   key,
+  fieldComponents,
   defaultValues = {},
   partnerValues,
   draftValues,
@@ -332,7 +393,11 @@ export function createFormStore({
       group,
       parse: synced.parse,
       settledFields: null as Record<string, SettledFieldState> | null,
-      serverErrors: createServerErrors(group, () => fieldControls(fields())),
+      serverErrors: createServerErrors(
+        group,
+        () => renderedFieldControls(fields(), fieldComponents),
+        () => fieldControls(fields()),
+      ),
     };
     const subscription = group.valueChanges.subscribe(() => {
       untracked(() => {
@@ -360,7 +425,9 @@ export function createFormStore({
     const arrayLocked = isParentArrayLocked?.() ?? false;
     return nodes.flatMap((node): FieldView[] => {
       const key = base ? `${base}.${node.name}` : node.name;
-      const settled = current.settledFields?.[key];
+      const viewKey =
+        node.kind === 'fieldset-flat' ? `fieldset-flat:${key}` : key;
+      const settled = current.settledFields?.[viewKey];
       const ownMeta = settled?.meta ?? node.meta(values);
       const meta = arrayLocked ? { ...ownMeta, disabled: true } : ownMeta;
       const visible = settled ? settled.visible : node.isVisible(values);
@@ -368,6 +435,26 @@ export function createFormStore({
       if (!visible || meta.type === 'hidden') {
         return [];
       }
+
+      if (node.kind === 'fieldset-flat') {
+        return [
+          {
+            key: viewKey,
+            meta,
+            control: null,
+            children: toViews(
+              node.children,
+              group,
+              base,
+              values,
+              current,
+              isParentArrayLocked,
+            ),
+            array: null,
+          },
+        ];
+      }
+
       const control = group.controls[node.name] ?? null;
 
       if (node.kind === 'fieldset' && control instanceof FormGroup) {
