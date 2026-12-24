@@ -24,10 +24,10 @@ import {
   gpFormSchemaOptions,
   gpLegalEntitiesOptions,
 } from '@remoteoss/remote-flows-core';
-import { createClient } from '@remoteoss/remote-flows-core/client/client';
 import * as stepState from '@/packages/core/src/steps/stepState';
 import { server } from '@/src/tests/server';
-import { REMOTE_CLIENT } from '../../provide-remote-flows';
+import { provideRemoteFlows, REMOTE_CLIENT } from '../../provide-remote-flows';
+import { injectRemoteQueries } from '../../remote-query';
 import {
   injectPayrollAdminOnboarding,
   type PayrollAdminInitialValues,
@@ -44,6 +44,7 @@ const basicInformationSchema = {
 };
 
 let queryClient: QueryClient;
+let queryKey: ReturnType<typeof injectRemoteQueries>['queryKey'];
 
 function createGPFlow({
   countryCode = signal('PRI'),
@@ -128,12 +129,14 @@ beforeEach(() => {
     providers: [
       provideZonelessChangeDetection(),
       provideTanStackQuery(queryClient),
-      {
-        provide: REMOTE_CLIENT,
-        useValue: createClient({ baseUrl: 'https://gateway.test' }),
-      },
+      provideRemoteFlows({
+        fields: {},
+        proxy: { url: 'https://gateway.test' },
+        queryClient: 'host',
+      }),
     ],
   });
+  queryKey = TestBed.runInInjectionContext(injectRemoteQueries).queryKey;
   server.use(
     http.get('https://gateway.test/v1/countries/:countryCode/:form', () =>
       HttpResponse.json({ data: basicInformationSchema }),
@@ -736,11 +739,9 @@ describe('Global Payroll submit', () => {
       await vi.waitFor(() => {
         TestBed.tick();
         expect(
-          queryClient.getQueryState([
-            'gp-admin',
-            'onboarding-steps',
-            'employment-1',
-          ])?.status,
+          queryClient.getQueryState(
+            queryKey(['gp-admin', 'onboarding-steps', 'employment-1']),
+          )?.status,
         ).toBe('success');
       });
       bag.goToStep('invite');
@@ -907,12 +908,14 @@ describe('Global Payroll submit', () => {
     bag.goToStep('administrative_details');
     TestBed.tick();
     await queryClient.refetchQueries({
-      queryKey: gpFormSchemaOptions(
-        TestBed.inject(REMOTE_CLIENT),
-        'PRI',
-        'global_payroll_administrative_details',
-        'employment-1',
-      ).queryKey,
+      queryKey: queryKey(
+        gpFormSchemaOptions(
+          TestBed.inject(REMOTE_CLIENT),
+          'PRI',
+          'global_payroll_administrative_details',
+          'employment-1',
+        ).queryKey,
+      ),
       exact: true,
     });
     await vi.waitFor(() => {
@@ -1038,11 +1041,9 @@ describe('Global Payroll submit', () => {
       await vi.waitFor(() => {
         TestBed.tick();
         expect(
-          queryClient.getQueryState([
-            'gp-admin',
-            'onboarding-steps',
-            'employment-1',
-          ])?.status,
+          queryClient.getQueryState(
+            queryKey(['gp-admin', 'onboarding-steps', 'employment-1']),
+          )?.status,
         ).toBe('success');
       });
       expect(bag.isComplete()).toBe(false);
@@ -1121,11 +1122,9 @@ describe('Global Payroll submit', () => {
       await vi.waitFor(() => {
         TestBed.tick();
         expect(
-          queryClient.getQueryState([
-            'gp-admin',
-            'onboarding-steps',
-            'employment-1',
-          ])?.status,
+          queryClient.getQueryState(
+            queryKey(['gp-admin', 'onboarding-steps', 'employment-1']),
+          )?.status,
         ).toBe(cachedComplete ? 'success' : 'error');
       });
       expect(bag.isComplete()).toBe(cachedComplete);
@@ -1218,11 +1217,9 @@ describe('Global Payroll submit', () => {
     await vi.waitFor(() => {
       TestBed.tick();
       expect(
-        queryClient.getQueryState([
-          'gp-admin',
-          'onboarding-steps',
-          'employment-1',
-        ])?.status,
+        queryClient.getQueryState(
+          queryKey(['gp-admin', 'onboarding-steps', 'employment-1']),
+        )?.status,
       ).toBe('error');
     });
 
@@ -1748,11 +1745,13 @@ describe('Global Payroll legal entity', () => {
 
     const fetchedKeys = fetchedQueries.map((query) => query.queryKey);
     expect(fetchedKeys).toContainEqual(
-      gpFormSchemaOptions(client, 'PRI', 'global_payroll_basic_information')
-        .queryKey,
+      queryKey(
+        gpFormSchemaOptions(client, 'PRI', 'global_payroll_basic_information')
+          .queryKey,
+      ),
     );
     expect(fetchedKeys).not.toContainEqual(
-      gpLegalEntitiesOptions(client, 'company-1').queryKey,
+      queryKey(gpLegalEntitiesOptions(client, 'company-1').queryKey),
     );
     expect(listRequests).toBe(1);
   });

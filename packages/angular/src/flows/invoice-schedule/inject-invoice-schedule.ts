@@ -1,9 +1,5 @@
 import { computed, inject, linkedSignal, Signal } from '@angular/core';
 import {
-  injectMutation,
-  injectQuery,
-} from '@tanstack/angular-query-experimental';
-import {
   buildCreateInvoiceScheduleSchema,
   buildCreateInvoiceSchedulePayload,
   contractorCurrenciesOptions,
@@ -22,8 +18,9 @@ import {
   toSubmitError,
   unwrapOrThrow,
 } from '@remoteoss/remote-flows-core';
-import { REMOTE_CLIENT } from '../../provide-remote-flows';
 import { createFormStore } from '../../forms/form-store';
+import { REMOTE_CLIENT } from '../../provide-remote-flows';
+import { injectRemoteQueries } from '../../remote-query';
 
 export type CreatedInvoiceSchedules = NonNullable<
   Parameters<typeof selectCreatedInvoiceSchedule>[0]
@@ -64,8 +61,9 @@ export function injectInvoiceSchedule({
   defaultValues,
 }: InvoiceScheduleOptions) {
   const client = inject(REMOTE_CLIENT);
+  const { query, mutation } = injectRemoteQueries();
 
-  const employment = injectQuery(() => {
+  const employment = query(() => {
     const options = employmentOptions(client, employmentId());
     return {
       ...options,
@@ -75,7 +73,7 @@ export function injectInvoiceSchedule({
     };
   });
 
-  const currencies = injectQuery(() => {
+  const currencies = query(() => {
     const options = contractorCurrenciesOptions(client, employmentId());
     return {
       ...options,
@@ -86,7 +84,7 @@ export function injectInvoiceSchedule({
     };
   });
 
-  const createSchedule = injectMutation(() => {
+  const createSchedule = mutation(() => {
     const options = createInvoiceScheduleMutation(client);
     return {
       ...options,
@@ -95,7 +93,7 @@ export function injectInvoiceSchedule({
     };
   });
 
-  const previewSchedule = injectMutation(() => {
+  const previewSchedule = mutation(() => {
     const options = previewContractorInvoiceMutation(client);
     return {
       ...options,
