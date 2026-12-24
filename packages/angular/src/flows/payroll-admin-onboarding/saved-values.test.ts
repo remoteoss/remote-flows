@@ -188,7 +188,11 @@ async function flushQueryNotifications() {
 }
 
 function control(bag: ReturnType<typeof createGPFlow>, key: string) {
-  return bag.fields().find((field) => field.key === key)!.control!;
+  const field = bag.fields().find((field) => field.key === key);
+  if (field?.kind !== 'leaf') {
+    throw new Error(`The leaf field ${key} is not shown`);
+  }
+  return field.control;
 }
 
 beforeAll(() => {

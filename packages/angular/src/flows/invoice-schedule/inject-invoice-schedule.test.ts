@@ -126,10 +126,11 @@ describe('invoice schedule defaults', () => {
         expect(invoiceValues(bag)).toEqual(expected);
       });
 
-      bag
-        .fields()
-        .find((field) => field.key === 'note')!
-        .control!.setValue('Edited');
+      const note = bag.fields().find((field) => field.key === 'note');
+      if (note?.kind !== 'leaf') {
+        throw new Error('The note field is not shown');
+      }
+      note.control.setValue('Edited');
       employmentId.set('emp-2');
       await vi.waitFor(() => {
         TestBed.tick();

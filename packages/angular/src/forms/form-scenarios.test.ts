@@ -49,11 +49,11 @@ const hiddenOnlySchema: Record<string, unknown> = {
 };
 
 function controlOf(store: FormStore, name: string) {
-  const control = store.fields().find((field) => field.key === name)?.control;
-  if (!control) {
+  const field = store.fields().find((field) => field.key === name);
+  if (field?.kind !== 'leaf') {
     throw new Error(`The field ${name} is not shown`);
   }
-  return control;
+  return field.control;
 }
 
 function fieldsWithErrors(store: FormStore, validation: object | null) {

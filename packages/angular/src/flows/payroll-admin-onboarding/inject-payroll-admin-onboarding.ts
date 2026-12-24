@@ -16,13 +16,11 @@ import {
   employmentOptions,
   GP_ADMIN_FORM_BY_STEP,
   type GPAdminForm,
-  type GPAdminStepName,
   getStepValues,
   goToNextStep,
   goToPreviousStep,
   goToStep as transitionToStep,
   gpFormSchemaOptions,
-  type GPStepError,
   gpLegalEntitiesOptions,
   gpOnboardingStepsOptions,
   inviteGPEmployeeMutation,
@@ -37,68 +35,27 @@ import {
   setStepFieldValues,
   shouldSkipGPCountrySelection,
   type StepState,
-  type SubmitError,
   toGPStepError,
   toGPSubmitError,
   updateGPAdministrativeDetailsMutation,
   updateGPBasicInformationMutation,
   updateGPContractDetailsMutation,
 } from '@remoteoss/remote-flows-core';
-import type {
-  EmploymentCreationResponse,
-  EmploymentDetailsOnlyResponse,
-  SuccessResponse,
-} from '@remoteoss/remote-flows-core/client/types.gen';
 import { FIELD_COMPONENTS } from '../../forms/field-contract';
 import { createFormStore } from '../../forms/form-store';
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
 import { injectRemoteQueries } from '../../remote-query';
-
-export type PayrollAdminStep = GPAdminStepName;
-
-type PayrollAdminCommandContext = {
-  action: 'submit' | 'sendInvite';
-  step: PayrollAdminStep;
-  employmentId: string | null;
-};
-
-type SavedStepResponse =
-  | EmploymentCreationResponse
-  | EmploymentDetailsOnlyResponse
-  | undefined;
-
-export type PayrollAdminCommandSuccess = PayrollAdminCommandContext & {
-  status: 'succeeded';
-} & (
-    | { action: 'submit'; response: SavedStepResponse }
-    | { action: 'sendInvite'; response: SuccessResponse | undefined }
-  );
-
-export type PayrollAdminCommandFailure = PayrollAdminCommandContext & {
-  status: 'failed';
-  error: GPStepError;
-};
-
-export type PayrollAdminCommandResult =
-  | PayrollAdminCommandSuccess
-  | PayrollAdminCommandFailure
-  | (PayrollAdminCommandContext & { status: 'invalid' })
-  | (PayrollAdminCommandContext & {
-      status: 'skipped';
-      reason:
-        | 'already-invited'
-        | 'busy'
-        | 'employment-changed'
-        | 'form-changed'
-        | 'form-unavailable'
-        | 'missing-employment';
-    });
-
-export type PayrollAdminInitialValues = {
-  basic_information?: Record<string, unknown>;
-  contract_details?: Record<string, unknown>;
-  administrative_details?: Record<string, unknown>;
-};
+import type { SubmitError } from '../errors';
+import type {
+  PayrollAdminCommandFailure,
+  PayrollAdminCommandResult,
+  PayrollAdminCommandSuccess,
+  PayrollAdminInitialValues,
+  PayrollAdminOnboardingBag,
+  PayrollAdminOnboardingConfig,
+  PayrollAdminOnboardingResult,
+  PayrollAdminStep,
+} from './types';
 
 type FormSchema = ReturnType<typeof selectGPFormSchema>;
 
@@ -110,11 +67,11 @@ type WriteTarget = {
 };
 
 type PayrollAdminOnboardingOptions = {
-  companyId: Signal<string>;
-  countryCode?: Signal<string | undefined>;
-  legalEntityId: Signal<string | undefined>;
-  employmentId?: Signal<string | undefined>;
-  initialValues?: Signal<PayrollAdminInitialValues | undefined>;
+  companyId: Signal<PayrollAdminOnboardingConfig['companyId']>;
+  countryCode?: Signal<PayrollAdminOnboardingConfig['countryCode']>;
+  legalEntityId: Signal<PayrollAdminOnboardingConfig['legalEntityId']>;
+  employmentId?: Signal<PayrollAdminOnboardingConfig['employmentId']>;
+  initialValues?: Signal<PayrollAdminOnboardingConfig['initialValues']>;
   onSuccess?: (result: PayrollAdminCommandSuccess) => void;
   onError?: (result: PayrollAdminCommandFailure) => void;
 };
@@ -148,7 +105,7 @@ export function injectPayrollAdminOnboarding({
   initialValues,
   onSuccess,
   onError,
-}: PayrollAdminOnboardingOptions) {
+}: PayrollAdminOnboardingOptions): PayrollAdminOnboardingBag {
   const client = inject(REMOTE_CLIENT);
   const { query, mutation, queryClient, scopedOptions } = injectRemoteQueries();
 
@@ -417,10 +374,12 @@ export function injectPayrollAdminOnboarding({
     const lockedCountry = savingCountry();
     if (lockedCountry) {
       if (values.country_code !== lockedCountry) {
-        store
+        const field = store
           .fields()
-          .find((field) => field.key === 'country_code')
-          ?.control?.setValue(lockedCountry, { emitEvent: false });
+          .find((field) => field.key === 'country_code');
+        if (field?.kind === 'leaf') {
+          field.control.setValue(lockedCountry, { emitEvent: false });
+        }
       }
       return;
     }
@@ -510,7 +469,7 @@ export function injectPayrollAdminOnboarding({
     values: Record<string, unknown>,
     target: WriteTarget,
     country: string | undefined,
-  ): Promise<SavedStepResponse> {
+  ): Promise<PayrollAdminOnboardingResult> {
     const { employmentId: id, legalEntityId } = target;
     switch (submittedStep) {
       case 'select_country': {
@@ -544,15 +503,25 @@ export function injectPayrollAdminOnboarding({
         return created.data;
       }
       case 'contract_details': {
+        if (!id) {
+          throw new Error(
+            'An employment is required to save contract details.',
+          );
+        }
         const response = await updateContractDetails.mutateAsync({
-          employmentId: id as string,
+          employmentId: id,
           contractDetails: values,
         });
         return response.data;
       }
       case 'administrative_details': {
+        if (!id) {
+          throw new Error(
+            'An employment is required to save administrative details.',
+          );
+        }
         const response = await updateAdministrativeDetails.mutateAsync({
-          employmentId: id as string,
+          employmentId: id,
           administrativeDetails: values,
         });
         return response.data;
@@ -595,7 +564,7 @@ export function injectPayrollAdminOnboarding({
     clearSubmitError();
     pendingSessionKey.set(target.sessionKey);
     try {
-      let response: SavedStepResponse;
+      let response: PayrollAdminOnboardingResult;
       try {
         if (submittedStep === 'select_country') {
           const rawCountry = countryFromValues(submittedValues);
@@ -653,7 +622,7 @@ export function injectPayrollAdminOnboarding({
           await refetchSavedEmployment(target, target.employmentId);
         }
         if (isCurrentTarget(target) && target.employmentId) {
-          await refetchSteps();
+          await refreshOnboardingStatus();
         }
       } catch (error) {
         if (!isCurrentTarget(target)) {
@@ -727,7 +696,7 @@ export function injectPayrollAdminOnboarding({
     }
   }
 
-  async function refetchSteps() {
+  async function refreshOnboardingStatus() {
     const id = employmentId();
     const requestedSessionKey = sessionKey();
     if (!id) {
@@ -776,10 +745,10 @@ export function injectPayrollAdminOnboarding({
     pendingSessionKey.set(invitingSessionKey);
     try {
       failure.set(null);
-      let response: SuccessResponse | undefined;
+      let response: PayrollAdminOnboardingResult;
       try {
         const invitation = await invite.mutateAsync({ employmentId: id });
-        response = invitation.data;
+        response = invitation.data as PayrollAdminOnboardingResult;
       } catch (error) {
         if (sessionKey() !== invitingSessionKey) {
           return {
@@ -808,7 +777,7 @@ export function injectPayrollAdminOnboarding({
       };
       onSuccess?.(result);
       if (sessionKey() === invitingSessionKey) {
-        await refetchSteps();
+        await refreshOnboardingStatus();
       }
       return result;
     } finally {
@@ -890,8 +859,7 @@ export function injectPayrollAdminOnboarding({
     isInvitationAccepted: isInvitationAccepted.asReadonly(),
     submit,
     sendInvite,
-    refetchSteps,
-    refreshOnboardingStatus: refetchSteps,
+    refreshOnboardingStatus,
     next,
     back,
     goToStep,

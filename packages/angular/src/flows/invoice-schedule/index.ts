@@ -16,12 +16,3 @@ export {
   InvoiceSchedulePreviewDirective,
   InvoiceScheduleSubmitDirective,
 };
-
-export type {
-  CreatedInvoiceSchedules,
-  InvoiceScheduleError,
-  InvoiceSchedulePayload,
-  InvoiceSchedulePreview,
-  InvoiceSchedulePreviewResult,
-  InvoiceScheduleSubmitResult,
-} from './inject-invoice-schedule';

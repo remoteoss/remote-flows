@@ -1,5 +1,6 @@
 import { Component, inject, input } from '@angular/core';
 import { injectInvoiceSchedule } from './inject-invoice-schedule';
+import type { InvoiceScheduleBag, InvoiceScheduleConfig } from './types';
 
 let flowCount = 0;
 
@@ -9,10 +10,13 @@ let flowCount = 0;
   template: `<ng-content />`,
 })
 export class InvoiceScheduleFlowComponent {
-  readonly employmentId = input.required<string>();
+  readonly employmentId =
+    input.required<InvoiceScheduleConfig['employmentId']>();
 
   readonly formId = `rf-invoice-schedule-form-${flowCount++}`;
-  readonly bag = injectInvoiceSchedule({ employmentId: this.employmentId });
+  readonly bag: InvoiceScheduleBag = injectInvoiceSchedule({
+    employmentId: this.employmentId,
+  });
 }
 
 export function injectInvoiceScheduleFlow() {

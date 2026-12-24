@@ -1,10 +1,11 @@
 import { Component, inject, input, output } from '@angular/core';
-import {
-  injectPayrollAdminOnboarding,
-  type PayrollAdminCommandFailure,
-  type PayrollAdminCommandSuccess,
-  type PayrollAdminInitialValues,
-} from './inject-payroll-admin-onboarding';
+import { injectPayrollAdminOnboarding } from './inject-payroll-admin-onboarding';
+import type {
+  PayrollAdminCommandFailure,
+  PayrollAdminCommandSuccess,
+  PayrollAdminOnboardingBag,
+  PayrollAdminOnboardingConfig,
+} from './types';
 
 let flowCount = 0;
 
@@ -14,18 +15,19 @@ let flowCount = 0;
   template: `<ng-content />`,
 })
 export class PayrollAdminOnboardingFlowComponent {
-  readonly companyId = input.required<string>();
-  readonly countryCode = input<string | undefined>(undefined);
-  readonly legalEntityId = input<string | undefined>(undefined);
-  readonly employmentId = input<string | undefined>(undefined);
-  readonly initialValues = input<PayrollAdminInitialValues | undefined>(
-    undefined,
-  );
+  readonly companyId =
+    input.required<PayrollAdminOnboardingConfig['companyId']>();
+  readonly countryCode = input<PayrollAdminOnboardingConfig['countryCode']>();
+  readonly legalEntityId =
+    input<PayrollAdminOnboardingConfig['legalEntityId']>();
+  readonly employmentId = input<PayrollAdminOnboardingConfig['employmentId']>();
+  readonly initialValues =
+    input<PayrollAdminOnboardingConfig['initialValues']>();
   readonly success = output<PayrollAdminCommandSuccess>();
   readonly error = output<PayrollAdminCommandFailure>();
 
   readonly formId = `rf-payroll-admin-onboarding-form-${flowCount++}`;
-  readonly bag = injectPayrollAdminOnboarding({
+  readonly bag: PayrollAdminOnboardingBag = injectPayrollAdminOnboarding({
     companyId: this.companyId,
     countryCode: this.countryCode,
     legalEntityId: this.legalEntityId,

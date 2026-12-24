@@ -1,11 +1,11 @@
 import {
   DestroyRef,
+  type EnvironmentProviders,
   inject,
   InjectionToken,
   makeEnvironmentProviders,
 } from '@angular/core';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import type { Environment } from '@remoteoss/remote-flows-core';
 import type { Client } from '@remoteoss/remote-flows-core/client/client';
 import { createClient } from './create-client';
 import { FIELD_COMPONENTS, FieldComponents } from './forms/field-contract';
@@ -13,12 +13,23 @@ import { REMOTE_QUERY } from './remote-query';
 
 export const REMOTE_CLIENT = new InjectionToken<Client>('REMOTE_CLIENT');
 
-export function provideRemoteFlows(config: {
+export type RemoteFlowsEnvironment =
+  | 'local'
+  | 'partners'
+  | 'production'
+  | 'sandbox'
+  | 'staging';
+
+export interface RemoteFlowsConfig {
   fields: FieldComponents;
   proxy: { url: string; headers?: Record<string, string> };
-  environment?: Environment;
+  environment?: RemoteFlowsEnvironment;
   queryClient?: 'isolated' | 'host';
-}) {
+}
+
+export function provideRemoteFlows(
+  config: RemoteFlowsConfig,
+): EnvironmentProviders {
   return makeEnvironmentProviders([
     {
       provide: REMOTE_QUERY,

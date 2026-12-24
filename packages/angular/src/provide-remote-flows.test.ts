@@ -95,7 +95,7 @@ it.each([true, false])(
     }));
 
     await expect(
-      magicLink.mutateAsync({ path: '/dashboard', user_id: 'u-1' }),
+      magicLink.generate({ path: '/dashboard', user_id: 'u-1' }),
     ).resolves.toBe(magicLinkUrl);
     await vi.waitFor(() => {
       TestBed.tick();
@@ -231,7 +231,7 @@ it('isolates caches when the same providers are registered in separate injectors
     expect(second.data()).toEqual({ company: { id: '2' } });
   });
   await expect(
-    magicLink.mutateAsync({ path: '/dashboard', user_id: 'u-1' }),
+    magicLink.generate({ path: '/dashboard', user_id: 'u-1' }),
   ).resolves.toBe(magicLinkUrl);
   expect(hostClient.getQueryCache().getAll()).toEqual([]);
   expect(hostClient.getMutationCache().getAll()).toEqual([]);

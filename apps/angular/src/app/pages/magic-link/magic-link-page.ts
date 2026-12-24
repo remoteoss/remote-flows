@@ -50,10 +50,7 @@ export class MagicLinkPage {
   protected readonly identity = injectIdentity();
   protected readonly magicLink = injectMagicLink();
   protected readonly path = signal('/dashboard/company-settings/payments');
-  private readonly userId = computed(() => {
-    const data = this.identity.data();
-    return data && 'user' in data ? data.user.id : undefined;
-  });
+  private readonly userId = computed(() => this.identity.data()?.user?.id);
   protected readonly disabled = computed(
     () => this.magicLink.isPending() || !this.userId(),
   );
@@ -66,7 +63,7 @@ export class MagicLinkPage {
     );
   });
 
-  protected generate() {
+  protected async generate() {
     const userId = this.userId();
     if (!userId) {
       return;
@@ -75,18 +72,18 @@ export class MagicLinkPage {
     if (tab) {
       tab.opener = null;
     }
-    this.magicLink.mutate(
-      { path: this.path(), user_id: userId },
-      {
-        onSuccess: (url) => {
-          if (tab) {
-            tab.location.href = url;
-          } else {
-            window.open(url, '_blank', 'noopener,noreferrer');
-          }
-        },
-        onError: () => tab?.close(),
-      },
-    );
+    try {
+      const url = await this.magicLink.generate({
+        path: this.path(),
+        user_id: userId,
+      });
+      if (tab) {
+        tab.location.href = url;
+      } else {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+    } catch {
+      tab?.close();
+    }
   }
 }

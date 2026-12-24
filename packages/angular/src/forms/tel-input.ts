@@ -7,6 +7,7 @@ import {
   inject,
   input,
   Renderer2,
+  type Signal,
   signal,
 } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
@@ -18,8 +19,16 @@ import {
   phoneNumberFromInput,
   phoneNumberFromSelection,
   splitInternationalPhoneNumber,
+  type PhoneCountry as CorePhoneCountry,
 } from '@remoteoss/remote-flows-core';
-import type { FieldOption, PhoneCountry } from '@remoteoss/remote-flows-core';
+import type { FieldOption } from './field-contract';
+
+export interface PhoneCountry {
+  readonly name: string;
+  readonly dialCode: string;
+  readonly pattern: string;
+  readonly areaCodes?: readonly string[];
+}
 
 @Directive({
   selector: 'input[rfTelInput]',
@@ -39,19 +48,26 @@ import type { FieldOption, PhoneCountry } from '@remoteoss/remote-flows-core';
 })
 export class TelInputDirective implements ControlValueAccessor {
   readonly options = input<readonly FieldOption[]>([], { alias: 'rfTelInput' });
-  readonly countries = computed(() => buildPhoneCountries(this.options()));
+  private readonly phoneCountries = computed(() =>
+    buildPhoneCountries(this.options()),
+  );
+  readonly countries: Signal<readonly PhoneCountry[]> = this.phoneCountries;
   private readonly countryData = computed(() =>
-    getCountryDataByCountryCode(this.countries()),
+    getCountryDataByCountryCode(this.phoneCountries()),
   );
   private readonly value = signal('');
-  private readonly manualCountry = signal<PhoneCountry | undefined>(undefined);
-  readonly selectedCountry = computed(
+  private readonly manualCountry = signal<CorePhoneCountry | undefined>(
+    undefined,
+  );
+  private readonly currentCountry = computed(
     () =>
       this.manualCountry() ??
       getCountryFromPhoneNumber(this.countryData(), this.value()),
   );
+  readonly selectedCountry: Signal<PhoneCountry | undefined> =
+    this.currentCountry;
   private readonly numberParts = computed(() =>
-    splitInternationalPhoneNumber(this.value(), this.selectedCountry()),
+    splitInternationalPhoneNumber(this.value(), this.currentCountry()),
   );
 
   private readonly isDisabled = signal(false);
@@ -95,11 +111,12 @@ export class TelInputDirective implements ControlValueAccessor {
 
   selectCountry(country: PhoneCountry | undefined) {
     if (country && !this.disabled()) {
+      const selected = { ...country, areaCodes: country.areaCodes?.slice() };
       const value = phoneNumberFromSelection(
         this.numberParts().phoneNumber,
-        country,
+        selected,
       );
-      this.manualCountry.set(country);
+      this.manualCountry.set(selected);
       this.updateValue(value);
     }
   }
@@ -109,7 +126,7 @@ export class TelInputDirective implements ControlValueAccessor {
       const { prefix } = this.numberParts();
       const { value } = this.element;
       this.updateValue(
-        phoneNumberFromInput(value, prefix, this.selectedCountry()),
+        phoneNumberFromInput(value, prefix, this.currentCountry()),
       );
     }
   }

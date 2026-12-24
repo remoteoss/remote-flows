@@ -1,18 +1,69 @@
 import { NgComponentOutlet } from '@angular/common';
-import { Component, computed, forwardRef, inject, input } from '@angular/core';
-import { FIELD_COMPONENTS, type FieldView } from './field-contract';
+import {
+  Component,
+  computed,
+  forwardRef,
+  inject,
+  input,
+  Type,
+} from '@angular/core';
+import {
+  FIELD_COMPONENTS,
+  FieldComponent,
+  type FieldComponents,
+  type FieldView,
+} from './field-contract';
+
+function ownComponent(
+  map: Readonly<Record<string, Type<FieldComponent> | undefined>>,
+  type: string,
+) {
+  return Object.prototype.hasOwnProperty.call(map, type) ? map[type] : null;
+}
+
+export function resolveFieldComponent(
+  fieldComponents: FieldComponents,
+  view: FieldView,
+) {
+  const { extensions, ...components } = fieldComponents;
+  const type = view.meta.type;
+  if (view.kind === 'leaf') {
+    if (
+      type === 'fieldset' ||
+      type === 'fieldset-flat' ||
+      type === 'group-array' ||
+      type === 'statement'
+    ) {
+      return null;
+    }
+    return (
+      ownComponent(components, type) ?? ownComponent(extensions ?? {}, type)
+    );
+  }
+  switch (view.kind) {
+    case 'fieldset':
+      return ownComponent(components, 'fieldset');
+    case 'flat-fieldset':
+      return ownComponent(components, 'fieldset-flat');
+    case 'array':
+      return ownComponent(components, 'group-array');
+    case 'statement':
+      return ownComponent(components, 'statement');
+  }
+}
 
 @Component({
   selector: 'rf-field',
   imports: [NgComponentOutlet, forwardRef(() => FieldOutlet)],
   host: {
-    '[style.display]': 'isFlatFieldset() && !component() ? "contents" : null',
+    '[style.display]':
+      'flatFieldsetChildren() && !component() ? "contents" : null',
   },
   template: `
     @if (component(); as fieldComponent) {
       <ng-container *ngComponentOutlet="fieldComponent; inputs: inputs()" />
-    } @else if (isFlatFieldset()) {
-      @for (child of view().children; track child.key) {
+    } @else if (flatFieldsetChildren(); as children) {
+      @for (child of children; track child.key) {
         <rf-field [view]="child" />
       }
     } @else {
@@ -35,19 +86,29 @@ export class FieldOutlet {
 
   private readonly components = inject(FIELD_COMPONENTS);
 
-  protected readonly component = computed(() => {
-    const { type } = this.view().meta;
-    return Object.prototype.hasOwnProperty.call(this.components, type)
-      ? (this.components[type] ?? null)
-      : null;
-  });
-
-  protected readonly isFlatFieldset = computed(
-    () => this.view().meta.type === 'fieldset-flat',
+  protected readonly component = computed(() =>
+    resolveFieldComponent(this.components, this.view()),
   );
 
-  protected readonly inputs = computed(() => {
-    const { key, meta, control, children, array } = this.view();
-    return { path: key, meta, control, children, array };
+  protected readonly flatFieldsetChildren = computed(() => {
+    const view = this.view();
+    return view.kind === 'flat-fieldset' ? view.children : null;
+  });
+
+  protected readonly inputs = computed<Record<string, unknown>>(() => {
+    const view = this.view();
+    const { key, path, meta, control } = view;
+    const common = { key, path, meta };
+    switch (view.kind) {
+      case 'leaf':
+        return { ...common, control };
+      case 'fieldset':
+      case 'flat-fieldset':
+        return { ...common, control, children: view.children };
+      case 'array':
+        return { ...common, control, array: view.array };
+      case 'statement':
+        return common;
+    }
   });
 }

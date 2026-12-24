@@ -7,7 +7,10 @@ import { MatInputModule } from '@angular/material/input';
 import { MatRadioModule } from '@angular/material/radio';
 import { MatSelectModule } from '@angular/material/select';
 import {
+  ArrayFieldComponent,
   FieldComponent,
+  FieldsetComponent,
+  LeafFieldComponent,
   FieldComponents,
   FieldOutlet,
   TelInputDirective,
@@ -41,7 +44,7 @@ import { Alert } from '../ui/alert';
     </mat-form-field>
   `,
 })
-export class InputField extends FieldComponent {
+export class InputField extends LeafFieldComponent {
   protected readonly label = computed(
     () => this.meta().label + (this.meta().required ? ' *' : ''),
   );
@@ -57,7 +60,7 @@ export class InputField extends FieldComponent {
   );
   protected readonly currency = computed(() =>
     this.meta().type === 'money'
-      ? ((this.meta().additionalProps['currency'] as string | null) ?? null)
+      ? (this.meta().additionalProps.currency ?? null)
       : null,
   );
 }
@@ -110,7 +113,7 @@ export class InputField extends FieldComponent {
     </mat-form-field>
   `,
 })
-export class TelField extends FieldComponent {
+export class TelField extends LeafFieldComponent {
   protected readonly label = computed(
     () => this.meta().label + (this.meta().required ? ' *' : ''),
   );
@@ -141,7 +144,7 @@ export class TelField extends FieldComponent {
     </mat-form-field>
   `,
 })
-export class TextareaField extends FieldComponent {
+export class TextareaField extends LeafFieldComponent {
   protected readonly label = computed(
     () => this.meta().label + (this.meta().required ? ' *' : ''),
   );
@@ -177,7 +180,7 @@ export class TextareaField extends FieldComponent {
     </mat-form-field>
   `,
 })
-export class SelectField extends FieldComponent {
+export class SelectField extends LeafFieldComponent {
   protected readonly label = computed(
     () => this.meta().label + (this.meta().required ? ' *' : ''),
   );
@@ -211,7 +214,7 @@ export class SelectField extends FieldComponent {
     </mat-form-field>
   `,
 })
-export class MultiSelectField extends FieldComponent {
+export class MultiSelectField extends LeafFieldComponent {
   protected readonly label = computed(
     () => this.meta().label + (this.meta().required ? ' *' : ''),
   );
@@ -223,16 +226,22 @@ export class MultiSelectField extends FieldComponent {
   template: `
     @if (meta().multiple) {
       <app-multi-select-field
+        [key]="key()"
         [path]="path()"
         [meta]="meta()"
         [control]="control()"
       />
     } @else {
-      <app-select-field [path]="path()" [meta]="meta()" [control]="control()" />
+      <app-select-field
+        [key]="key()"
+        [path]="path()"
+        [meta]="meta()"
+        [control]="control()"
+      />
     }
   `,
 })
-export class CountriesField extends FieldComponent {}
+export class CountriesField extends LeafFieldComponent {}
 
 let radioCount = 0;
 
@@ -260,7 +269,7 @@ let radioCount = 0;
     </div>
   `,
 })
-export class RadioField extends FieldComponent {
+export class RadioField extends LeafFieldComponent {
   protected readonly labelId = `rf-radio-label-${radioCount++}`;
   protected readonly label = computed(
     () => this.meta().label + (this.meta().required ? ' *' : ''),
@@ -286,7 +295,7 @@ export class RadioField extends FieldComponent {
     </div>
   `,
 })
-export class CheckboxField extends FieldComponent {
+export class CheckboxField extends LeafFieldComponent {
   protected readonly label = computed(
     () => this.meta().label + (this.meta().required ? ' *' : ''),
   );
@@ -329,7 +338,7 @@ let forcedValueCount = 0;
     }
   `,
 })
-export class ForcedValueField extends FieldComponent {
+export class ForcedValueField extends LeafFieldComponent {
   private readonly id = forcedValueCount++;
   protected readonly titleId = `rf-forced-value-title-${this.id}`;
   protected readonly descriptionId = `rf-forced-value-description-${this.id}`;
@@ -356,7 +365,7 @@ export class ForcedValueField extends FieldComponent {
     </fieldset>
   `,
 })
-export class FieldsetField extends FieldComponent {}
+export class FieldsetField extends FieldsetComponent {}
 
 @Component({
   selector: 'app-group-array-field',
@@ -401,7 +410,7 @@ export class FieldsetField extends FieldComponent {}
     }
   `,
 })
-export class GroupArrayField extends FieldComponent {}
+export class GroupArrayField extends ArrayFieldComponent {}
 
 export const MATERIAL_FIELD_COMPONENTS: FieldComponents = {
   text: InputField,

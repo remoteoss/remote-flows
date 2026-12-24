@@ -27,15 +27,15 @@ import {
 import * as stepState from '@/packages/core/src/steps/stepState';
 import { server } from '@/src/tests/server';
 import {
-  FieldComponent,
+  ArrayFieldComponent,
+  FieldsetComponent,
+  LeafFieldComponent,
   type FieldComponents,
 } from '../../forms/field-contract';
 import { provideRemoteFlows, REMOTE_CLIENT } from '../../provide-remote-flows';
 import { injectRemoteQueries } from '../../remote-query';
-import {
-  injectPayrollAdminOnboarding,
-  type PayrollAdminInitialValues,
-} from './inject-payroll-admin-onboarding';
+import { injectPayrollAdminOnboarding } from './inject-payroll-admin-onboarding';
+import type { PayrollAdminInitialValues } from './types';
 import { PayrollAdminOnboardingFlowComponent } from './payroll-admin-onboarding-flow';
 
 const basicInformationSchema = {
@@ -80,7 +80,7 @@ async function ready(bag: ReturnType<typeof createGPFlow>) {
 }
 
 function nameControl(bag: ReturnType<typeof createGPFlow>) {
-  return bag.fields().find((field) => field.key === 'name')!.control!;
+  return fieldControl(bag, 'name');
 }
 
 function fillName(bag: ReturnType<typeof createGPFlow>, value = 'Example') {
@@ -147,17 +147,23 @@ beforeAll(() => {
 });
 
 @Component({ template: '' })
-class StubFieldComponent extends FieldComponent {}
+class StubLeafFieldComponent extends LeafFieldComponent {}
+
+@Component({ template: '' })
+class StubFieldsetComponent extends FieldsetComponent {}
+
+@Component({ template: '' })
+class StubArrayFieldComponent extends ArrayFieldComponent {}
 
 const registeredFields: FieldComponents = {
-  text: StubFieldComponent,
-  email: StubFieldComponent,
-  select: StubFieldComponent,
-  radio: StubFieldComponent,
-  number: StubFieldComponent,
-  money: StubFieldComponent,
-  fieldset: StubFieldComponent,
-  'group-array': StubFieldComponent,
+  text: StubLeafFieldComponent,
+  email: StubLeafFieldComponent,
+  select: StubLeafFieldComponent,
+  radio: StubLeafFieldComponent,
+  number: StubLeafFieldComponent,
+  money: StubLeafFieldComponent,
+  fieldset: StubFieldsetComponent,
+  'group-array': StubArrayFieldComponent,
 };
 
 beforeEach(() => {
@@ -1190,9 +1196,7 @@ describe('Global Payroll submit', () => {
       ]);
     });
     fillName(bag);
-    const amount = bag
-      .fields()
-      .find((field) => field.key === 'amount')!.control!;
+    const amount = fieldControl(bag, 'amount');
     amount.setValue(123.45);
     const reference = bag
       .fields()
@@ -1475,7 +1479,7 @@ describe('Global Payroll submit', () => {
     fillName(bag);
     await bag.submit();
     await ready(bag);
-    const name = bag.fields().find((field) => field.key === 'name')!.control!;
+    const name = fieldControl(bag, 'name');
     name.setValue('Retained contract value');
     await vi.waitFor(() => {
       TestBed.tick();
@@ -1555,7 +1559,7 @@ describe('Global Payroll submit', () => {
     expect(bag.apiSteps()).toEqual(steps);
     expect(bag.isComplete()).toBe(true);
 
-    const refreshing = bag.refetchSteps();
+    const refreshing = bag.refreshOnboardingStatus();
     try {
       await vi.waitFor(() => {
         TestBed.tick();
@@ -1721,8 +1725,7 @@ describe('Global Payroll submit', () => {
           expect(queryClient.isMutating()).toBe(0);
         });
         for (let index = 0; index < overlaps; index += 1) {
-          const refreshing =
-            index === 0 ? bag.refetchSteps() : bag.refreshOnboardingStatus();
+          const refreshing = bag.refreshOnboardingStatus();
           refreshes.push(
             refreshing.then(() => {
               settledRefreshes.push(index);
@@ -1782,7 +1785,6 @@ describe('Global Payroll submit', () => {
     await ready(bag);
 
     await expect(bag.refreshOnboardingStatus()).resolves.toBeUndefined();
-    await expect(bag.refetchSteps()).resolves.toBeUndefined();
     TestBed.tick();
 
     expect(statusRequests).toBe(0);
@@ -2321,8 +2323,7 @@ describe('Global Payroll back navigation', () => {
     await bag.submit();
     await ready(bag);
 
-    const control = (key: string) =>
-      bag.fields().find((field) => field.key === key)!.control!;
+    const control = (key: string) => fieldControl(bag, key);
 
     expect(control('note').value).toBe('Default note');
     control('annual_gross_salary').setValue('50000');
@@ -2411,8 +2412,7 @@ describe('Global Payroll back navigation', () => {
     const bag = createGPFlow();
     await ready(bag);
 
-    const control = (key: string) =>
-      bag.fields().find((field) => field.key === key)!.control!;
+    const control = (key: string) => fieldControl(bag, key);
 
     const name = control('name');
     const email = control('email');
@@ -2521,7 +2521,11 @@ describe('Global Payroll back navigation', () => {
 });
 
 function fieldControl(bag: ReturnType<typeof createGPFlow>, key: string) {
-  return bag.fields().find((field) => field.key === key)!.control!;
+  const field = bag.fields().find((field) => field.key === key);
+  if (field?.kind !== 'leaf') {
+    throw new Error(`The leaf field ${key} is not shown`);
+  }
+  return field.control;
 }
 
 describe('Global Payroll country picker', () => {
@@ -3237,7 +3241,9 @@ describe('Global Payroll initial values', () => {
       expect(fieldControl(bag, 'kind').value).toBe('a');
       const details = bag.fields().find((field) => field.key === 'details');
       expect(
-        details?.children.map(({ key, control }) => [key, control?.value]),
+        details?.kind === 'fieldset'
+          ? details.children.map(({ key, control }) => [key, control?.value])
+          : undefined,
       ).toEqual([
         ['details.note', 'Standard'],
         ['details.allowance', allowance ?? ''],
