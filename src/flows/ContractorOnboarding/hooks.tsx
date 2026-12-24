@@ -12,10 +12,8 @@ import { ValidationResult } from '@remoteoss/remote-json-schema-form-kit';
 import { $TSFixMe, JSFFields, NestedMeta } from '@/src/types/remoteFlows';
 import {
   CreateContractDocument,
-  Employment,
   EmploymentCreateParams,
 } from '@/src/client/types.gen';
-import { parseJSFToValidate } from '@/src/components/form/utils';
 import {
   useContractorFormSchema,
   usePostManageContractorSubscriptions,
@@ -85,7 +83,6 @@ import {
   useCreateEmployment,
   useUpdateEmployment,
 } from '@/src/flows/Onboarding/api';
-import { FlowOptions, JSFModify, JSONSchemaFormType } from '@/src/flows/types';
 import { useStepState } from '@/src/flows/useStepState';
 import { isMutationError, mutationToPromise } from '@/src/lib/mutations';
 import { createStructuredError, prettifyFormValues } from '@/src/lib/utils';
@@ -108,25 +105,6 @@ type useContractorOnboardingProps = Omit<
   'render' | 'options'
 > & {
   options: ContractorOnboardingHookOptions;
-};
-
-const stepToFormSchemaMap: Record<StepKeys, JSONSchemaFormType | null> = {
-  select_country: null,
-  basic_information: 'employment_basic_information',
-  contract_origin: null,
-  invoice_schedule: null,
-  create_invoice_schedule: null,
-  contract_details: null,
-  eligibility_questionnaire: null,
-  pricing_plan: null,
-  contract_preview: null,
-  review: null,
-};
-
-const jsonSchemaToEmployment: Partial<
-  Record<JSONSchemaFormType, keyof Employment>
-> = {
-  employment_basic_information: 'basic_information',
 };
 
 const contractOriginMapping: Record<string, string> = {
@@ -320,7 +298,6 @@ export const useContractorOnboarding = ({
       createContractorContractDocumentMutation,
       updateContractorContractDocumentMutation,
       uploadFileMutation,
-      fieldValues,
     );
   const createEligibilityQuestionnaireMutation =
     usePostCreateEligibilityQuestionnaire();
@@ -486,60 +463,6 @@ export const useContractorOnboarding = ({
     )?.eligibility_questionnaire?.responses;
   }, [contractorSubscriptions]);
 
-  const formType =
-    stepToFormSchemaMap[stepState.currentStep.name] ||
-    'contractor_basic_information';
-  const employmentKey = jsonSchemaToEmployment[formType] as keyof Employment;
-  const serverEmploymentData = (employment?.[employmentKey] || {}) as Record<
-    string,
-    unknown
-  >;
-
-  const useJSONSchema = ({
-    form,
-    options: jsonSchemaOptions = {},
-    query = {},
-    jsonSchemaVersion,
-  }: {
-    form: JSONSchemaFormType;
-    options?: {
-      jsfModify?: JSFModify;
-      queryOptions?: { enabled?: boolean };
-      jsonSchemaVersion?: FlowOptions['jsonSchemaVersion'];
-    };
-    query?: Record<string, string>;
-    jsonSchemaVersion?: number | 'latest';
-  }) => {
-    const hasUserEnteredAnyValues = Object.keys(fieldValues).length > 0;
-    // when you write on the fields, the values are stored in the fieldValues state
-    // when values are stored in the stepState is when the user has navigated to the step
-    // and then we have the values from the server and the onboardingInitialValues that the user can inject,
-    const mergedFormValues = hasUserEnteredAnyValues
-      ? {
-          ...onboardingInitialValues,
-          ...stepState.values?.[stepState.currentStep.name], // Restore values for the current step
-          ...fieldValues,
-        }
-      : {
-          ...onboardingInitialValues,
-          ...serverEmploymentData,
-        };
-
-    return useContractorFormSchema({
-      countryCode: internalCountryCode as string,
-      form: form,
-      fieldValues: mergedFormValues,
-      query,
-      options: {
-        ...jsonSchemaOptions,
-        queryOptions: {
-          enabled: jsonSchemaOptions.queryOptions?.enabled ?? true,
-        },
-      },
-      jsonSchemaVersion,
-    });
-  };
-
   const isBasicInformationDetailsEnabled = Boolean(
     internalCountryCode &&
     (stepState.currentStep.name === 'basic_information' ||
@@ -557,6 +480,55 @@ export const useContractorOnboarding = ({
     {
       enabled: isIR35FileEnabled,
     },
+  );
+
+  // memoize file conversion to avoid re-converting the file on every render
+  // noticed performance issues when not doing memoizing individually
+  const convertedIr35File = useMemo(() => {
+    if (!ir35File?.content) {
+      return null;
+    }
+    return dataURLtoFile(ir35File.content as unknown as string, ir35File.name);
+  }, [ir35File?.content, ir35File?.name]);
+
+  const employmentBasicInformationData = employment?.basic_information;
+  const savedIr35Status = employment?.contract_details?.ir_35;
+  const savedNationalityStatus = employment?.contract_details?.nationality;
+
+  const basicInformationSavedValues = useMemo(
+    () => ({
+      ...onboardingInitialValues,
+      ...employmentBasicInformationData,
+      ...(savedIr35Status !== undefined && {
+        ir35: savedIr35Status,
+      }),
+      ...(savedNationalityStatus !== undefined && {
+        nationality_status: savedNationalityStatus,
+      }),
+      ...(convertedIr35File && {
+        ir35_sds_file: [convertedIr35File],
+      }),
+    }),
+    [
+      onboardingInitialValues,
+      employmentBasicInformationData,
+      savedIr35Status,
+      savedNationalityStatus,
+      convertedIr35File,
+    ],
+  );
+
+  const basicInformationUserJsfModify = options?.jsfModify?.basic_information;
+  const basicInformationJsfModify = useMemo(
+    () =>
+      buildBasicInformationJsfModify(
+        internalCountryCode as string,
+        countryName,
+        basicInformationUserJsfModify
+          ? { jsfModify: { basic_information: basicInformationUserJsfModify } }
+          : undefined,
+      ),
+    [internalCountryCode, countryName, basicInformationUserJsfModify],
   );
 
   const {
@@ -583,14 +555,15 @@ export const useContractorOnboarding = ({
   const {
     data: basicInformationForm,
     isLoading: isLoadingBasicInformationForm,
-  } = useJSONSchema({
+    handleValidation: handleBasicInformationValidation,
+    onValuesChange: onBasicInformationValuesChange,
+    parseFormValues: parseBasicInformationValues,
+  } = useContractorFormSchema({
+    countryCode: internalCountryCode as string,
     form: 'contractor_basic_information',
+    initialValues: basicInformationSavedValues,
     options: {
-      jsfModify: buildBasicInformationJsfModify(
-        internalCountryCode as string,
-        countryName,
-        options,
-      ),
+      jsfModify: basicInformationJsfModify,
       queryOptions: {
         enabled: isBasicInformationDetailsEnabled,
       },
@@ -1006,11 +979,8 @@ export const useContractorOnboarding = ({
     review: null,
   };
 
-  const {
-    country,
-    basic_information: employmentBasicInformation = {},
-    contract_details: employmentContractDetails = {},
-  } = employment || {};
+  const { country, contract_details: employmentContractDetails = {} } =
+    employment || {};
 
   const employmentCountryCode = country?.code;
 
@@ -1022,35 +992,14 @@ export const useContractorOnboarding = ({
     [stepFields.select_country, internalCountryCode, employmentCountryCode],
   );
 
-  // memoize file conversion to avoid re-converting the file on every render
-  // noticed performance issues when not doing memoizing individually
-  const convertedIr35File = useMemo(() => {
-    if (!ir35File?.content) {
-      return null;
-    }
-    return dataURLtoFile(ir35File.content as unknown as string, ir35File.name);
-  }, [ir35File?.content, ir35File?.name]);
-
-  const basicInformationInitialValues = useMemo(() => {
-    const initialValues = {
-      ...onboardingInitialValues,
-      ...employmentBasicInformation,
-      ir35: employment?.contract_details?.ir_35,
-      nationality_status: employment?.contract_details?.nationality,
-      ...(convertedIr35File && {
-        ir35_sds_file: [convertedIr35File],
-      }),
-    };
-
-    return getInitialValues(stepFields.basic_information, initialValues);
-  }, [
-    onboardingInitialValues,
-    employmentBasicInformation,
-    employment?.contract_details?.ir_35,
-    employment?.contract_details?.nationality,
-    convertedIr35File,
-    stepFields.basic_information,
-  ]);
+  const basicInformationInitialValues = useMemo(
+    () =>
+      getInitialValues(
+        stepFields.basic_information,
+        basicInformationSavedValues,
+      ),
+    [stepFields.basic_information, basicInformationSavedValues],
+  );
 
   const contractOriginInitialValues = useMemo(() => {
     const initialValues = {
@@ -1273,9 +1222,7 @@ export const useContractorOnboarding = ({
       basicInformationForm &&
       stepState.currentStep.name === 'basic_information'
     ) {
-      return await parseJSFToValidate(values, basicInformationForm?.fields, {
-        isPartialValidation: false,
-      });
+      return await parseBasicInformationValues(values);
     }
 
     if (
@@ -1352,6 +1299,13 @@ export const useContractorOnboarding = ({
           internalCountryCode &&
           employment?.country &&
           employment?.country.code !== internalCountryCode;
+        const extraDocumentValues = {
+          ir35: parsedValues.ir35,
+          nationality_status: parsedValues.nationality_status,
+          ir35_sds_file: parsedValues.ir35_sds_file
+            ? values.ir35_sds_file
+            : undefined,
+        };
 
         if (isEmploymentNotLoaded || hasChangedCountry) {
           const basicInformationParsedValues = omit(
@@ -1377,6 +1331,7 @@ export const useContractorOnboarding = ({
 
           await updateUKandSaudiFieldsMutation({
             employmentId: employmentId as string,
+            values: extraDocumentValues,
           });
 
           // Only update state (triggers queries with fully consistent backend state) if not caused a bug
@@ -1413,6 +1368,7 @@ export const useContractorOnboarding = ({
               )
                 ? undefined
                 : usableContractDocument?.id,
+              values: extraDocumentValues,
             });
             await refetchContractDocuments();
           }
@@ -1853,12 +1809,7 @@ export const useContractorOnboarding = ({
         basicInformationForm &&
         stepState.currentStep.name === 'basic_information'
       ) {
-        const parsedValues = await parseJSFToValidate(
-          values,
-          basicInformationForm?.fields,
-          { isPartialValidation: false },
-        );
-        return basicInformationForm?.handleValidation(parsedValues);
+        return handleBasicInformationValidation(values);
       }
 
       if (
@@ -1917,6 +1868,7 @@ export const useContractorOnboarding = ({
       selectCountryForm,
       handleSelectCountryValidation,
       basicInformationForm,
+      handleBasicInformationValidation,
       contractorOnboardingDetailsForm,
       handleContractDetailsValidation,
       signatureSchemaForm,
@@ -1939,6 +1891,9 @@ export const useContractorOnboarding = ({
       setFieldValues(values);
       if (stepState.currentStep.name === 'select_country') {
         await onSelectCountryValuesChange(values);
+      }
+      if (stepState.currentStep.name === 'basic_information') {
+        await onBasicInformationValuesChange(values);
       }
       if (stepState.currentStep.name === 'pricing_plan') {
         await onSubscriptionValuesChange(values);
@@ -1969,6 +1924,7 @@ export const useContractorOnboarding = ({
       setFieldValues,
       stepState.currentStep.name,
       onSelectCountryValuesChange,
+      onBasicInformationValuesChange,
       onSubscriptionValuesChange,
       onContractDetailsValuesChange,
       onSignatureValuesChange,

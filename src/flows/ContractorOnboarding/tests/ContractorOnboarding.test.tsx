@@ -3447,6 +3447,106 @@ describe('ContractorOnboardingFlow', () => {
 
       await screen.findByText(/Step: Pricing Plan/i);
     });
+
+    it('should persist prefilled ir35 when creating an employment with no edits', async () => {
+      const contractDocumentSpy = vi.fn();
+      const currentDate = getYearMonthDate(new Date());
+
+      server.use(
+        http.post('*/v1/employments', () =>
+          HttpResponse.json(mockContractorEmploymentResponse),
+        ),
+        http.post(
+          '*/v1/contractors/employments/*/contract-documents',
+          async ({ request }) => {
+            const requestBody = await request.json();
+            contractDocumentSpy(requestBody);
+            return HttpResponse.json(mockContractDocumentCreatedResponse);
+          },
+        ),
+      );
+
+      mockRender.mockImplementation(
+        createMockRenderImplementation(MultiStepFormWithoutCountry),
+      );
+
+      render(
+        <ContractorOnboardingFlow
+          countryCode='GBR'
+          skipSteps={['select_country']}
+          initialValues={{
+            name: 'John Doe',
+            email: 'john.doe@gmail.com',
+            work_email: 'john.doe@remote.com',
+            job_title: 'Software Engineer',
+            provisional_start_date: `${currentDate.year}-${currentDate.month}-${currentDate.day}`,
+            has_seniority_date: 'no',
+            ir35: 'exempt',
+          }}
+          {...defaultProps}
+        />,
+        { wrapper: TestProviders },
+      );
+
+      await screen.findByText(/Step: Basic Information/i);
+      await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+
+      screen.getByText(/Next Step/i).click();
+
+      await screen.findByText(/Step: Pricing Plan/i);
+
+      expect(contractDocumentSpy).toHaveBeenCalledTimes(1);
+      expect(contractDocumentSpy).toHaveBeenCalledWith({
+        contract_document: {
+          ir_35: 'exempt',
+        },
+      });
+    });
+
+    it('should keep the built basic information form stable across rerenders and conditional IR35 changes', async () => {
+      mockRender.mockImplementation(
+        createMockRenderImplementation(MultiStepFormWithoutCountry),
+      );
+
+      const { rerender } = render(
+        <ContractorOnboardingFlow
+          countryCode='GBR'
+          skipSteps={['select_country']}
+          options={{}}
+          {...defaultProps}
+        />,
+        { wrapper: TestProviders },
+      );
+
+      await screen.findByText(/Step: Basic Information/i);
+      await waitForElementToBeRemoved(() => screen.getByTestId('spinner'));
+
+      const initialFields =
+        mockRender.mock.lastCall?.[0].contractorOnboardingBag.fields;
+      expect(initialFields?.length).toBeGreaterThan(0);
+
+      rerender(
+        <ContractorOnboardingFlow
+          countryCode='GBR'
+          skipSteps={['select_country']}
+          options={{}}
+          {...defaultProps}
+        />,
+      );
+
+      const ir35Select = screen.getByLabelText(/IR35 Status/i);
+      fireEvent.change(ir35Select, { target: { value: 'exempt' } });
+      await waitFor(() => {
+        expect(screen.queryByLabelText(/Upload SDS/i)).not.toBeInTheDocument();
+      });
+
+      fireEvent.change(ir35Select, { target: { value: 'inside' } });
+      await screen.findByLabelText(/Upload SDS/i);
+
+      expect(mockRender.mock.lastCall?.[0].contractorOnboardingBag.fields).toBe(
+        initialFields,
+      );
+    });
   });
 
   describe('COR Eligibility Questionnaire', () => {
