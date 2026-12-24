@@ -395,7 +395,7 @@ describe('Global Payroll submit errors', () => {
     );
   });
 
-  it('keeps the message and the field errors when the company changes and the form stays', async () => {
+  it('clears the message and field errors when the company changes on the same step', async () => {
     rejectEmployment({ basic_information: { name: ['is invalid'] } });
     const companyId = signal('company-1');
     const bag = createGPFlow({ companyId });
@@ -405,11 +405,11 @@ describe('Global Payroll submit errors', () => {
     expect(name.errors).toEqual({ server: 'is invalid' });
 
     companyId.set('company-2');
-    TestBed.tick();
+    await ready(bag);
 
-    expect(controlOf(bag, 'name')).toBe(name);
-    expect(bag.submitError()?.message).toBe('Some fields need a correction.');
-    expect(name.errors).toEqual({ server: 'is invalid' });
+    expect(controlOf(bag, 'name')).not.toBe(name);
+    expect(bag.submitError()).toBeNull();
+    expect(controlOf(bag, 'name').errors).toBeNull();
   });
 
   it('lists in the message a rejection that arrives after the country changed the form', async () => {
@@ -430,28 +430,26 @@ describe('Global Payroll submit errors', () => {
     expect(controlOf(bag, 'name').errors).toBeNull();
   });
 
-  it('shows under its field a rejection that arrives after the company changed', async () => {
+  it('discards a create rejection that arrives after the company changes', async () => {
     const pending = deferEmploymentRejection();
     const companyId = signal('company-1');
-    const bag = createGPFlow({ companyId });
+    const onError = vi.fn();
+    const bag = createGPFlow({ companyId, onError });
     await ready(bag);
     const submitting = bag.submit();
     await vi.waitFor(() => expect(pending.respond).toBeDefined());
 
     companyId.set('company-2');
-    TestBed.tick();
     pending.respond?.();
-    await expect(submitting).resolves.toMatchObject({ status: 'failed' });
-    TestBed.tick();
+    await expect(submitting).resolves.toMatchObject({
+      status: 'skipped',
+      reason: 'employment-changed',
+    });
+    await ready(bag);
 
-    expect(bag.submitError()?.message).toBe('Some fields need a correction.');
-    expect(controlOf(bag, 'name').errors).toEqual({ server: 'is invalid' });
-
-    companyId.set('company-3');
-    TestBed.tick();
-
-    expect(bag.submitError()?.message).toBe('Some fields need a correction.');
-    expect(controlOf(bag, 'name').errors).toEqual({ server: 'is invalid' });
+    expect(bag.submitError()).toBeNull();
+    expect(controlOf(bag, 'name').errors).toBeNull();
+    expect(onError).not.toHaveBeenCalled();
   });
 
   it('shows a rejection that lands right after the user moved to the next step', async () => {

@@ -22,7 +22,7 @@ For `tel` fields, import `TelInputDirective` from `@remoteoss/remote-flows-angul
 
 `submitError()` on both flow bags (and `previewError()` on create invoice schedule) is a `SubmitError | null`: a readable message and the API's `fieldErrors`. In Global Payroll admin onboarding, API validation errors that match a rendered field also show under it; errors for unrendered fields remain in `submitError().message`. The form store still attaches API errors to eligible visible controls regardless of renderer registration, so headless consumers with an empty `fields` map can render `control.errors.server`; the same error also remains in the summary when no `<rf-field>` renderer is registered. This summary covers API errors, not client-side validation: local errors on unsupported fields are not added to the banner. In create invoice schedule, `submitError()` and `previewError()` include the API's `fieldErrors` and list them in `message`, and `submitFailed`, `previewFailed`, `result()` and `previewResult()` report an `InvoiceScheduleError` (`{ error, rawError, fieldErrors }`), matching React's `onError`. See the [Angular preview guide](../../docs/ANGULAR_PREVIEW.md#submission-errors).
 
-In Global Payroll admin onboarding, the message and the field errors stay until the user moves to another step, the employment changes or a new `countryCode` changes the form. A new `companyId` or `legalEntityId` doesn't clear them. For the same employment, a rejection that arrives after the user moved on or the form changed is still reported, with its field errors listed in the message.
+In Global Payroll admin onboarding, the message and the field errors clear when the user moves to another step, the flow switches company or employment, or a new `countryCode` changes the form. Changing only `legalEntityId` doesn't clear them. Within the same session, a rejection that arrives after the user moved on or the form changed is still reported, with its field errors listed in the message.
 
 ## Global Payroll commands and outputs
 
@@ -33,9 +33,9 @@ Both commands return `Promise<PayrollAdminCommandResult>`. Every result has `act
 - `succeeded`: `response` contains the API response. The flow's `success` output emits the same `PayrollAdminCommandSuccess` result.
 - `failed`: `error` contains a `GPStepError` (`{ error, rawError, fieldErrors }`). The flow's `error` output emits the same `PayrollAdminCommandFailure` result. Use `submitError()?.message` to show the user a message that includes errors not shown under a field.
 - `invalid`: the form has validation errors; no request is sent and neither output fires.
-- `skipped`: neither output fires. The `reason` explains why: `busy`, `form-unavailable`, `form-changed` (before saving), `missing-employment`, `already-invited` or `employment-changed` (an in-flight result was ignored after switching employments).
+- `skipped`: neither output fires. The `reason` explains why: `busy`, `form-unavailable`, `form-changed` (before saving), `missing-employment`, `already-invited` or `employment-changed` (an in-flight result was ignored after switching company or employment).
 
-Use `$event.step` and `$event.employmentId` in output handlers rather than reading the bag: the user may have navigated while a request was pending. Switching to a different employment before an outcome is emitted leaves the new flow untouched.
+Use `$event.step` and `$event.employmentId` in output handlers rather than reading the bag: the user may have navigated while a request was pending. Switching to a different company or employment before an outcome is emitted leaves the new session untouched.
 
 ## Resuming Global Payroll onboarding
 
@@ -44,6 +44,8 @@ Use `$event.step` and `$event.employmentId` in output handlers rather than readi
 The `countryCode` input is optional. If you omit it, the flow uses `initialValues.basic_information.country_code` when provided. With neither, the first step shows a country picker and loads basic information for the country the admin chooses. Read the active country from `flow.bag.countryCode()`.
 
 Changing `employmentId` resets the flow to the new employment's starting step and clears in-session values, errors and invitation acceptance. Without `employmentId`, or with an empty string, behavior is unchanged: the flow starts on `select_country` and creates the employment when basic information is saved.
+
+Changing `companyId` starts a fresh session. Set a new `employmentId` and `legalEntityId` with the company change if needed; unchanged IDs from the previous company aren't reused. Reflecting a newly created `employmentId` back to the flow for the same company doesn't reset the session.
 
 ## Global Payroll steps
 
@@ -71,8 +73,8 @@ Pass `money` amounts in display units, just as in React. For example, `salary: 5
 
 Breaking changes during the alpha:
 
+- Global Payroll admin onboarding: changing `companyId` starts a fresh session and clears submit and field errors. Unchanged `employmentId` and `legalEntityId` inputs from the previous company aren't reused. A pending `submit()` from the old session resolves `{ status: 'skipped', reason: 'employment-changed' }` without emitting `success` or `error`.
 - Global Payroll admin onboarding: `initialValues` for `money` fields now expects display units (matching React) instead of API cents — for example pass `5000` to display `5000` and submit `500000`. Saved API values still convert from cents to display units.
-
 - Global Payroll admin onboarding additions: the optional `employmentId` input resumes an existing employment on `contract_details` when `countryCode` is provided. Country selection is hidden, saves update that employment and `back()` on `contract_details` does nothing. Changing `employmentId` resets the flow and clears in-session values, errors and invitation acceptance. Omitting `employmentId` keeps the existing behavior.
 - Global Payroll admin onboarding additions: `apiSteps()` and `refetchSteps()` expose onboarding status and a status-only refresh; existing `isComplete()` now reads from `apiSteps()`. `refreshOnboardingStatus()` remains available.
 - Global Payroll admin onboarding: `submitError()` was `string | null`. Use `error.message`.
