@@ -17,9 +17,37 @@ import {
 // oxlint-disable-next-line no-restricted-imports -- Angular tests build real engine descriptors directly; this package has no useHeadlessForm wrapper.
 import { createHeadlessForm } from '@remoteoss/remote-flows-core';
 import { controlState, SERVER_ERROR } from './control-state';
-import { FIELD_COMPONENTS, FieldComponent } from './field-contract';
+import {
+  ArrayFieldComponent,
+  FIELD_COMPONENTS,
+  FieldComponent,
+  FieldsetComponent,
+  LeafFieldComponent,
+  type FieldView,
+} from './field-contract';
 import { FieldOutlet } from './field-outlet';
 import { createFormStore } from './form-store';
+
+function leafControl(field: FieldView | undefined) {
+  if (field?.kind !== 'leaf') {
+    throw new Error('The leaf field is not shown');
+  }
+  return field.control;
+}
+
+function arrayField(field: FieldView | undefined) {
+  if (field?.kind !== 'array') {
+    throw new Error('The array field is not shown');
+  }
+  return field;
+}
+
+function fieldsetField(field: FieldView | undefined) {
+  if (field?.kind !== 'fieldset' && field?.kind !== 'flat-fieldset') {
+    throw new Error('The fieldset field is not shown');
+  }
+  return field;
+}
 
 const nameSchema = {
   type: 'object',
@@ -265,11 +293,24 @@ function withFieldOutletJitMetadata(run: () => void) {
     [
       FieldComponent,
       {
+        key: signalInputForJit(true),
         path: signalInputForJit(true),
         meta: signalInputForJit(true),
-        control: signalInputForJit(false),
-        children: signalInputForJit(false),
-        array: signalInputForJit(false),
+      },
+    ],
+    [LeafFieldComponent, { control: signalInputForJit(true) }],
+    [
+      FieldsetComponent,
+      {
+        control: signalInputForJit(true),
+        children: signalInputForJit(true),
+      },
+    ],
+    [
+      ArrayFieldComponent,
+      {
+        control: signalInputForJit(true),
+        array: signalInputForJit(true),
       },
     ],
   ];
@@ -345,11 +386,11 @@ describe('createFormStore', () => {
       );
       TestBed.tick();
       const array = () => {
-        const view = store.fields()[0]?.array;
-        if (!view) {
+        const view = store.fields()[0];
+        if (view?.kind !== 'array') {
           throw new Error('The inventions array is not shown');
         }
-        return view;
+        return view.array;
       };
 
       expect(store.rawValues()).toEqual({
@@ -385,8 +426,8 @@ describe('createFormStore', () => {
       expect(addedRow.fields[1].control?.errors).toBeNull();
       expect(addedRow.fields[0].control?.touched).toBe(true);
 
-      addedRow.fields[0].control?.setValue('Clockwork kite');
-      addedRow.fields[1].control?.setValue('48.25');
+      leafControl(addedRow.fields[0]).setValue('Clockwork kite');
+      leafControl(addedRow.fields[1]).setValue('48.25');
 
       expect(await store.validate()).toEqual({});
       expect(addedRow.fields[0].control?.errors).toBeNull();
@@ -400,7 +441,7 @@ describe('createFormStore', () => {
         },
       });
 
-      array().rows[0].fields[0].control?.setValue('');
+      leafControl(array().rows[0].fields[0]).setValue('');
       expect(await store.submit()).toEqual({ hasErrors: true, values: {} });
       expect(array().rows[0].fields[0].control?.errors?.engine).toBe(
         'Required field',
@@ -455,20 +496,17 @@ describe('createFormStore', () => {
     );
     TestBed.tick();
 
-    const rows = store.fields()[0].array?.rows;
-    if (!rows) {
-      throw new Error('The inventions array is not shown');
-    }
+    const rows = arrayField(store.fields()[0]).array.rows;
     const secondRow = rows[1].id;
     const removeFirstRow = rows[0].remove;
 
     removeFirstRow();
-    expect(store.fields()[0].array?.rows[0].canRemove).toBe(true);
+    expect(arrayField(store.fields()[0]).array.rows[0].canRemove).toBe(true);
     removeFirstRow();
 
-    expect(store.fields()[0].array?.rows.map((row) => row.id)).toEqual([
-      secondRow,
-    ]);
+    expect(
+      arrayField(store.fields()[0]).array.rows.map((row) => row.id),
+    ).toEqual([secondRow]);
     expect(store.rawValues()).toEqual({
       inventions: [{ title: 'Second', budget: '' }],
     });
@@ -484,19 +522,19 @@ describe('createFormStore', () => {
       }),
     );
     TestBed.tick();
-    const arrayControl = store.fields()[0].control;
+    const arrayControl = arrayField(store.fields()[0]).control;
 
-    store.fields()[0].array?.add();
+    arrayField(store.fields()[0]).array.add();
 
-    expect(store.fields()[0].array?.rows).toHaveLength(2);
+    expect(arrayField(store.fields()[0]).array.rows).toHaveLength(2);
     expect(store.rawValues()).toEqual({
       inventions: [
         { title: 'First', budget: '' },
         { title: 'Second', budget: '' },
       ],
     });
-    expect(arrayControl?.pristine).toBe(true);
-    expect(arrayControl?.parent?.pristine).toBe(true);
+    expect(arrayControl.pristine).toBe(true);
+    expect(arrayControl.parent?.pristine).toBe(true);
   });
 
   it('ignores remove commands when the array is at minItems', () => {
@@ -507,19 +545,20 @@ describe('createFormStore', () => {
       }),
     );
     TestBed.tick();
-    const row = store.fields()[0].array?.rows[0];
-    const arrayControl = store.fields()[0].control;
+    const field = arrayField(store.fields()[0]);
+    const row = field.array.rows[0];
+    const arrayControl = field.control;
 
-    row?.remove();
+    row.remove();
 
-    expect(store.fields()[0].array?.rows.map((current) => current.id)).toEqual([
-      row?.id,
-    ]);
+    expect(
+      arrayField(store.fields()[0]).array.rows.map((current) => current.id),
+    ).toEqual([row.id]);
     expect(store.rawValues()).toEqual({
       inventions: [{ title: 'Only row', budget: '' }],
     });
-    expect(arrayControl?.pristine).toBe(true);
-    expect(arrayControl?.parent?.pristine).toBe(true);
+    expect(arrayControl.pristine).toBe(true);
+    expect(arrayControl.parent?.pristine).toBe(true);
   });
 
   it.each(['disabled', 'readOnly'])(
@@ -550,26 +589,26 @@ describe('createFormStore', () => {
       TestBed.tick();
       await store.validate();
 
-      const { array, control } = store.fields()[0];
-      expect(array?.canAdd).toBe(false);
-      expect(array?.rows.map((row) => row.canRemove)).toEqual([false, false]);
-      for (const row of array?.rows ?? []) {
+      const { array, control } = arrayField(store.fields()[0]);
+      expect(array.canAdd).toBe(false);
+      expect(array.rows.map((row) => row.canRemove)).toEqual([false, false]);
+      for (const row of array.rows) {
         expect(row.fields.map((field) => field.control?.disabled)).toEqual([
           true,
           true,
         ]);
       }
 
-      array?.add();
-      expect(store.fields()[0].array?.rows).toHaveLength(2);
-      array?.rows[0].remove();
+      array.add();
+      expect(arrayField(store.fields()[0]).array.rows).toHaveLength(2);
+      array.rows[0].remove();
       expect(store.rawValues()).toEqual({
         inventions: [
           { title: 'First', budget: '' },
           { title: 'Second', budget: '' },
         ],
       });
-      expect(control?.pristine).toBe(true);
+      expect(control.pristine).toBe(true);
     },
   );
 
@@ -605,26 +644,26 @@ describe('createFormStore', () => {
     TestBed.tick();
     await store.validate();
 
-    const arrayControl = store.fields()[0].control;
-    const formControl = arrayControl?.parent;
-    expect(arrayControl?.disabled).toBe(true);
-    expect(store.fields()[0].array?.canAdd).toBe(true);
-    store.fields()[0].array?.add();
+    const arrayControl = arrayField(store.fields()[0]).control;
+    const formControl = arrayControl.parent;
+    expect(arrayControl.disabled).toBe(true);
+    expect(arrayField(store.fields()[0]).array.canAdd).toBe(true);
+    arrayField(store.fields()[0]).array.add();
     await store.validate();
 
-    expect(store.fields()[0].array?.rows).toHaveLength(2);
-    expect(arrayControl?.disabled).toBe(true);
-    expect(arrayControl?.dirty).toBe(true);
+    expect(arrayField(store.fields()[0]).array.rows).toHaveLength(2);
+    expect(arrayControl.disabled).toBe(true);
+    expect(arrayControl.dirty).toBe(true);
     expect(formControl?.dirty).toBe(true);
-    const row = store.fields()[0].array?.rows[0];
-    expect(row?.canRemove).toBe(true);
-    row?.remove();
-    expect(store.fields()[0].array?.rows).toHaveLength(1);
+    const row = arrayField(store.fields()[0]).array.rows[0];
+    expect(row.canRemove).toBe(true);
+    row.remove();
+    expect(arrayField(store.fields()[0]).array.rows).toHaveLength(1);
 
     formControl?.reset();
     await store.validate();
 
-    expect(arrayControl?.pristine).toBe(true);
+    expect(arrayControl.pristine).toBe(true);
     expect(formControl?.pristine).toBe(true);
   });
 
@@ -636,19 +675,19 @@ describe('createFormStore', () => {
       }),
     );
     TestBed.tick();
-    const field = store.fields()[0];
+    const field = arrayField(store.fields()[0]);
     const arrayControl = field.control;
-    const formControl = arrayControl?.parent;
+    const formControl = arrayControl.parent;
 
-    field.array?.add();
+    field.array.add();
 
-    expect(arrayControl?.dirty).toBe(true);
+    expect(arrayControl.dirty).toBe(true);
     expect(formControl?.dirty).toBe(true);
 
-    arrayControl?.markAsPristine();
-    store.fields()[0].array?.rows[1].remove();
+    arrayControl.markAsPristine();
+    arrayField(store.fields()[0]).array.rows[1].remove();
 
-    expect(arrayControl?.dirty).toBe(true);
+    expect(arrayControl.dirty).toBe(true);
     expect(formControl?.dirty).toBe(true);
   });
 
@@ -682,11 +721,14 @@ describe('createFormStore', () => {
     TestBed.tick();
 
     expect(fieldKeys(store)).toEqual(['include_inventions']);
-    store.fields()[0].control?.setValue('yes');
+    leafControl(store.fields()[0]).setValue('yes');
 
     expect(await store.validate()).toEqual({});
     expect(fieldKeys(store)).toEqual(['include_inventions', 'inventions']);
     const inventions = store.fields()[1];
+    if (inventions?.kind !== 'array') {
+      throw new Error('The inventions array is not shown');
+    }
     expect(
       inventions.array?.rows[0].fields.map((field) => [
         field.key,
@@ -696,7 +738,9 @@ describe('createFormStore', () => {
       ['inventions.0.title', 'Untitled invention'],
       ['inventions.0.budget', ''],
     ]);
-    inventions.array?.rows[0].fields[0].control?.setValue('Pocket observatory');
+    leafControl(inventions.array.rows[0].fields[0]).setValue(
+      'Pocket observatory',
+    );
     expect(await store.submit()).toEqual({
       hasErrors: false,
       values: {
@@ -705,7 +749,7 @@ describe('createFormStore', () => {
       },
     });
 
-    store.fields()[0].control?.setValue('no');
+    leafControl(store.fields()[0]).setValue('no');
     expect(await store.submit()).toEqual({
       hasErrors: false,
       values: { include_inventions: 'no' },
@@ -724,10 +768,9 @@ describe('createFormStore', () => {
       'has_signing_bonus',
     ]);
 
-    store
-      .fields()
-      .find((field) => field.key === 'has_signing_bonus')
-      ?.control?.setValue('yes');
+    leafControl(
+      store.fields().find((field) => field.key === 'has_signing_bonus'),
+    ).setValue('yes');
 
     await vi.waitFor(() => {
       TestBed.tick();
@@ -762,10 +805,9 @@ describe('createFormStore', () => {
 
     expect(fieldKeys(store)).toEqual(['has_bonus']);
 
-    store
-      .fields()
-      .find((field) => field.key === 'has_bonus')
-      ?.control?.setValue('yes');
+    leafControl(
+      store.fields().find((field) => field.key === 'has_bonus'),
+    ).setValue('yes');
 
     await vi.waitFor(() => {
       TestBed.tick();
@@ -794,18 +836,18 @@ describe('createFormStore', () => {
     );
     TestBed.tick();
 
-    const detailsKeys = () =>
-      store
-        .fields()
-        .find((field) => field.key === 'details')
-        ?.children.map((child) => child.key);
+    const detailsKeys = () => {
+      const details = store.fields().find((field) => field.key === 'details');
+      return details?.kind === 'fieldset'
+        ? details.children.map((child) => child.key)
+        : undefined;
+    };
 
     expect(fieldKeys(store)).toEqual(['has_bonus']);
 
-    store
-      .fields()
-      .find((field) => field.key === 'has_bonus')
-      ?.control?.setValue('yes');
+    leafControl(
+      store.fields().find((field) => field.key === 'has_bonus'),
+    ).setValue('yes');
 
     await vi.waitFor(() => {
       TestBed.tick();
@@ -841,10 +883,9 @@ describe('createFormStore', () => {
     expect(currency()?.meta.disabled).toBe(false);
     expect(currency()?.control?.disabled).toBe(false);
 
-    store
-      .fields()
-      .find((field) => field.key === 'use_company_currency')
-      ?.control?.setValue('yes');
+    leafControl(
+      store.fields().find((field) => field.key === 'use_company_currency'),
+    ).setValue('yes');
 
     await vi.waitFor(() => {
       TestBed.tick();
@@ -878,7 +919,7 @@ describe('createFormStore', () => {
     const field = (key: string) =>
       store.fields().find((view) => view.key === key);
 
-    field('use_company_currency')?.control?.setValue('yes');
+    leafControl(field('use_company_currency')).setValue('yes');
 
     await vi.waitFor(() => {
       TestBed.tick();
@@ -899,10 +940,9 @@ describe('createFormStore', () => {
 
     expect(fieldKeys(store)).toEqual(['use_company_currency', 'currency']);
 
-    store
-      .fields()
-      .find((field) => field.key === 'use_company_currency')
-      ?.control?.setValue('yes');
+    leafControl(
+      store.fields().find((field) => field.key === 'use_company_currency'),
+    ).setValue('yes');
 
     await vi.waitFor(() => {
       TestBed.tick();
@@ -926,7 +966,7 @@ describe('createFormStore', () => {
     const field = (key: string) =>
       store.fields().find((view) => view.key === key);
 
-    field('approved')?.control?.setValue('yes');
+    leafControl(field('approved')).setValue('yes');
 
     expect(await store.submit()).toEqual({
       hasErrors: false,
@@ -1086,7 +1126,8 @@ describe('createFormStore', () => {
   });
 
   it('supports an older field registry across flat required fields, phone fields and a country switch', async () => {
-    class LegacyField extends FieldComponent {}
+    class LegacyLeafField extends LeafFieldComponent {}
+    class LegacyFieldsetField extends FieldsetComponent {}
     const country = signal('PRI');
     const schema = signal({
       type: 'object',
@@ -1123,33 +1164,33 @@ describe('createFormStore', () => {
         schema,
         key: country,
         fieldComponents: {
-          text: LegacyField,
-          tel: LegacyField,
-          countries: LegacyField,
-          fieldset: LegacyField,
+          text: LegacyLeafField,
+          tel: LegacyLeafField,
+          countries: LegacyLeafField,
+          fieldset: LegacyFieldsetField,
         },
       }),
     );
     TestBed.tick();
 
-    const flatGroup = store.fields()[0];
-    expect(flatGroup?.meta.type).toBe('fieldset-flat');
-    expect(flatGroup?.children.map((field) => field.meta.type)).toEqual([
+    const flatGroup = fieldsetField(store.fields()[0]);
+    expect(flatGroup.meta.type).toBe('fieldset-flat');
+    expect(flatGroup.children.map((field) => field.meta.type)).toEqual([
       'text',
       'tel',
       'countries',
     ]);
-    const firstName = flatGroup?.children[0];
-    const phone = flatGroup?.children[1];
-    const countries = flatGroup?.children[2];
+    const firstName = leafControl(flatGroup.children[0]);
+    const phone = leafControl(flatGroup.children[1]);
+    const countries = leafControl(flatGroup.children[2]);
 
     expect(await store.submit()).toEqual({ hasErrors: true, values: {} });
-    expect(firstName?.control?.errors?.engine).toBe('Required field');
-    expect(phone?.control?.errors?.engine).toBe('Required field');
+    expect(firstName.errors?.engine).toBe('Required field');
+    expect(phone.errors?.engine).toBe('Required field');
 
-    firstName?.control?.setValue('Alex');
-    phone?.control?.setValue('+33123456789');
-    countries?.control?.setValue(['France']);
+    firstName.setValue('Alex');
+    phone.setValue('+33123456789');
+    countries.setValue(['France']);
     expect(await store.submit()).toEqual({
       hasErrors: false,
       values: {
@@ -1166,7 +1207,7 @@ describe('createFormStore', () => {
     };
     store.showServerErrors([phoneError]);
     expect(store.isShownOnField(phoneError)).toBe(true);
-    expect(phone?.control?.errors?.server).toBe('is invalid');
+    expect(phone.errors?.server).toBe('is invalid');
 
     country.set('USA');
     schema.set({
@@ -1181,13 +1222,14 @@ describe('createFormStore', () => {
     });
     TestBed.tick();
 
-    expect(store.fields()[0]?.meta.type).toBe('fieldset-flat');
-    expect(store.fields()[0]?.children.map((field) => field.key)).toEqual([
+    const switchedFlatGroup = fieldsetField(store.fields()[0]);
+    expect(switchedFlatGroup.meta.type).toBe('fieldset-flat');
+    expect(switchedFlatGroup.children.map((field) => field.key)).toEqual([
       'first_name',
       'phone_number',
       'tax_countries',
     ]);
-    expect(phone?.control?.errors).toBeNull();
+    expect(phone.errors).toBeNull();
   });
 
   it('keeps the server error of a field shown as text for the form message', () => {
@@ -1235,7 +1277,7 @@ describe('createFormStore', () => {
     const field = (key: string) =>
       store.fields().find((view) => view.key === key);
 
-    field('approved')?.control?.setValue('yes');
+    leafControl(field('approved')).setValue('yes');
 
     await vi.waitFor(() => {
       TestBed.tick();
@@ -1256,11 +1298,11 @@ describe('createFormStore', () => {
 
     const field = (key: string) =>
       store.fields().find((view) => view.key === key);
-    const approved = field('approved')?.control;
+    const approved = leafControl(field('approved'));
 
-    approved?.setValue('yes', { emitEvent: false });
+    approved.setValue('yes', { emitEvent: false });
     const replaced = store.validate();
-    approved?.setValue('no');
+    approved.setValue('no');
 
     expect(await replaced).toBeNull();
     expect(await store.submit()).toEqual({ hasErrors: true, values: {} });
@@ -1468,7 +1510,7 @@ describe('createFormStore', () => {
     expect(field('relocation_allowance')?.control?.value).toBe('');
     expect(field('other_allowance')?.control?.value).toBe('abc');
 
-    field('other_allowance')?.control?.setValue('');
+    leafControl(field('other_allowance')).setValue('');
     draft = store.rawValues();
     key.set('step-2');
     TestBed.tick();
@@ -1557,6 +1599,9 @@ describe('createFormStore', () => {
     TestBed.tick();
 
     const details = store.fields().find((view) => view.key === 'details');
+    if (details?.kind !== 'fieldset') {
+      throw new Error('The details fieldset is not shown');
+    }
     expect(
       details?.children.find((child) => child.key === 'details.salary')?.control
         ?.value,
@@ -1566,8 +1611,8 @@ describe('createFormStore', () => {
         ?.value,
     ).toBe('');
 
-    const rows =
-      store.fields().find((view) => view.key === 'bonuses')?.array?.rows ?? [];
+    const bonuses = store.fields().find((view) => view.key === 'bonuses');
+    const rows = bonuses?.kind === 'array' ? bonuses.array.rows : [];
     expect(rows).toHaveLength(2);
     expect(
       rows[0]?.fields.map((child) => [child.key, child.control?.value]),
@@ -1658,7 +1703,7 @@ describe('createFormStore', () => {
     const field = (key: string) =>
       store.fields().find((view) => view.key === key);
 
-    field('approved')?.control?.setValue('yes');
+    leafControl(field('approved')).setValue('yes');
 
     expect(await store.submit()).toEqual({
       hasErrors: false,
@@ -1719,10 +1764,9 @@ describe('createFormStore', () => {
       details: { note: 'kept' },
     });
 
-    store
-      .fields()
-      .find((view) => view.key === 'has_bonus')
-      ?.control?.setValue('yes');
+    leafControl(
+      store.fields().find((view) => view.key === 'has_bonus'),
+    ).setValue('yes');
 
     await vi.waitFor(() => {
       TestBed.tick();
@@ -1756,7 +1800,7 @@ describe('createFormStore', () => {
       emitted.push(value);
     });
 
-    field('use_company_currency')?.control?.setValue('yes');
+    leafControl(field('use_company_currency')).setValue('yes');
 
     await vi.waitFor(() => {
       TestBed.tick();
@@ -1848,7 +1892,7 @@ describe('createFormStore', () => {
     const field = (key: string) =>
       store.fields().find((view) => view.key === key);
 
-    field('use_company_currency')?.control?.setValue('yes', {
+    leafControl(field('use_company_currency')).setValue('yes', {
       emitEvent: false,
     });
     const submitPromise = store.submit();
@@ -1960,19 +2004,22 @@ describe('createFormStore', () => {
     TestBed.tick();
 
     const itemsView = () => store.fields().find((view) => view.key === 'items');
-    const currencyControl = () =>
-      itemsView()?.array?.rows[0]?.fields.find(
-        (view) => view.key === 'items.0.currency',
-      )?.control;
+    const currencyControl = () => {
+      const view = itemsView();
+      return view?.kind === 'array'
+        ? view.array.rows[0]?.fields.find(
+            (field) => field.key === 'items.0.currency',
+          )?.control
+        : undefined;
+    };
 
     expect(itemsView()?.control?.errors?.[SERVER_ERROR]).toBe('Too few items');
     expect(arrayState().error).toBe('Too few items');
     expect(store.isShownOnField(serverError)).toBe(true);
 
-    store
-      .fields()
-      .find((view) => view.key === 'lock_currency')
-      ?.control?.setValue('yes');
+    leafControl(
+      store.fields().find((view) => view.key === 'lock_currency'),
+    ).setValue('yes');
 
     await vi.waitFor(() => {
       TestBed.tick();
@@ -1984,10 +2031,9 @@ describe('createFormStore', () => {
     expect(arrayState().error).toBe('Too few items');
     expect(store.isShownOnField(serverError)).toBe(true);
 
-    store
-      .fields()
-      .find((view) => view.key === 'lock_currency')
-      ?.control?.setValue('no');
+    leafControl(
+      store.fields().find((view) => view.key === 'lock_currency'),
+    ).setValue('no');
 
     await vi.waitFor(() => {
       TestBed.tick();
@@ -2034,30 +2080,30 @@ describe('createFormStore', () => {
       ['job_title', 'text'],
     ]);
 
-    const firstName = store.fields()[0];
-    const compensation = store.fields()[1];
-    expect(compensation?.control).toBeNull();
-    expect(compensation?.meta).toMatchObject({
+    const firstName = leafControl(store.fields()[0]);
+    const compensation = fieldsetField(store.fields()[1]);
+    expect(compensation.control).toBeNull();
+    expect(compensation.meta).toMatchObject({
       type: 'fieldset-flat',
       label: 'Compensation',
       description: 'Salary and bonus.',
     });
-    expect(compensation?.children.map((child) => child.key)).toEqual([
+    expect(compensation.children.map((child) => child.key)).toEqual([
       'annual_gross_salary',
       'bonus_amount',
     ]);
 
-    const salary = compensation?.children[0]?.control;
-    const bonus = compensation?.children[1]?.control;
-    const rootGroup = firstName?.control?.parent;
+    const salary = leafControl(compensation.children[0]);
+    const bonus = leafControl(compensation.children[1]);
+    const rootGroup = firstName.parent;
     expect(rootGroup).toBeInstanceOf(FormGroup);
-    expect(salary?.parent).toBe(rootGroup);
-    expect(bonus?.parent).toBe(rootGroup);
+    expect(salary.parent).toBe(rootGroup);
+    expect(bonus.parent).toBe(rootGroup);
     expect((rootGroup as FormGroup).controls.compensation).toBeUndefined();
 
-    firstName?.control?.setValue('Ada');
-    salary?.setValue('60000');
-    bonus?.setValue('2500');
+    firstName.setValue('Ada');
+    salary.setValue('60000');
+    bonus.setValue('2500');
 
     expect(store.rawValues()).toEqual({
       first_name: 'Ada',
@@ -2142,8 +2188,12 @@ describe('createFormStore', () => {
     );
     TestBed.tick();
 
-    const compensation = () =>
-      store.fields().find((view) => view.key === 'fieldset-flat:compensation');
+    const compensation = () => {
+      const view = store
+        .fields()
+        .find((field) => field.key === 'fieldset-flat:compensation');
+      return view?.kind === 'flat-fieldset' ? view : undefined;
+    };
     const salary = () =>
       compensation()?.children.find(
         (child) => child.key === 'annual_gross_salary',
@@ -2172,23 +2222,21 @@ describe('createFormStore', () => {
     store.showServerErrors([salaryError]);
     expect(salary()?.control?.errors?.server).toBe('Must be above minimum');
 
-    salary()?.control?.setValue('');
+    leafControl(salary()).setValue('');
     expect(await store.submit()).toEqual({ hasErrors: true, values: {} });
     expect(salary()?.control?.errors?.engine).toBeTruthy();
 
-    store
-      .fields()
-      .find((view) => view.key === 'show_compensation')
-      ?.control?.setValue('no');
+    leafControl(
+      store.fields().find((view) => view.key === 'show_compensation'),
+    ).setValue('no');
     await vi.waitFor(() => {
       TestBed.tick();
       expect(compensation()).toBeUndefined();
     });
 
-    store
-      .fields()
-      .find((view) => view.key === 'show_compensation')
-      ?.control?.setValue('yes');
+    leafControl(
+      store.fields().find((view) => view.key === 'show_compensation'),
+    ).setValue('yes');
     await vi.waitFor(() => {
       TestBed.tick();
       expect(compensation()?.children.map((child) => child.key)).toEqual([
@@ -2217,17 +2265,17 @@ describe('createFormStore', () => {
     );
     TestBed.tick();
 
-    const [group] = store.fields();
-    expect(group?.key).toBe('fieldset-flat:seniority_date');
-    expect(group?.meta.type).toBe('fieldset-flat');
-    expect(group?.meta.label).toBe('Seniority date');
-    expect(group?.control).toBeNull();
+    const group = fieldsetField(store.fields()[0]);
+    expect(group.key).toBe('fieldset-flat:seniority_date');
+    expect(group.meta.type).toBe('fieldset-flat');
+    expect(group.meta.label).toBe('Seniority date');
+    expect(group.control).toBeNull();
 
-    const [child] = group?.children ?? [];
+    const [child] = group.children;
     expect(child?.key).toBe('seniority_date');
     expect(child?.meta.type).toBe('text');
     expect(child?.meta.label).toBe('Start date');
-    child?.control?.setValue('2025-01-15');
+    leafControl(child).setValue('2025-01-15');
 
     expect(await store.submit()).toEqual({
       hasErrors: false,
@@ -2241,7 +2289,7 @@ describe('createFormStore', () => {
         selector: 'test-text-field',
         template: `<span class="field-label">{{ meta().label }}</span>`,
       })
-      class TestTextField extends FieldComponent {}
+      class TestTextField extends LeafFieldComponent {}
 
       @Component({
         selector: 'test-flat-fieldset',
@@ -2255,7 +2303,7 @@ describe('createFormStore', () => {
           </fieldset>
         `,
       })
-      class TestFlatFieldset extends FieldComponent {}
+      class TestFlatFieldset extends FieldsetComponent {}
 
       @Component({
         selector: 'test-host',
@@ -2317,7 +2365,7 @@ describe('createFormStore', () => {
           selector: 'test-sibling-text-field',
           template: `<span class="field-label">{{ meta().label }}</span>`,
         })
-        class TestSiblingTextField extends FieldComponent {}
+        class TestSiblingTextField extends LeafFieldComponent {}
 
         @Component({
           selector: 'test-sibling-flat-fieldset',
@@ -2331,7 +2379,7 @@ describe('createFormStore', () => {
             </fieldset>
           `,
         })
-        class TestSiblingFlatFieldset extends FieldComponent {}
+        class TestSiblingFlatFieldset extends FieldsetComponent {}
 
         @Component({
           selector: 'test-sibling-host',
@@ -2381,7 +2429,9 @@ describe('createFormStore', () => {
           ['fieldset-flat:compensation', 'fieldset-flat'],
         ]);
         expect(
-          hostStore.fields()[1]?.children.map((child) => child.key),
+          fieldsetField(hostStore.fields()[1]).children.map(
+            (child) => child.key,
+          ),
         ).toEqual(['annual_gross_salary']);
 
         const element = fixture.nativeElement as HTMLElement;
@@ -2398,8 +2448,10 @@ describe('createFormStore', () => {
         );
       });
 
-      hostStore.fields()[0]?.control?.setValue('Competitive');
-      hostStore.fields()[1]?.children[0]?.control?.setValue('80000');
+      leafControl(hostStore.fields()[0]).setValue('Competitive');
+      leafControl(fieldsetField(hostStore.fields()[1]).children[0]).setValue(
+        '80000',
+      );
 
       expect(await hostStore.submit()).toEqual({
         hasErrors: false,
@@ -2494,11 +2546,11 @@ describe('createFormStore', () => {
       'fieldset-flat:by_description',
       'fieldset-flat:by_statement',
     ]);
-    expect(store.fields()[0]?.children[0]?.meta).toMatchObject({
+    expect(fieldsetField(store.fields()[0]).children[0]?.meta).toMatchObject({
       type: 'forced-value',
       description: 'Paid in EUR',
     });
-    expect(store.fields()[1]?.children[0]?.meta).toMatchObject({
+    expect(fieldsetField(store.fields()[1]).children[0]?.meta).toMatchObject({
       type: 'forced-value',
       statement: { title: 'Monthly payroll', description: null },
     });
@@ -2536,10 +2588,9 @@ describe('createFormStore', () => {
 
     expect(fieldKeys(store)).toEqual(['has_bonus']);
 
-    store
-      .fields()
-      .find((field) => field.key === 'has_bonus')
-      ?.control?.setValue('yes');
+    leafControl(
+      store.fields().find((field) => field.key === 'has_bonus'),
+    ).setValue('yes');
 
     await vi.waitFor(() => {
       TestBed.tick();
@@ -2548,7 +2599,9 @@ describe('createFormStore', () => {
         'fieldset-flat:extra_section',
       ]);
       expect(
-        store.fields()[1]?.children[0]?.children.map((child) => child.key),
+        fieldsetField(
+          fieldsetField(store.fields()[1]).children[0],
+        ).children.map((child) => child.key),
       ).toEqual(['details.note']);
     });
   });
@@ -2591,15 +2644,17 @@ describe('createFormStore', () => {
 
     await vi.waitFor(() => {
       TestBed.tick();
-      const compensation = store
-        .fields()
-        .find((view) => view.key === 'fieldset-flat:compensation');
-      expect(compensation?.meta).toMatchObject({
+      const compensation = fieldsetField(
+        store
+          .fields()
+          .find((view) => view.key === 'fieldset-flat:compensation'),
+      );
+      expect(compensation.meta).toMatchObject({
         type: 'fieldset-flat',
         label: 'Compensation',
         description: 'Managed according to local policy.',
       });
-      expect(compensation?.children).toEqual([]);
+      expect(compensation.children).toEqual([]);
     });
   });
 
@@ -2628,10 +2683,160 @@ describe('createFormStore', () => {
     TestBed.tick();
 
     expect(fieldKeys(store)).toEqual(['fieldset-flat:notices']);
-    expect(store.fields()[0]?.children).toHaveLength(1);
-    expect(store.fields()[0]?.children[0]?.meta).toMatchObject({
+    const notices = fieldsetField(store.fields()[0]);
+    expect(notices.children).toHaveLength(1);
+    expect(notices.children[0]?.meta).toMatchObject({
       type: 'statement',
       statement: { title: 'Heads up', description: 'Read carefully.' },
     });
+  });
+});
+
+it('groups a multi-country control visually without adding a path or changing what gets submitted', async () => {
+  const store = TestBed.runInInjectionContext(() =>
+    createFormStore({
+      schema: signal({
+        type: 'object',
+        'x-rmt-flatFieldsets': {
+          address: {
+            title: 'Address',
+            description: 'Where the employee will work',
+            propertiesByName: ['countries'],
+          },
+        },
+        properties: {
+          countries: {
+            title: 'Countries',
+            type: 'array',
+            items: { type: 'string', enum: ['France'] },
+            'x-jsf-presentation': {
+              inputType: 'countries',
+              options: [{ label: 'France', value: 'France' }],
+            },
+          },
+        },
+      }),
+    }),
+  );
+  TestBed.tick();
+
+  const [view] = store.fields();
+  if (view?.kind !== 'flat-fieldset') {
+    throw new Error('The flat fieldset is not shown');
+  }
+  const [countries] = view.children;
+  const control = leafControl(countries);
+  expect(view.path).toBeNull();
+  expect(view.meta.description).toBe('Where the employee will work');
+  expect(countries.path).toBe('countries');
+  expect(control.value).toEqual([]);
+  expect(await store.submit()).toEqual({ hasErrors: false, values: {} });
+  control.setValue(['France']);
+  expect(await store.submit()).toEqual({
+    hasErrors: false,
+    values: { countries: ['France'] },
+  });
+  control.setValue([]);
+  expect(await store.submit()).toEqual({
+    hasErrors: false,
+    values: { countries: [] },
+  });
+});
+
+it('keeps a nullable locked country picker array-valued after validation and reset', async () => {
+  const store = TestBed.runInInjectionContext(() =>
+    createFormStore({
+      schema: signal({
+        type: 'object',
+        properties: {
+          countries: {
+            title: 'Countries',
+            type: ['array', 'null'],
+            items: { type: 'string', enum: ['France'] },
+            readOnly: true,
+            default: null,
+            'x-jsf-presentation': {
+              inputType: 'countries',
+              options: [{ label: 'France', value: 'France' }],
+            },
+          },
+        },
+      }),
+    }),
+  );
+  TestBed.tick();
+
+  const control = leafControl(store.fields()[0]);
+  expect(control.value).toEqual([]);
+  await store.validate();
+  expect(control.value).toEqual([]);
+
+  control.reset();
+  expect(control.value).toEqual([]);
+  await store.validate();
+  expect(control.value).toEqual([]);
+});
+
+it('omits untouched row pickers but submits an explicitly cleared selection', async () => {
+  const store = TestBed.runInInjectionContext(() =>
+    createFormStore({
+      schema: signal({
+        type: 'object',
+        'x-rmt-meta': { jsfVersion: '1' },
+        properties: {
+          items: {
+            title: 'Items',
+            type: 'array',
+            minItems: 1,
+            'x-jsf-presentation': { inputType: 'group-array' },
+            items: {
+              type: 'object',
+              properties: {
+                colors: {
+                  title: 'Colors',
+                  type: 'array',
+                  uniqueItems: true,
+                  items: {
+                    type: 'string',
+                    oneOf: [
+                      { const: 'red', title: 'Red' },
+                      { const: 'blue', title: 'Blue' },
+                    ],
+                  },
+                  'x-jsf-presentation': { inputType: 'select', multiple: true },
+                },
+                name: { title: 'Name', type: 'string' },
+              },
+            },
+          },
+        },
+      }),
+    }),
+  );
+  TestBed.tick();
+  const items = () => {
+    const [view] = store.fields();
+    if (view?.kind !== 'array') {
+      throw new Error('The items array is not shown');
+    }
+    return view.array;
+  };
+
+  items().add();
+
+  const picker = leafControl(
+    items().rows[1].fields.find((field) => field.meta.name === 'colors'),
+  );
+  expect(picker.value).toEqual([]);
+  expect(await store.submit()).toEqual({
+    hasErrors: false,
+    values: { items: [{}, {}] },
+  });
+
+  picker.setValue(['blue']);
+  picker.setValue([]);
+  expect(await store.submit()).toEqual({
+    hasErrors: false,
+    values: { items: [{}, { colors: [] }] },
   });
 });

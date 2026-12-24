@@ -4,7 +4,7 @@ import {
   CreatedInvoiceSchedules,
   InvoiceScheduleError,
   InvoiceSchedulePayload,
-} from './inject-invoice-schedule';
+} from './types';
 import { injectInvoiceScheduleFlow } from './invoice-schedule-flow';
 
 @Component({

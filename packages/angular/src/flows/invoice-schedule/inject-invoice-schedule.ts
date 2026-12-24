@@ -4,7 +4,6 @@ import {
   buildCreateInvoiceSchedulePayload,
   contractorCurrenciesOptions,
   createInvoiceScheduleMutation,
-  type ContractorInvoicePreview,
   employmentOptions,
   isContractorOfRecord as isContractorOfRecordEmployment,
   previewContractorInvoiceMutation,
@@ -12,8 +11,6 @@ import {
   selectContractorInvoicePreview,
   selectCreatedInvoiceSchedule,
   selectEmployment,
-  type StepError,
-  type SubmitError,
   toStepError,
   toSubmitError,
   unwrapOrThrow,
@@ -22,35 +19,17 @@ import { FIELD_COMPONENTS } from '../../forms/field-contract';
 import { createFormStore } from '../../forms/form-store';
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
 import { injectRemoteQueries } from '../../remote-query';
-
-export type CreatedInvoiceSchedules = NonNullable<
-  Parameters<typeof selectCreatedInvoiceSchedule>[0]
->;
-
-export type InvoiceScheduleError = StepError;
-
-export type InvoiceSchedulePayload = Record<string, unknown>;
-
-export type InvoiceSchedulePreview = ContractorInvoicePreview;
-
-export type InvoiceSchedulePreviewResult =
-  | { status: 'skipped' }
-  | { status: 'invalid' }
-  | { status: 'previewed'; preview: InvoiceSchedulePreview }
-  | { status: 'failed'; error: InvoiceScheduleError };
-
-export type InvoiceScheduleSubmitOptions = {
-  beforeSubmit?: (payload: InvoiceSchedulePayload) => Promise<void> | void;
-};
-
-export type InvoiceScheduleSubmitResult =
-  | { status: 'skipped' }
-  | { status: 'invalid' }
-  | { status: 'created'; response: CreatedInvoiceSchedules }
-  | { status: 'failed'; error: InvoiceScheduleError };
+import type { SubmitError } from '../errors';
+import type {
+  InvoiceScheduleBag,
+  InvoiceScheduleConfig,
+  InvoiceSchedulePreviewResult,
+  InvoiceScheduleSubmitOptions,
+  InvoiceScheduleSubmitResult,
+} from './types';
 
 type InvoiceScheduleOptions = {
-  employmentId: Signal<string>;
+  employmentId: Signal<InvoiceScheduleConfig['employmentId']>;
   defaultValues?: Record<string, unknown>;
 };
 
@@ -60,7 +39,7 @@ const PREVIEW_FAILED_MESSAGE = 'Failed to preview invoice';
 export function injectInvoiceSchedule({
   employmentId,
   defaultValues,
-}: InvoiceScheduleOptions) {
+}: InvoiceScheduleOptions): InvoiceScheduleBag {
   const client = inject(REMOTE_CLIENT);
   const { query, mutation } = injectRemoteQueries();
 
@@ -121,7 +100,7 @@ export function injectInvoiceSchedule({
 
   const store = createFormStore({
     fieldComponents: inject(FIELD_COMPONENTS, { optional: true }) ?? undefined,
-    schema: schema as Signal<Record<string, unknown> | undefined>,
+    schema,
     defaultValues: {
       currency: '',
       periodicity: '',

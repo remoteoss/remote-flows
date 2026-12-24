@@ -20,8 +20,10 @@ import { server } from '@/src/tests/server';
 import { signalInputForJit } from '../../test-utils/jit';
 import { controlState } from '../forms/control-state';
 import {
+  ArrayFieldComponent,
   FIELD_COMPONENTS,
-  FieldComponent,
+  FieldsetComponent,
+  LeafFieldComponent,
   type FieldComponents,
   type FieldView,
 } from '../forms/field-contract';
@@ -34,6 +36,7 @@ import {
   type PayrollAdminCommandFailure,
   type PayrollAdminCommandSuccess,
   type InvoiceScheduleError,
+  type InvoiceSchedulePayload,
   type SubmitError,
 } from '../index';
 import {
@@ -41,10 +44,7 @@ import {
   injectMagicLink,
 } from '../magic-link/inject-magic-link';
 import { provideRemoteFlows } from '../provide-remote-flows';
-import {
-  injectInvoiceSchedule,
-  type InvoiceSchedulePayload,
-} from './invoice-schedule/inject-invoice-schedule';
+import { injectInvoiceSchedule } from './invoice-schedule/inject-invoice-schedule';
 import { injectPayrollAdminOnboarding } from './payroll-admin-onboarding/inject-payroll-admin-onboarding';
 import { PayrollAdminOnboardingFlowComponent } from './payroll-admin-onboarding/payroll-admin-onboarding-flow';
 import { PayrollAdminOnboardingFormComponent } from './payroll-admin-onboarding/payroll-admin-onboarding-form';
@@ -142,8 +142,12 @@ function deferAdministrativeDetailsSave() {
   return pending;
 }
 
-function controlOf(bag: { fields: () => FieldView[] }, key: string) {
-  return bag.fields().find((field) => field.key === key)!.control!;
+function controlOf(bag: { fields: () => readonly FieldView[] }, key: string) {
+  const field = bag.fields().find((field) => field.key === key);
+  if (field?.kind !== 'leaf') {
+    throw new Error(`The leaf field ${key} is not shown`);
+  }
+  return field.control;
 }
 
 async function ready(bag: { isLoading: () => boolean }) {
@@ -205,17 +209,23 @@ beforeAll(() => {
 });
 
 @Component({ template: '' })
-class StubFieldComponent extends FieldComponent {}
+class StubLeafFieldComponent extends LeafFieldComponent {}
+
+@Component({ template: '' })
+class StubFieldsetComponent extends FieldsetComponent {}
+
+@Component({ template: '' })
+class StubArrayFieldComponent extends ArrayFieldComponent {}
 
 const registeredFields: FieldComponents = {
-  text: StubFieldComponent,
-  email: StubFieldComponent,
-  select: StubFieldComponent,
-  radio: StubFieldComponent,
-  number: StubFieldComponent,
-  money: StubFieldComponent,
-  fieldset: StubFieldComponent,
-  'group-array': StubFieldComponent,
+  text: StubLeafFieldComponent,
+  email: StubLeafFieldComponent,
+  select: StubLeafFieldComponent,
+  radio: StubLeafFieldComponent,
+  number: StubLeafFieldComponent,
+  money: StubLeafFieldComponent,
+  fieldset: StubFieldsetComponent,
+  'group-array': StubArrayFieldComponent,
 };
 
 beforeEach(() => {
@@ -1365,17 +1375,22 @@ describe('invoice schedule submit errors', () => {
     controlOf(bag, 'currency').setValue('USD');
     controlOf(bag, 'periodicity').setValue('one_time');
     controlOf(bag, 'start_date').setValue(dayFromToday(1));
-    const items = () => bag.fields().find(({ key }) => key === 'items')!.array!;
+    const items = () => {
+      const view = bag
+        .fields()
+        .find((field) => field.kind === 'array' && field.key === 'items');
+      if (view?.kind !== 'array') {
+        throw new Error('The invoice items are not shown');
+      }
+      return view.array;
+    };
     if (!items().rows.length) {
       items().add();
     }
     const item = items().rows[0];
-    item.fields
-      .find(({ key }) => key === 'items.0.description')!
-      .control!.setValue('Services');
-    item.fields
-      .find(({ key }) => key === 'items.0.amount')!
-      .control!.setValue(100);
+    const row = { fields: () => item.fields };
+    controlOf(row, 'items.0.description').setValue('Services');
+    controlOf(row, 'items.0.amount').setValue(100);
     fixture.detectChanges();
     const element: HTMLElement = fixture.nativeElement;
     return { element, bag, host: fixture.componentInstance };
@@ -1946,7 +1961,7 @@ describe('invoice schedule submit errors', () => {
     });
 
     const thrown = await magicLink
-      .mutateAsync({ path: '/dashboard', user_id: 'u-1' })
+      .generate({ path: '/dashboard', user_id: 'u-1' })
       .catch((err: unknown) => err);
     expect(thrown).toBeInstanceOf(RequestError);
     expect(thrown).toMatchObject({

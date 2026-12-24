@@ -1,9 +1,6 @@
 import { Directive, output } from '@angular/core';
 import { injectInvoiceScheduleFlow } from './invoice-schedule-flow';
-import type {
-  InvoiceScheduleError,
-  InvoiceSchedulePreview,
-} from './inject-invoice-schedule';
+import type { InvoiceScheduleError, InvoiceSchedulePreview } from './types';
 
 @Directive({
   selector: 'button[rfInvoiceSchedulePreview]',

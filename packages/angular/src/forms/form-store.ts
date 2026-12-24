@@ -15,10 +15,15 @@ import {
   FormGroup,
 } from '@angular/forms';
 import {
+  blankRowControlValues,
   createFormEngine,
   getIn,
+  initialFormControlValues,
+  initialPickerControlValue,
   syncInitialDisplayValues,
+  toFormEngineValues,
   type FieldNode,
+  type FieldMeta as CoreFieldMeta,
   type HeadlessFormOptions,
   type NormalizedFieldError,
   type Path,
@@ -27,10 +32,14 @@ import {
 } from '@remoteoss/remote-flows-core';
 import { ENGINE_ERROR, SERVER_ERROR } from './control-state';
 import {
-  type ArrayView,
-  type FieldComponents,
-  type FieldView,
+  ArrayView,
+  createRowId,
+  FieldComponents,
+  FieldMeta,
+  FieldView,
+  RowId,
 } from './field-contract';
+import { resolveFieldComponent } from './field-outlet';
 import { createServerErrors, setControlError } from './server-errors';
 
 type Values = Record<string, unknown>;
@@ -55,7 +64,62 @@ const asObject = (value: unknown): Values =>
   isPlainObject(value) ? value : {};
 
 const asArray = (value: unknown): Values[] =>
-  Array.isArray(value) ? (value as Values[]) : [];
+  Array.isArray(value) ? value.map(asObject) : [];
+
+const ownValue = (values: Values, name: string) =>
+  Object.prototype.hasOwnProperty.call(values, name) ? values[name] : undefined;
+
+function suppliedValues(
+  nodes: readonly FieldNode[],
+  saved: Values,
+  partner: Values,
+  draft: Values,
+): Values {
+  const result: Values = {};
+  for (const node of nodes) {
+    if (node.kind === 'statement') {
+      continue;
+    }
+    if (node.kind === 'fieldset-flat') {
+      Object.assign(
+        result,
+        suppliedValues(node.children, saved, partner, draft),
+      );
+      continue;
+    }
+    const name = node.name;
+    const savedValue = ownValue(saved, name);
+    const partnerValue = ownValue(partner, name);
+    const draftValue = ownValue(draft, name);
+    if (node.kind === 'fieldset') {
+      result[name] = suppliedValues(
+        node.children,
+        asObject(savedValue),
+        asObject(partnerValue),
+        asObject(draftValue),
+      );
+    } else if (node.kind === 'array' && node.array) {
+      if (Array.isArray(draftValue)) {
+        result[name] = draftValue;
+      } else if (
+        !Array.isArray(savedValue) &&
+        Array.isArray(partnerValue) &&
+        partnerValue.length > 0
+      ) {
+        result[name] = partnerValue;
+      } else if (Array.isArray(savedValue)) {
+        result[name] = savedValue;
+      }
+    } else if (draftValue !== undefined) {
+      result[name] = draftValue;
+    } else if (savedValue !== undefined) {
+      result[name] = savedValue;
+    } else if (partnerValue !== undefined) {
+      result[name] = partnerValue;
+    }
+  }
+  return result;
+}
 
 function addControls(
   nodes: FieldNode[],
@@ -79,7 +143,11 @@ function addControls(
         asArray(values[node.name]).map((row) => buildGroup(itemFields, row)),
       );
     } else {
-      controls[node.name] = new FormControl<unknown>(values[node.name] ?? '');
+      const value = values[node.name];
+      const selected = initialPickerControlValue(node.meta(values), value);
+      controls[node.name] = selected
+        ? new FormControl<unknown>(selected, { nonNullable: true })
+        : new FormControl<unknown>(value ?? '');
     }
   }
 }
@@ -91,7 +159,7 @@ function buildGroup(nodes: FieldNode[], values: Values): FormGroup {
 }
 
 function collectFieldControls(
-  views: FieldView[],
+  views: readonly FieldView[],
   controls: Set<AbstractControl>,
   shouldVisit: (view: FieldView) => boolean,
   shouldAdd: (view: FieldView) => boolean,
@@ -108,15 +176,18 @@ function collectFieldControls(
     ) {
       controls.add(view.control);
     }
-    collectFieldControls(view.children, controls, shouldVisit, shouldAdd);
-    view.array?.rows.forEach((row) =>
-      collectFieldControls(row.fields, controls, shouldVisit, shouldAdd),
-    );
+    if (view.kind === 'fieldset' || view.kind === 'flat-fieldset') {
+      collectFieldControls(view.children, controls, shouldVisit, shouldAdd);
+    } else if (view.kind === 'array') {
+      view.array.rows.forEach((row) =>
+        collectFieldControls(row.fields, controls, shouldVisit, shouldAdd),
+      );
+    }
   }
   return controls;
 }
 
-function fieldControls(views: FieldView[]) {
+function fieldControls(views: readonly FieldView[]) {
   return collectFieldControls(
     views,
     new Set(),
@@ -126,18 +197,15 @@ function fieldControls(views: FieldView[]) {
 }
 
 function renderedFieldControls(
-  views: FieldView[],
+  views: readonly FieldView[],
   components?: FieldComponents,
 ) {
   const hasComponent = (view: FieldView) =>
-    components
-      ? Object.prototype.hasOwnProperty.call(components, view.meta.type) &&
-        Boolean(components[view.meta.type])
-      : true;
+    components ? Boolean(resolveFieldComponent(components, view)) : true;
   return collectFieldControls(
     views,
     new Set(),
-    (view) => hasComponent(view) || view.meta.type === 'fieldset-flat',
+    (view) => hasComponent(view) || view.kind === 'flat-fieldset',
     hasComponent,
   );
 }
@@ -223,8 +291,11 @@ function applyForcedValues(
     if (!control) {
       continue;
     }
+    const value = getIn(settled.values, path);
+    const meta = settled.fields[path.join('.')]?.meta;
+    const selected = meta && initialPickerControlValue(meta, value);
     clearServerError(control);
-    control.setValue(getIn(settled.values, path), { onlySelf: true });
+    control.setValue(selected ?? value, { onlySelf: true });
     control.markAsDirty();
     updateAncestorsSilently(control, clearServerError);
   }
@@ -311,14 +382,16 @@ function syncDisabled(
         syncControlDisabled(control, locked, clearServerError);
       }
       for (const [index, row] of control.controls.entries()) {
-        syncDisabled(
-          itemFields,
-          row as FormGroup,
-          settledFields,
-          clearServerError,
-          `${key}.${index}`,
-          locked,
-        );
+        if (row instanceof FormGroup) {
+          syncDisabled(
+            itemFields,
+            row,
+            settledFields,
+            clearServerError,
+            `${key}.${index}`,
+            locked,
+          );
+        }
       }
     } else if (node.kind === 'control') {
       syncControlDisabled(control, locked, clearServerError);
@@ -344,6 +417,24 @@ function applyErrors(control: AbstractControl, errors: Values) {
   }
 }
 
+function toFieldMeta(meta: CoreFieldMeta): FieldMeta {
+  const { currency, ...extensions } = meta.additionalProps;
+  return {
+    ...meta,
+    additionalProps:
+      typeof currency === 'string' ? { ...extensions, currency } : extensions,
+  };
+}
+
+function isGroupArray(
+  control: AbstractControl | null,
+): control is FormArray<FormGroup> {
+  return (
+    control instanceof FormArray &&
+    control.controls.every((row: unknown) => row instanceof FormGroup)
+  );
+}
+
 export function createFormStore({
   schema,
   key,
@@ -359,6 +450,14 @@ export function createFormStore({
   // Bumped after each settlement (which follows every value change) and after a row is added or removed.
   // fields() reads the raw form values, which are not a signal, so this is what makes it recompute.
   const revision = signal(0);
+  const rowIds = new WeakMap<FormGroup, RowId>();
+
+  function rowId(row: FormGroup): RowId {
+    const id = rowIds.get(row) ?? createRowId();
+    rowIds.set(row, id);
+    return id;
+  }
+
   let lastKey: unknown;
   let hasKey = false;
   let unsubscribeValues: (() => void) | undefined;
@@ -380,14 +479,21 @@ export function createFormStore({
           typeof defaultValues === 'function' ? defaultValues() : defaultValues,
         )
       : {};
+    const partner = current ? untracked(() => partnerValues?.()) : undefined;
+    const draft = current ? untracked(() => draftValues?.()) : undefined;
     const synced = syncInitialDisplayValues(engine, current, startingValues, {
-      partner: current ? untracked(() => partnerValues?.()) : undefined,
-      draft: current ? untracked(() => draftValues?.()) : undefined,
+      partner,
+      draft,
     });
-    if (!synced) {
+    if (!synced || !current) {
       return null;
     }
-    const group = buildGroup(synced.nodes, synced.values);
+    const values = initialFormControlValues(
+      synced.nodes,
+      synced.values,
+      suppliedValues(synced.nodes, startingValues, partner ?? {}, draft ?? {}),
+    );
+    const group = buildGroup(synced.nodes, values);
     const built = {
       nodes: synced.nodes,
       group,
@@ -428,7 +534,7 @@ export function createFormStore({
       const viewKey =
         node.kind === 'fieldset-flat' ? `fieldset-flat:${key}` : key;
       const settled = current.settledFields?.[viewKey];
-      const ownMeta = settled?.meta ?? node.meta(values);
+      const ownMeta = toFieldMeta(settled?.meta ?? node.meta(values));
       const meta = arrayLocked ? { ...ownMeta, disabled: true } : ownMeta;
       const visible = settled ? settled.visible : node.isVisible(values);
       // Hidden fields keep their control and value but never reach a partner's components, as in React.
@@ -439,7 +545,9 @@ export function createFormStore({
       if (node.kind === 'fieldset-flat') {
         return [
           {
+            kind: 'flat-fieldset',
             key: viewKey,
+            path: null,
             meta,
             control: null,
             children: toViews(
@@ -450,7 +558,6 @@ export function createFormStore({
               current,
               isParentArrayLocked,
             ),
-            array: null,
           },
         ];
       }
@@ -460,7 +567,9 @@ export function createFormStore({
       if (node.kind === 'fieldset' && control instanceof FormGroup) {
         return [
           {
+            kind: 'fieldset',
             key,
+            path: key,
             meta,
             control,
             children: toViews(
@@ -471,14 +580,13 @@ export function createFormStore({
               current,
               isParentArrayLocked,
             ),
-            array: null,
           },
         ];
       }
 
-      if (node.kind === 'array' && node.array && control instanceof FormArray) {
+      if (node.kind === 'array' && node.array && isGroupArray(control)) {
         const config = node.array;
-        const rows = control.controls as FormGroup[];
+        const rows = control.controls;
         const isLocked = () =>
           (isParentArrayLocked?.() ?? false) ||
           (current.settledFields?.[pathOf(control).join('.')]?.locked ??
@@ -496,12 +604,14 @@ export function createFormStore({
               return;
             }
             current.settledFields = null;
-            control.push(buildGroup(config.itemFields, config.blankRow()));
+            control.push(
+              buildGroup(config.itemFields, blankRowControlValues(config)),
+            );
             control.markAsDirty();
             revision.update((count) => count + 1);
           },
           rows: rows.map((row, index) => ({
-            id: row,
+            id: rowId(row),
             canRemove: canRemove(meta.disabled),
             remove: () => {
               const index = control.controls.indexOf(row);
@@ -523,14 +633,19 @@ export function createFormStore({
             ),
           })),
         };
-        return [{ key, meta, control, children: [], array }];
+        return [{ kind: 'array', key, path: key, meta, control, array }];
       }
 
-      return [{ key, meta, control, children: [], array: null }];
+      if (node.kind === 'statement') {
+        return [{ kind: 'statement', key, path: null, meta, control: null }];
+      }
+      return control instanceof FormControl
+        ? [{ kind: 'leaf', key, path: key, meta, control }]
+        : [];
     });
   }
 
-  const fields: Signal<FieldView[]> = computed(() => {
+  const fields: Signal<readonly FieldView[]> = computed(() => {
     revision();
     const current = form();
     return current
@@ -548,7 +663,9 @@ export function createFormStore({
     current: NonNullable<ReturnType<typeof form>>,
     submittedValues: Values,
   ) {
-    const settled = await engine.settle(submittedValues);
+    const settled = await engine.settle(
+      toFormEngineValues(current.nodes, submittedValues),
+    );
     if (!settled?.isCurrent || current !== form()) {
       return settled;
     }
@@ -613,7 +730,11 @@ export function createFormStore({
 
   async function parse() {
     const current = form();
-    return current ? current.parse(current.group.getRawValue()) : {};
+    return current
+      ? current.parse(
+          toFormEngineValues(current.nodes, current.group.getRawValue()),
+        )
+      : {};
   }
 
   function rawValues(): Values {

@@ -1,4 +1,4 @@
-import { inject } from '@angular/core';
+import { computed, inject } from '@angular/core';
 import {
   identityOptions,
   magicLinkMutation,
@@ -8,12 +8,17 @@ import {
 } from '@remoteoss/remote-flows-core';
 import { REMOTE_CLIENT } from '../provide-remote-flows';
 import { injectRemoteQueries } from '../remote-query';
+import type {
+  IdentityFacade,
+  MagicLinkFacade,
+  MagicLinkOptions,
+} from './types';
 
 /** The entities behind the current token. A client credentials token has no `user`. */
-export function injectIdentity() {
+export function injectIdentity(): IdentityFacade {
   const client = inject(REMOTE_CLIENT);
-  const { query } = injectRemoteQueries();
-  return query(() => {
+  const { query: remoteQuery } = injectRemoteQueries();
+  const query = remoteQuery(() => {
     const options = identityOptions(client);
     return {
       ...options,
@@ -21,15 +26,25 @@ export function injectIdentity() {
       select: selectIdentity,
     };
   });
+  return {
+    data: computed(() => query.data()),
+    error: computed(() => query.error()),
+    isPending: computed(() => query.isPending()),
+    isFetching: computed(() => query.isFetching()),
+    isSuccess: computed(() => query.isSuccess()),
+    refresh: async () => {
+      await query.refetch({ throwOnError: true });
+    },
+  };
 }
 
 /** Creates a one-time login URL that lands on `path` in the Remote dashboard. */
-export function injectMagicLink() {
+export function injectMagicLink(): MagicLinkFacade {
   const client = inject(REMOTE_CLIENT);
   const options = magicLinkMutation(client);
-  const { mutation } = injectRemoteQueries();
-  return mutation(() => ({
-    mutationFn: async (params: Parameters<typeof options.mutationFn>[0]) => {
+  const { mutation: remoteMutation } = injectRemoteQueries();
+  const mutation = remoteMutation(() => ({
+    mutationFn: async (params: MagicLinkOptions) => {
       const response = await unwrapOrThrow(options.mutationFn(params));
       const url = selectMagicLinkUrl(response);
       if (!url) {
@@ -40,4 +55,12 @@ export function injectMagicLink() {
       return url;
     },
   }));
+  return {
+    url: computed(() => mutation.data()),
+    error: computed(() => mutation.error()),
+    isPending: computed(() => mutation.isPending()),
+    isSuccess: computed(() => mutation.isSuccess()),
+    generate: (params) => mutation.mutateAsync(params),
+    reset: () => mutation.reset(),
+  };
 }
