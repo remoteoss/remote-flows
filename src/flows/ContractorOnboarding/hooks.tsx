@@ -60,7 +60,6 @@ import {
 } from '@/src/common/contract-documents/constants';
 import { buildContractDetailsJsfModify } from '@/src/common/contract-documents/jsfModify';
 import {
-  calculateProvisionalStartDateDescription,
   extractAiValidationError,
   getLatestContractDocument,
   getUsableContractDocument,
@@ -599,16 +598,6 @@ export const useContractorOnboarding = ({
     jsonSchemaVersion: getBasicInformationSchemaVersion(options),
   });
 
-  const descriptionProvisionalStartDate = useMemo(() => {
-    return calculateProvisionalStartDateDescription(
-      employment?.basic_information?.provisional_start_date as string,
-      fieldValues?.service_duration?.provisional_start_date as string,
-    );
-  }, [
-    employment?.basic_information?.provisional_start_date,
-    fieldValues?.service_duration?.provisional_start_date,
-  ]);
-
   /**
    * When the user selects COR, the data isn't saved yet in the BE
    * We need to use the internalState to know what has happened
@@ -743,25 +732,61 @@ export const useContractorOnboarding = ({
     isEmploymentReadOnly,
   );
 
+  const savedBasicInfoStartDate =
+    typeof employment?.basic_information?.provisional_start_date === 'string'
+      ? employment.basic_information.provisional_start_date
+      : undefined;
+
+  const contractDetailsSavedValues = useMemo(
+    () => ({
+      service_duration: {
+        provisional_start_date:
+          employment?.basic_information?.provisional_start_date,
+      },
+      ...onboardingInitialValues,
+      ...employment?.contract_details,
+    }),
+    [
+      employment?.basic_information?.provisional_start_date,
+      onboardingInitialValues,
+      employment?.contract_details,
+    ],
+  );
+
+  const stableContractDetailsJsfModify = useDeepStable(
+    options?.jsfModify?.contract_details,
+  );
+  const contractDetailsJsfModify = useMemo(
+    () =>
+      buildContractDetailsJsfModify(
+        stableContractDetailsJsfModify,
+        savedBasicInfoStartDate,
+        selectedPricingPlan,
+        selectedPricingPlan === corProductIdentifier,
+      ),
+    [
+      stableContractDetailsJsfModify,
+      savedBasicInfoStartDate,
+      selectedPricingPlan,
+    ],
+  );
+
   const {
     data: contractorOnboardingDetailsForm,
     isLoading: isLoadingContractorOnboardingDetailsForm,
     currencies,
+    handleValidation: handleContractDetailsValidation,
+    onValuesChange: onContractDetailsValuesChange,
+    parseFormValues: parseContractDetailsValues,
   } = useContractorContractDetailsSchema({
     countryCode: internalCountryCode as string,
-    fieldValues: fieldValues,
+    initialValues: contractDetailsSavedValues,
     employmentId: internalEmploymentId as string,
     options: {
       queryOptions: {
         enabled: isContractorOnboardingDetailsEnabled,
       },
-      jsfModify: buildContractDetailsJsfModify(
-        options?.jsfModify?.contract_details,
-        descriptionProvisionalStartDate,
-        selectedPricingPlan,
-        fieldValues,
-        selectedPricingPlan === corProductIdentifier,
-      ),
+      jsfModify: contractDetailsJsfModify,
     },
   });
 
@@ -1065,26 +1090,11 @@ export const useContractorOnboarding = ({
     [stepFields.create_invoice_schedule, createInvoiceScheduleSavedValues],
   );
 
-  const contractDetailsInitialValues = useMemo(() => {
-    const hardcodedValues = {
-      service_duration: {
-        provisional_start_date:
-          employmentBasicInformation.provisional_start_date,
-      },
-    };
-    const initialValues = {
-      ...hardcodedValues,
-      ...onboardingInitialValues,
-      ...employmentContractDetails,
-    };
-
-    return getInitialValues(stepFields.contract_details, initialValues);
-  }, [
-    stepFields.contract_details,
-    employmentContractDetails,
-    onboardingInitialValues,
-    employmentBasicInformation,
-  ]);
+  const contractDetailsInitialValues = useMemo(
+    () =>
+      getInitialValues(stepFields.contract_details, contractDetailsSavedValues),
+    [stepFields.contract_details, contractDetailsSavedValues],
+  );
 
   const contractPreviewInitialValues = useMemo(
     () =>
@@ -1272,13 +1282,7 @@ export const useContractorOnboarding = ({
       contractorOnboardingDetailsForm &&
       stepState.currentStep.name === 'contract_details'
     ) {
-      return await parseJSFToValidate(
-        values,
-        contractorOnboardingDetailsForm?.fields,
-        {
-          isPartialValidation: false,
-        },
-      );
+      return await parseContractDetailsValues(values);
     }
 
     if (
@@ -1861,12 +1865,7 @@ export const useContractorOnboarding = ({
         contractorOnboardingDetailsForm &&
         stepState.currentStep.name === 'contract_details'
       ) {
-        const parsedValues = await parseJSFToValidate(
-          values,
-          contractorOnboardingDetailsForm?.fields,
-          { isPartialValidation: false },
-        );
-        return contractorOnboardingDetailsForm?.handleValidation(parsedValues);
+        return handleContractDetailsValidation(values);
       }
 
       if (
@@ -1919,6 +1918,7 @@ export const useContractorOnboarding = ({
       handleSelectCountryValidation,
       basicInformationForm,
       contractorOnboardingDetailsForm,
+      handleContractDetailsValidation,
       signatureSchemaForm,
       handleSignatureValidation,
       selectContractorSubscriptionForm,
@@ -1942,6 +1942,9 @@ export const useContractorOnboarding = ({
       }
       if (stepState.currentStep.name === 'pricing_plan') {
         await onSubscriptionValuesChange(values);
+      }
+      if (stepState.currentStep.name === 'contract_details') {
+        await onContractDetailsValuesChange(values);
       }
       if (stepState.currentStep.name === 'contract_preview') {
         await onSignatureValuesChange(values);
@@ -1967,6 +1970,7 @@ export const useContractorOnboarding = ({
       stepState.currentStep.name,
       onSelectCountryValuesChange,
       onSubscriptionValuesChange,
+      onContractDetailsValuesChange,
       onSignatureValuesChange,
       onEligibilityQuestionnaireValuesChange,
       onContractOriginValuesChange,

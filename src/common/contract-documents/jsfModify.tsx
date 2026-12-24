@@ -12,6 +12,7 @@ import {
   REMOTE_AI_SERVICES_AND_DELIVERABLES_ERROR_MESSAGE,
 } from '@/src/common/contract-documents/constants';
 import { ContractorContractDetailsFormPayload } from '@/src/common/contract-documents/types';
+import { calculateProvisionalStartDateDescription } from '@/src/common/contract-documents/utils';
 import { JSFModify } from '@/src/flows/types';
 import { JSFCustomComponentProps } from '@/src/types/remoteFlows';
 
@@ -71,19 +72,12 @@ function onServicesAndDeliverablesChange(
  */
 export const buildContractDetailsJsfModify = (
   userJsfModify: JSFModify | undefined,
-  provisionalStartDateDescription: string | undefined,
+  savedBasicInfoStartDate: string | undefined,
   selectedPricingPlan: string | undefined,
-  fieldValues: FieldValues,
   isContractorOfRecord: boolean,
 ): JSFModify => {
   const isStandardPricingPlanSelected =
     isStandardPricingPlan(selectedPricingPlan);
-  const provisionalStartDate =
-    fieldValues?.service_duration?.provisional_start_date;
-  const statement = showBackDateWarning(
-    isStandardPricingPlanSelected,
-    provisionalStartDate,
-  );
   const AiStatementWarning = createStatementProperty({
     severity: 'warning',
     title: 'Possible misclassification risk',
@@ -112,12 +106,29 @@ export const buildContractDetailsJsfModify = (
       ...userJsfModify?.fields,
       ...{
         'service_duration.provisional_start_date': {
-          description: provisionalStartDateDescription,
           'x-jsf-presentation': {
             minDate: !isStandardPricingPlanSelected
               ? format(new Date(), 'yyyy-MM-dd')
               : undefined,
-            ...statement,
+            calculateDynamicProperties: (formValues: FieldValues) => {
+              const provisionalStartDate = formValues?.service_duration
+                ?.provisional_start_date as string | undefined;
+              const statement = showBackDateWarning(
+                isStandardPricingPlanSelected,
+                provisionalStartDate,
+              );
+              const mismatchDescription =
+                calculateProvisionalStartDateDescription(
+                  savedBasicInfoStartDate,
+                  provisionalStartDate,
+                );
+              return {
+                statement: statement?.statement,
+                ...(mismatchDescription !== undefined
+                  ? { description: mismatchDescription }
+                  : {}),
+              };
+            },
           },
         },
         'service_duration.expiration_date': {

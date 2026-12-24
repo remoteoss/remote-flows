@@ -29,7 +29,6 @@ import {
 } from '@/src/common/contract-documents/utils';
 import { useDeepStable } from '@/src/common/hooks';
 import { useHeadlessForm } from '@/src/common/useHeadlessForm';
-import { parseJSFToValidate } from '@/src/components/form/utils';
 import { useClient } from '@/src/context';
 import {
   ContractDocumentContractDetailsPayload,
@@ -137,23 +136,45 @@ export const useContractDocument = ({
   const productIdentifier = getProductIdentifier(employment?.contractor_type);
   const isContractorOfRecord = productIdentifier === corProductIdentifier;
 
+  const contractDetailsSavedValues = useMemo(
+    () => ({
+      ...employment?.contract_details,
+      service_duration: {
+        ...(employment?.contract_details?.service_duration as object),
+        provisional_start_date: format(new Date(), 'yyyy-MM-dd'),
+      },
+    }),
+    [employment?.contract_details],
+  );
+
+  const stableContractDetailsJsfModify = useDeepStable(
+    options?.jsfModify?.contract_details,
+  );
+  const contractDetailsJsfModify = useMemo(
+    () =>
+      buildContractDetailsJsfModify(
+        stableContractDetailsJsfModify,
+        undefined,
+        productIdentifier,
+        isContractorOfRecord,
+      ),
+    [stableContractDetailsJsfModify, productIdentifier, isContractorOfRecord],
+  );
+
   const {
     data: contractDetailsForm,
     isLoading: isLoadingContractDetailsForm,
     error: contractDetailsFormError,
+    handleValidation: handleContractDetailsValidation,
+    onValuesChange: onContractDetailsValuesChange,
+    parseFormValues: parseContractDetailsFormValues,
   } = useContractorContractDetailsSchema({
     countryCode: countryCode as string,
     employmentId,
-    fieldValues,
+    initialValues: contractDetailsSavedValues,
     options: {
       queryOptions: { enabled: Boolean(countryCode) },
-      jsfModify: buildContractDetailsJsfModify(
-        options?.jsfModify?.contract_details,
-        undefined,
-        productIdentifier,
-        fieldValues,
-        isContractorOfRecord,
-      ),
+      jsfModify: contractDetailsJsfModify,
     },
   });
 
@@ -221,15 +242,8 @@ export const useContractDocument = ({
   ]);
 
   const contractDetailsInitialValues = useMemo(
-    () =>
-      getInitialValues(contractDetailsFields, {
-        ...employment?.contract_details,
-        service_duration: {
-          ...(employment?.contract_details?.service_duration as object),
-          provisional_start_date: format(new Date(), 'yyyy-MM-dd'),
-        },
-      }),
-    [contractDetailsFields, employment?.contract_details],
+    () => getInitialValues(contractDetailsFields, contractDetailsSavedValues),
+    [contractDetailsFields, contractDetailsSavedValues],
   );
 
   const contractPreviewInitialValues = useMemo(
@@ -257,9 +271,16 @@ export const useContractDocument = ({
       setFieldValues(values);
       if (isContractPreviewStep) {
         void onSignatureValuesChange(values);
+      } else {
+        void onContractDetailsValuesChange(values);
       }
     },
-    [setFieldValues, isContractPreviewStep, onSignatureValuesChange],
+    [
+      setFieldValues,
+      isContractPreviewStep,
+      onSignatureValuesChange,
+      onContractDetailsValuesChange,
+    ],
   );
 
   const markContractAsReviewed = useCallback(() => {
@@ -277,29 +298,18 @@ export const useContractDocument = ({
       if (isContractPreviewStep) {
         return handleSignatureValidation(values);
       }
-      if (!contractDetailsForm) {
-        return null;
-      }
-
-      const parsed = await parseJSFToValidate(
-        values,
-        contractDetailsForm.fields,
-        {
-          isPartialValidation: false,
-        },
-      );
-
-      return contractDetailsForm.handleValidation(parsed) ?? null;
+      return handleContractDetailsValidation(values);
     },
-    [isContractPreviewStep, handleSignatureValidation, contractDetailsForm],
+    [
+      isContractPreviewStep,
+      handleSignatureValidation,
+      handleContractDetailsValidation,
+    ],
   );
 
   const parseContractDetails = useCallback(
-    (values: FieldValues) =>
-      parseJSFToValidate(values, contractDetailsFields, {
-        isPartialValidation: false,
-      }),
-    [contractDetailsFields],
+    (values: FieldValues) => parseContractDetailsFormValues(values),
+    [parseContractDetailsFormValues],
   );
 
   const buildPayload = useCallback(
