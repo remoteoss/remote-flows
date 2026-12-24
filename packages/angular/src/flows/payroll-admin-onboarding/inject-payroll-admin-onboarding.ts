@@ -44,11 +44,54 @@ import {
   updateGPBasicInformationMutation,
   updateGPContractDetailsMutation,
 } from '@remoteoss/remote-flows-core';
+import type {
+  EmploymentCreationResponse,
+  EmploymentDetailsOnlyResponse,
+  SuccessResponse,
+} from '@remoteoss/remote-flows-core/client/types.gen';
 import { createFormStore } from '../../forms/form-store';
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
 import { injectRemoteQueries } from '../../remote-query';
 
 export type PayrollAdminStep = GPAdminStepName;
+
+type PayrollAdminCommandContext = {
+  action: 'submit' | 'sendInvite';
+  step: PayrollAdminStep;
+  employmentId: string | null;
+};
+
+type SavedStepResponse =
+  | EmploymentCreationResponse
+  | EmploymentDetailsOnlyResponse
+  | undefined;
+
+export type PayrollAdminCommandSuccess = PayrollAdminCommandContext & {
+  status: 'succeeded';
+} & (
+    | { action: 'submit'; response: SavedStepResponse }
+    | { action: 'sendInvite'; response: SuccessResponse | undefined }
+  );
+
+export type PayrollAdminCommandFailure = PayrollAdminCommandContext & {
+  status: 'failed';
+  error: GPStepError;
+};
+
+export type PayrollAdminCommandResult =
+  | PayrollAdminCommandSuccess
+  | PayrollAdminCommandFailure
+  | (PayrollAdminCommandContext & { status: 'invalid' })
+  | (PayrollAdminCommandContext & {
+      status: 'skipped';
+      reason:
+        | 'already-invited'
+        | 'busy'
+        | 'employment-changed'
+        | 'form-changed'
+        | 'form-unavailable'
+        | 'missing-employment';
+    });
 
 export type PayrollAdminInitialValues = {
   basic_information?: Record<string, unknown>;
@@ -64,8 +107,8 @@ type PayrollAdminOnboardingOptions = {
   legalEntityId: Signal<string | undefined>;
   employmentId?: Signal<string | undefined>;
   initialValues?: Signal<PayrollAdminInitialValues | undefined>;
-  onSuccess?: (data: unknown) => void;
-  onError?: (error: GPStepError) => void;
+  onSuccess?: (result: PayrollAdminCommandSuccess) => void;
+  onError?: (result: PayrollAdminCommandFailure) => void;
 };
 
 function initialValuesForStep(
@@ -422,7 +465,7 @@ export function injectPayrollAdminOnboarding({
     id: string | null,
     submittedSessionKey: number,
     isCurrentEmployment: () => boolean,
-  ): Promise<unknown> {
+  ): Promise<SavedStepResponse> {
     switch (submittedStep) {
       case 'select_country': {
         const country = countryFromValues(values) ?? countryCode();
@@ -475,109 +518,133 @@ export function injectPayrollAdminOnboarding({
     }
   }
 
-  async function onSubmit() {
-    const activeFormSchema = formSchema();
-    if (!activeFormSchema || isSubmitting()) {
-      return;
-    }
+  async function submit(): Promise<PayrollAdminCommandResult> {
+    const submittedStep = step();
     const submittedEmploymentId = employmentId();
+    const context = {
+      action: 'submit',
+      step: submittedStep,
+      employmentId: submittedEmploymentId,
+    } as const;
+    if (isSubmitting()) {
+      return { ...context, status: 'skipped', reason: 'busy' };
+    }
+    if (submittedStep !== 'select_country' && !submittedEmploymentId) {
+      return { ...context, status: 'skipped', reason: 'missing-employment' };
+    }
+    const activeFormSchema = formSchema();
+    const submittedForm = currentForm();
+    if (!activeFormSchema || !submittedForm) {
+      return { ...context, status: 'skipped', reason: 'form-unavailable' };
+    }
     const submittedSessionKey = sessionKey();
     const submittedResumedEmploymentId = resumedEmploymentId();
     const isCurrentEmployment = () => sessionKey() === submittedSessionKey;
-    const submittedStep = step();
     const submittedCountry = countryCode();
     const submittedInputCountry = inputCountryCode();
     const submittedSchema = schema();
-    const submittedForm = currentForm();
     const submittedValues = store.rawValues();
     clearSubmitError();
     isValidating.set(true);
     try {
-      if (submittedStep === 'select_country') {
-        const rawCountry = countryFromValues(submittedValues);
-        if (rawCountry && rawCountry !== submittedCountry) {
-          syncFormCountry(submittedValues);
-          return;
+      let response: SavedStepResponse;
+      try {
+        if (submittedStep === 'select_country') {
+          const rawCountry = countryFromValues(submittedValues);
+          if (rawCountry && rawCountry !== submittedCountry) {
+            syncFormCountry(submittedValues);
+            return { ...context, status: 'skipped', reason: 'form-changed' };
+          }
         }
-      }
-      const { hasErrors, values } = await store.submit();
-      if (!isCurrentEmployment() || submittedCountry !== countryCode()) {
-        return;
-      }
-      if (submittedStep === 'select_country') {
-        if (step() === submittedStep && activeFormSchema !== formSchema()) {
-          return;
-        }
-        if (!submittedCountry) {
-          throw new Error('Country code is required to create an employment.');
-        }
-      }
-      if (hasErrors) {
-        return;
-      }
-      if (submittedStep === 'select_country') {
-        const parsedCountry = countryFromValues(values);
-        if (parsedCountry && parsedCountry !== submittedCountry) {
-          syncFormCountry(values);
-          return;
-        }
-        savingCountry.set(submittedCountry);
-      }
-      const data = await saveStep(
-        submittedStep,
-        values,
-        submittedEmploymentId,
-        submittedSessionKey,
-        isCurrentEmployment,
-      );
-      if (
-        submittedEmploymentId &&
-        submittedResumedEmploymentId &&
-        (submittedStep === 'contract_details' ||
-          submittedStep === 'administrative_details')
-      ) {
-        await refetchSavedEmployment(submittedEmploymentId);
-      }
-      if (!isCurrentEmployment()) {
-        return;
-      }
-      if (submittedEmploymentId) {
-        await refetchSteps();
+        const { hasErrors, values } = await store.submit();
         if (!isCurrentEmployment()) {
-          return;
+          return {
+            ...context,
+            status: 'skipped',
+            reason: 'employment-changed',
+          };
         }
+        if (
+          submittedCountry !== countryCode() ||
+          (submittedStep === 'select_country' &&
+            step() === submittedStep &&
+            activeFormSchema !== formSchema())
+        ) {
+          return { ...context, status: 'skipped', reason: 'form-changed' };
+        }
+        if (hasErrors) {
+          return { ...context, status: 'invalid' };
+        }
+        if (submittedStep === 'select_country') {
+          const parsedCountry = countryFromValues(values);
+          if (parsedCountry && parsedCountry !== submittedCountry) {
+            syncFormCountry(values);
+            return { ...context, status: 'skipped', reason: 'form-changed' };
+          }
+          savingCountry.set(submittedCountry);
+        }
+        response = await saveStep(
+          submittedStep,
+          values,
+          submittedEmploymentId,
+          submittedSessionKey,
+          isCurrentEmployment,
+        );
+        if (
+          submittedEmploymentId &&
+          submittedResumedEmploymentId &&
+          (submittedStep === 'contract_details' ||
+            submittedStep === 'administrative_details')
+        ) {
+          await refetchSavedEmployment(submittedEmploymentId);
+        }
+        if (isCurrentEmployment() && submittedEmploymentId) {
+          await refetchSteps();
+        }
+      } catch (error) {
+        if (!isCurrentEmployment()) {
+          return {
+            ...context,
+            status: 'skipped',
+            reason: 'employment-changed',
+          };
+        }
+        const errorSchema =
+          savingCountry() && submittedInputCountry !== inputCountryCode()
+            ? undefined
+            : submittedSchema;
+        failure.set({ error, form: submittedForm, schema: errorSchema });
+        if (errorSchema && errorSchema === schema()) {
+          store.showServerErrors(
+            toGPSubmitError(error, submittedForm).fieldErrors,
+          );
+        }
+        const result: PayrollAdminCommandFailure = {
+          ...context,
+          status: 'failed',
+          error: toGPStepError(error, submittedForm),
+        };
+        onError?.(result);
+        return result;
       }
-      onSuccess?.(data);
       if (!isCurrentEmployment()) {
-        return;
+        return { ...context, status: 'skipped', reason: 'employment-changed' };
       }
-      state.update((current) =>
-        advanceStep(
-          transitionToStep(current, steps(), submittedStep),
-          submittedValues,
-        ),
-      );
-      return data;
-    } catch (error) {
-      if (!isCurrentEmployment()) {
-        return;
-      }
-      const errorSchema =
-        savingCountry() && submittedInputCountry !== inputCountryCode()
-          ? undefined
-          : submittedSchema;
-      failure.set({ error, form: submittedForm, schema: errorSchema });
-      if (errorSchema && errorSchema === schema()) {
-        store.showServerErrors(
-          toGPSubmitError(error, submittedForm).fieldErrors,
+      const result: PayrollAdminCommandSuccess = {
+        ...context,
+        status: 'succeeded',
+        response,
+      };
+      onSuccess?.(result);
+      if (isCurrentEmployment()) {
+        state.update((current) =>
+          advanceStep(
+            transitionToStep(current, steps(), submittedStep),
+            submittedValues,
+          ),
         );
       }
-      const stepError = toGPStepError(error, submittedForm);
-      onError?.(stepError);
-      if (!isCurrentEmployment()) {
-        return;
-      }
-      throw stepError;
+      return result;
     } finally {
       if (isCurrentEmployment()) {
         const country = savingCountry();
@@ -623,33 +690,62 @@ export function injectPayrollAdminOnboarding({
     } while (observedRefresh !== latestStepsRefresh);
   }
 
-  async function sendInvite() {
+  async function sendInvite(): Promise<PayrollAdminCommandResult> {
     const id = employmentId();
-    if (!id || isSubmitting() || isInvitationAccepted()) {
-      return;
+    const context = {
+      action: 'sendInvite',
+      step: step(),
+      employmentId: id,
+    } as const;
+    if (!id) {
+      return { ...context, status: 'skipped', reason: 'missing-employment' };
     }
+    if (isSubmitting()) {
+      return { ...context, status: 'skipped', reason: 'busy' };
+    }
+    if (isInvitationAccepted()) {
+      return { ...context, status: 'skipped', reason: 'already-invited' };
+    }
+    const submittedSessionKey = sessionKey();
+    const isCurrentEmployment = () => sessionKey() === submittedSessionKey;
     isSendingInvite.set(true);
     try {
       failure.set(null);
+      let response: SuccessResponse | undefined;
       try {
-        const response = await invite.mutateAsync({ employmentId: id });
-        if (employmentId() !== id) {
-          return;
-        }
-        isInvitationAccepted.set(true);
-        onSuccess?.(response.data);
+        const invitation = await invite.mutateAsync({ employmentId: id });
+        response = invitation.data;
       } catch (error) {
-        if (employmentId() !== id) {
-          return;
+        if (!isCurrentEmployment()) {
+          return {
+            ...context,
+            status: 'skipped',
+            reason: 'employment-changed',
+          };
         }
         failure.set({ error });
-        onError?.(toGPStepError(error));
-        return;
+        const result: PayrollAdminCommandFailure = {
+          ...context,
+          status: 'failed',
+          error: toGPStepError(error),
+        };
+        onError?.(result);
+        return result;
       }
-      if (employmentId() !== id) {
-        return;
+      if (!isCurrentEmployment()) {
+        return { ...context, status: 'skipped', reason: 'employment-changed' };
       }
-      await refetchSteps();
+      isInvitationAccepted.set(true);
+      const result: PayrollAdminCommandSuccess = {
+        ...context,
+        status: 'succeeded',
+        response,
+      };
+      onSuccess?.(result);
+      if (isCurrentEmployment()) {
+        await refetchSteps();
+      }
+      return result;
     } finally {
       isSendingInvite.set(false);
     }
@@ -725,7 +821,7 @@ export function injectPayrollAdminOnboarding({
     apiSteps,
     isComplete,
     isInvitationAccepted: isInvitationAccepted.asReadonly(),
-    onSubmit,
+    submit,
     sendInvite,
     refetchSteps,
     refreshOnboardingStatus: refetchSteps,

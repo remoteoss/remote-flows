@@ -23,6 +23,6 @@ export class PayrollAdminOnboardingFormComponent {
 
   protected submit(event: Event) {
     event.preventDefault();
-    void this.flow.bag.onSubmit().catch(() => undefined);
+    void this.flow.bag.submit();
   }
 }

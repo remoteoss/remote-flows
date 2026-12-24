@@ -105,6 +105,26 @@ const noLegalEntityMessage =
   'No GP-enabled legal entity available. Cannot create an employment.';
 
 const employmentResponse = { data: { employment: { id: 'employment-1' } } };
+const createContext = {
+  action: 'submit',
+  step: 'select_country',
+  employmentId: null,
+};
+const createdResult = {
+  ...createContext,
+  status: 'succeeded',
+  response: employmentResponse,
+};
+const inviteContext = {
+  action: 'sendInvite',
+  step: 'invite',
+  employmentId: 'employment-1',
+};
+const invitedResult = {
+  ...inviteContext,
+  status: 'succeeded',
+  response: { status: 'invited' },
+};
 
 function acceptEmployment() {
   const requests: unknown[] = [];
@@ -213,7 +233,7 @@ describe('Global Payroll resume employment', () => {
     await ready(bag);
     fillName(bag, 'Payroll analyst');
 
-    await bag.onSubmit();
+    await bag.submit();
 
     expect(updates).toEqual([
       {
@@ -259,7 +279,7 @@ describe('Global Payroll resume employment', () => {
     const bag = createGPFlow({ employmentId });
     await ready(bag);
     fillName(bag, 'Employment A draft');
-    await bag.onSubmit().catch(() => undefined);
+    await bag.submit();
     expect(bag.submitError()).not.toBeNull();
     expect(nameControl(bag).errors).toEqual({ server: 'is invalid' });
 
@@ -315,14 +335,20 @@ describe('Global Payroll resume employment', () => {
       await ready(bag);
       fillName(bag, 'Employment A draft');
 
-      const submitting = bag.onSubmit();
+      const submitting = bag.submit();
       try {
         await vi.waitFor(() => expect(pending.respond).toBeDefined());
         employmentId.set('employment-b');
         await ready(bag);
       } finally {
         pending.respond?.();
-        await expect(submitting).resolves.toBeUndefined();
+        await expect(submitting).resolves.toEqual({
+          status: 'skipped',
+          reason: 'employment-changed',
+          action: 'submit',
+          step: 'contract_details',
+          employmentId: 'employment-a',
+        });
       }
 
       expect(bag.employmentId()).toBe('employment-b');
@@ -360,9 +386,12 @@ describe('Global Payroll resume employment', () => {
     await ready(bag);
     fillName(bag, 'Employment A draft');
 
-    const submitting = bag.onSubmit();
+    const submitting = bag.submit();
     employmentId.set('employment-b');
-    await expect(submitting).resolves.toBeUndefined();
+    await expect(submitting).resolves.toMatchObject({
+      status: 'skipped',
+      reason: 'employment-changed',
+    });
     await ready(bag);
 
     expect(updates).toEqual([]);
@@ -389,14 +418,18 @@ describe('Global Payroll resume employment', () => {
     await ready(bag);
     fillName(bag);
 
-    const submitting = bag.onSubmit();
+    const submitting = bag.submit();
     try {
       await vi.waitFor(() => expect(pending.respond).toBeDefined());
       employmentId.set('employment-b');
       await ready(bag);
     } finally {
       pending.respond?.();
-      await expect(submitting).resolves.toBeUndefined();
+      await expect(submitting).resolves.toEqual({
+        ...createContext,
+        status: 'skipped',
+        reason: 'employment-changed',
+      });
     }
 
     expect(bag.employmentId()).toBe('employment-b');
@@ -450,7 +483,12 @@ describe('Global Payroll resume employment', () => {
         await ready(bag);
       } finally {
         pending.respond?.();
-        await expect(inviting).resolves.toBeUndefined();
+        await expect(inviting).resolves.toEqual({
+          ...inviteContext,
+          employmentId: 'employment-a',
+          status: 'skipped',
+          reason: 'employment-changed',
+        });
       }
 
       expect(bag.employmentId()).toBe('employment-b');
@@ -516,7 +554,7 @@ describe('Global Payroll resume employment', () => {
     expect(bag.employmentId()).toBeNull();
 
     fillName(bag);
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
 
     countryCode.set('USA');
@@ -530,17 +568,34 @@ describe('Global Payroll resume employment', () => {
 });
 
 describe('Global Payroll submit', () => {
-  it('resolves undefined and sends nothing when a required field is missing', async () => {
+  it.each(['contract_details', 'administrative_details', 'invite'] as const)(
+    'skips submit on %s without an employment',
+    async (step) => {
+      const bag = createGPFlow();
+      await ready(bag);
+      bag.goToStep(step);
+
+      await expect(bag.submit()).resolves.toEqual({
+        status: 'skipped',
+        reason: 'missing-employment',
+        action: 'submit',
+        step,
+        employmentId: null,
+      });
+    },
+  );
+
+  it('returns invalid and sends nothing when a required field is missing', async () => {
     const requests = acceptEmployment();
     const bag = createGPFlow();
     await ready(bag);
 
-    expect(await bag.onSubmit()).toBeUndefined();
+    expect(await bag.submit()).toEqual({ ...createContext, status: 'invalid' });
     expect(requests).toHaveLength(0);
     expect(bag.step()).toBe('select_country');
   });
 
-  it('resolves undefined when a submit is already running', async () => {
+  it('skips a submit when another is already running', async () => {
     const pending: { respond?: () => void } = {};
     server.use(
       http.post('https://gateway.test/v1/employments', async () => {
@@ -553,29 +608,33 @@ describe('Global Payroll submit', () => {
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag);
-    const submitting = bag.onSubmit();
+    const submitting = bag.submit();
     await vi.waitFor(() => expect(pending.respond).toBeDefined());
 
-    expect(await bag.onSubmit()).toBeUndefined();
+    expect(await bag.submit()).toEqual({
+      ...createContext,
+      status: 'skipped',
+      reason: 'busy',
+    });
 
     pending.respond?.();
-    expect(await submitting).toEqual(employmentResponse);
+    expect(await submitting).toEqual(createdResult);
   });
 
-  it('resolves the API response of the saved step', async () => {
+  it('resolves and emits the successful result of the saved step', async () => {
     acceptEmployment();
     const onSuccess = vi.fn();
     const bag = createGPFlow({ onSuccess });
     await ready(bag);
     fillName(bag);
 
-    expect(await bag.onSubmit()).toEqual(employmentResponse);
+    expect(await bag.submit()).toEqual(createdResult);
     expect(onSuccess).toHaveBeenCalledTimes(1);
-    expect(onSuccess).toHaveBeenCalledWith(employmentResponse);
+    expect(onSuccess).toHaveBeenCalledWith(createdResult);
     expect(bag.step()).toBe('contract_details');
   });
 
-  it('rejects with the step error passed to onError when the step is refused', async () => {
+  it('resolves the failed result passed to onError when the step is refused', async () => {
     const errorBody = {
       errors: {
         basic_information: { name: ['is invalid'] },
@@ -593,26 +652,48 @@ describe('Global Payroll submit', () => {
     await ready(bag);
     fillName(bag);
 
-    const rejection = await bag.onSubmit().catch((error: unknown) => error);
+    const result = await bag.submit();
 
     expect(onError).toHaveBeenCalledTimes(1);
-    expect(rejection).toBe(onError.mock.calls[0][0]);
-    expect(rejection).toMatchObject({
-      error: { status: 422, body: errorBody },
-      rawError: errorBody,
-      fieldErrors: [
-        { field: 'name', messages: ['is invalid'], userFriendlyLabel: 'name' },
-        {
-          field: 'provisional_start_date',
-          messages: ['must be in the future'],
-          userFriendlyLabel: 'provisional_start_date',
-        },
-      ],
+    expect(result).toBe(onError.mock.calls[0][0]);
+    expect(result).toMatchObject({
+      ...createContext,
+      status: 'failed',
+      error: {
+        error: { status: 422, body: errorBody },
+        rawError: errorBody,
+        fieldErrors: [
+          {
+            field: 'name',
+            messages: ['is invalid'],
+            userFriendlyLabel: 'name',
+          },
+          {
+            field: 'provisional_start_date',
+            messages: ['must be in the future'],
+            userFriendlyLabel: 'provisional_start_date',
+          },
+        ],
+      },
     });
     expect(onSuccess).not.toHaveBeenCalled();
     expect(bag.submitError()?.message).toBe(
       'provisional_start_date: must be in the future',
     );
+  });
+
+  it('skips sending an invitation without an employment', async () => {
+    const bag = createGPFlow();
+    await ready(bag);
+    bag.goToStep('invite');
+
+    await expect(bag.sendInvite()).resolves.toEqual({
+      status: 'skipped',
+      reason: 'missing-employment',
+      action: 'sendInvite',
+      step: 'invite',
+      employmentId: null,
+    });
   });
 
   it('resolves the invitation without rejecting when it fails', async () => {
@@ -637,11 +718,13 @@ describe('Global Payroll submit', () => {
     await ready(bag);
     expect(bag.isInvitationAccepted()).toBe(false);
     fillName(bag);
-    await bag.onSubmit();
+    await bag.submit();
     bag.goToStep('invite');
     TestBed.tick();
 
-    expect(await bag.sendInvite()).toBeUndefined();
+    const result = await bag.sendInvite();
+    expect(result).toMatchObject({ ...inviteContext, status: 'failed' });
+    expect(result).toBe(onError.mock.calls[0][0]);
     expect(onError).toHaveBeenCalledTimes(1);
     expect(bag.submitError()).not.toBeNull();
     expect(bag.step()).toBe('invite');
@@ -652,7 +735,13 @@ describe('Global Payroll submit', () => {
       expect(bag.isSubmitting()).toBe(false);
     });
 
-    await expect(bag.sendInvite()).resolves.toBeUndefined();
+    await expect(bag.sendInvite()).resolves.toEqual(invitedResult);
+    await vi.waitFor(() => expect(bag.isSubmitting()).toBe(false));
+    await expect(bag.sendInvite()).resolves.toEqual({
+      ...inviteContext,
+      status: 'skipped',
+      reason: 'already-invited',
+    });
 
     expect(invitations).toBe(2);
     expect(bag.isInvitationAccepted()).toBe(true);
@@ -676,12 +765,12 @@ describe('Global Payroll submit', () => {
     const bag = createGPFlow({ onSuccess });
     await ready(bag);
     fillName(bag);
-    await bag.onSubmit();
+    await bag.submit();
     bag.goToStep('invite');
     TestBed.tick();
 
-    expect(await bag.sendInvite()).toBeUndefined();
-    expect(onSuccess).toHaveBeenLastCalledWith({ status: 'invited' });
+    expect(await bag.sendInvite()).toEqual(invitedResult);
+    expect(onSuccess).toHaveBeenLastCalledWith(invitedResult);
     expect(acceptedAtSuccess).toEqual([false, true]);
     expect(bag.step()).toBe('invite');
     expect(bag.isComplete()).toBe(false);
@@ -735,7 +824,7 @@ describe('Global Payroll submit', () => {
       const bag = createGPFlow({ onSuccess, onError });
       await ready(bag);
       fillName(bag);
-      await bag.onSubmit();
+      await bag.submit();
       await vi.waitFor(() => {
         TestBed.tick();
         expect(
@@ -756,13 +845,17 @@ describe('Global Payroll submit', () => {
           expect(bag.isFetchingOnboardingStatus()).toBe(true);
         });
         expect(bag.isSubmitting()).toBe(true);
-        expect(onSuccess).toHaveBeenLastCalledWith({ status: 'invited' });
-        expect(await bag.sendInvite()).toBeUndefined();
+        expect(onSuccess).toHaveBeenLastCalledWith(invitedResult);
+        expect(await bag.sendInvite()).toEqual({
+          ...inviteContext,
+          status: 'skipped',
+          reason: 'busy',
+        });
         expect(invitations).toBe(1);
         expect(bag.isSubmitting()).toBe(true);
       } finally {
         pending.respond?.();
-        await expect(inviting).resolves.toBeUndefined();
+        await expect(inviting).resolves.toEqual(invitedResult);
       }
 
       expect(bag.isSubmitting()).toBe(false);
@@ -806,15 +899,15 @@ describe('Global Payroll submit', () => {
     expect(schemas).toEqual(['global_payroll_basic_information']);
 
     fillName(bag);
-    await bag.onSubmit();
+    await bag.submit();
     expect(bag.step()).toBe('contract_details');
     await ready(bag);
     fillName(bag);
-    await bag.onSubmit();
+    await bag.submit();
     expect(bag.step()).toBe('administrative_details');
     await ready(bag);
     fillName(bag);
-    await bag.onSubmit();
+    await bag.submit();
     bag.next();
 
     expect(bag.step()).toBe('invite');
@@ -900,7 +993,7 @@ describe('Global Payroll submit', () => {
       await ready(bag);
       expect(bag.step()).toBe(step);
       fillName(bag);
-      await bag.onSubmit();
+      await bag.submit();
     }
     await ready(bag);
     bag.next();
@@ -936,7 +1029,7 @@ describe('Global Payroll submit', () => {
       .find((field) => field.key === 'payroll_reference')!.control!;
     await vi.waitFor(() => expect(reference.disabled).toBe(true));
 
-    const submitting = bag.onSubmit();
+    const submitting = bag.submit();
     amount.setValue(999.99);
     bag.goToStep('select_country');
     TestBed.tick();
@@ -1037,7 +1130,7 @@ describe('Global Payroll submit', () => {
       expect(statusRequests).toBe(0);
       expect(bag.isComplete()).toBe(false);
       fillName(bag);
-      await bag.onSubmit();
+      await bag.submit();
       await vi.waitFor(() => {
         TestBed.tick();
         expect(
@@ -1118,7 +1211,7 @@ describe('Global Payroll submit', () => {
       const bag = createGPFlow({ onSuccess, onError });
       await ready(bag);
       fillName(bag);
-      await bag.onSubmit();
+      await bag.submit();
       await vi.waitFor(() => {
         TestBed.tick();
         expect(
@@ -1131,7 +1224,7 @@ describe('Global Payroll submit', () => {
       bag.goToStep('invite');
       TestBed.tick();
 
-      await expect(bag.sendInvite()).resolves.toBeUndefined();
+      await expect(bag.sendInvite()).resolves.toEqual(invitedResult);
 
       await vi.waitFor(() => {
         TestBed.tick();
@@ -1144,7 +1237,7 @@ describe('Global Payroll submit', () => {
 
       expect(bag.loadError()).toBeNull();
       expect(statusRequests).toBe(2);
-      expect(onSuccess).toHaveBeenLastCalledWith({ status: 'invited' });
+      expect(onSuccess).toHaveBeenLastCalledWith(invitedResult);
       expect(onSuccess).toHaveBeenCalledTimes(2);
       expect(onError).not.toHaveBeenCalled();
       expect(bag.submitError()).toBeNull();
@@ -1210,7 +1303,7 @@ describe('Global Payroll submit', () => {
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag);
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
     const name = bag.fields().find((field) => field.key === 'name')!.control!;
     name.setValue('Retained contract value');
@@ -1235,7 +1328,7 @@ describe('Global Payroll submit', () => {
     );
     expect(name.value).toBe('Retained contract value');
     expect(bag.employmentId()).toBe('employment-1');
-    await bag.onSubmit();
+    await bag.submit();
 
     expect(contract).toEqual({
       contract_details: { name: 'Retained contract value' },
@@ -1271,7 +1364,7 @@ describe('Global Payroll submit', () => {
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag);
-    await bag.onSubmit();
+    await bag.submit();
 
     try {
       await vi.waitFor(() => {
@@ -1354,14 +1447,14 @@ describe('Global Payroll submit', () => {
       const bag = createGPFlow({ onSuccess });
       await ready(bag);
       fillName(bag);
-      await bag.onSubmit();
+      await bag.submit();
       await ready(bag);
       expect(statusRequests).toBe(1);
       bag.goToStep(submittedStep);
       await ready(bag);
       fillName(bag);
 
-      const submitting = bag.onSubmit();
+      const submitting = bag.submit();
       try {
         await vi.waitFor(() => {
           TestBed.tick();
@@ -1373,7 +1466,13 @@ describe('Global Payroll submit', () => {
         expect(onSuccess).toHaveBeenCalledTimes(1);
       } finally {
         pending.respond?.();
-        await expect(submitting).resolves.toEqual(savedResponse);
+        await expect(submitting).resolves.toEqual({
+          action: 'submit',
+          step: submittedStep,
+          employmentId: 'employment-1',
+          status: 'succeeded',
+          response: savedResponse,
+        });
       }
 
       await vi.waitFor(() => {
@@ -1381,7 +1480,7 @@ describe('Global Payroll submit', () => {
         expect(bag.isComplete()).toBe(true);
       });
       expect(statusRequests).toBe(2);
-      expect(onSuccess).toHaveBeenLastCalledWith(savedResponse);
+      expect(onSuccess).toHaveBeenLastCalledWith(await submitting);
     },
   );
 
@@ -1435,14 +1534,14 @@ describe('Global Payroll submit', () => {
       const bag = createGPFlow({ onSuccess });
       await ready(bag);
       fillName(bag);
-      await bag.onSubmit();
+      await bag.submit();
       await ready(bag);
       expect(statusRequests).toBe(1);
       bag.goToStep(submittedStep);
       await ready(bag);
       fillName(bag);
 
-      const submitting = bag.onSubmit();
+      const submitting = bag.submit();
       const refreshes: Promise<void>[] = [];
       const settledRefreshes: number[] = [];
       try {
@@ -1472,7 +1571,13 @@ describe('Global Payroll submit', () => {
         }
 
         respondToStatusRequest(overlaps + 2);
-        await expect(submitting).resolves.toEqual(savedResponse);
+        await expect(submitting).resolves.toEqual({
+          action: 'submit',
+          step: submittedStep,
+          employmentId: 'employment-1',
+          status: 'succeeded',
+          response: savedResponse,
+        });
         await Promise.all(refreshes);
         await vi.waitFor(() => {
           TestBed.tick();
@@ -1480,7 +1585,7 @@ describe('Global Payroll submit', () => {
         });
         expect(statusRequests).toBe(overlaps + 2);
         expect(onSuccess).toHaveBeenCalledTimes(2);
-        expect(onSuccess).toHaveBeenLastCalledWith(savedResponse);
+        expect(onSuccess).toHaveBeenLastCalledWith(await submitting);
         expect(settledRefreshes).toHaveLength(overlaps);
       } finally {
         for (const request of pending.keys()) {
@@ -1574,7 +1679,7 @@ describe('Global Payroll submit', () => {
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag);
-    await bag.onSubmit();
+    await bag.submit();
     await vi.waitFor(() => {
       TestBed.tick();
       expect(pending.respond).toBeDefined();
@@ -1616,7 +1721,7 @@ describe('Global Payroll legal entity', () => {
     const bag = createGPFlow({ legalEntityId: signal(undefined) });
     await ready(bag);
     fillName(bag);
-    await bag.onSubmit();
+    await bag.submit();
 
     expect(bag.legalEntityId()).toBe('entity-usa');
     expect(bag.legalEntities().map((legalEntity) => legalEntity.id)).toEqual([
@@ -1653,10 +1758,11 @@ describe('Global Payroll legal entity', () => {
     expect(bag.legalEntityId()).toBeUndefined();
 
     fillName(bag);
-    const rejection = await bag.onSubmit().catch((error: unknown) => error);
+    const result = await bag.submit();
 
-    expect(rejection).toMatchObject({
-      error: { message: noLegalEntityMessage },
+    expect(result).toMatchObject({
+      status: 'failed',
+      error: { error: { message: noLegalEntityMessage } },
     });
     expect(bag.submitError()?.message).toBe(noLegalEntityMessage);
     expect(requests).toHaveLength(0);
@@ -1677,10 +1783,11 @@ describe('Global Payroll legal entity', () => {
     expect(bag.isErrorLegalEntities()).toBe(true);
 
     fillName(bag);
-    const rejection = await bag.onSubmit().catch((error: unknown) => error);
+    const result = await bag.submit();
 
-    expect(rejection).toMatchObject({
-      error: { message: noLegalEntityMessage },
+    expect(result).toMatchObject({
+      status: 'failed',
+      error: { error: { message: noLegalEntityMessage } },
     });
     expect(requests).toHaveLength(0);
   });
@@ -1696,7 +1803,7 @@ describe('Global Payroll legal entity', () => {
     const bag = createGPFlow({ legalEntityId: signal('entity-partner') });
     await ready(bag);
     fillName(bag);
-    await bag.onSubmit();
+    await bag.submit();
 
     expect(bag.loadError()).toBeNull();
     expect(bag.isErrorLegalEntities()).toBe(true);
@@ -1763,7 +1870,7 @@ describe('Global Payroll back navigation', () => {
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag, 'Ada Lovelace');
-    await bag.onSubmit();
+    await bag.submit();
     expect(bag.step()).toBe('contract_details');
     await ready(bag);
 
@@ -1792,13 +1899,13 @@ describe('Global Payroll back navigation', () => {
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag, 'Ada Lovelace');
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
 
     bag.back();
     await ready(bag);
     fillName(bag, 'Ada Byron');
-    await bag.onSubmit();
+    await bag.submit();
 
     expect(creates).toHaveLength(1);
     expect(updates).toEqual([
@@ -1822,7 +1929,7 @@ describe('Global Payroll back navigation', () => {
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag, 'Ada Lovelace');
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
 
     fillName(bag, 'Senior Engineer');
@@ -1830,7 +1937,7 @@ describe('Global Payroll back navigation', () => {
     await ready(bag);
     expect(nameControl(bag).value).toBe('Ada Lovelace');
 
-    await bag.onSubmit();
+    await bag.submit();
     expect(bag.step()).toBe('contract_details');
     await ready(bag);
 
@@ -1847,7 +1954,7 @@ describe('Global Payroll back navigation', () => {
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag);
-    await bag.onSubmit().catch(() => undefined);
+    await bag.submit();
     expect(bag.submitError()?.message).toBe('Invalid request');
 
     bag.back();
@@ -1885,11 +1992,11 @@ describe('Global Payroll back navigation', () => {
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag);
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
     fillName(bag, 'Contract draft');
 
-    const submitting = bag.onSubmit();
+    const submitting = bag.submit();
     await vi.waitFor(() => expect(pendingContract.respond).toBeDefined());
     bag.back();
     TestBed.tick();
@@ -1930,10 +2037,10 @@ describe('Global Payroll back navigation', () => {
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag);
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
     fillName(bag, 'Bad contract');
-    await bag.onSubmit().catch(() => undefined);
+    await bag.submit();
     expect(bag.submitError()).not.toBeNull();
     expect(nameControl(bag).errors).toEqual({ server: 'is invalid' });
 
@@ -1959,13 +2066,13 @@ describe('Global Payroll back navigation', () => {
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag, 'Ada Lovelace');
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
     fillName(bag, 'Contract value');
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
     fillName(bag, 'Administrative value');
-    await bag.onSubmit();
+    await bag.submit();
     expect(bag.step()).toBe('invite');
 
     bag.back();
@@ -2020,7 +2127,7 @@ describe('Global Payroll back navigation', () => {
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag, 'Ada Lovelace');
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
 
     const control = (key: string) =>
@@ -2032,7 +2139,7 @@ describe('Global Payroll back navigation', () => {
 
     bag.back();
     await ready(bag);
-    await bag.onSubmit();
+    await bag.submit();
     expect(bag.step()).toBe('contract_details');
     await ready(bag);
 
@@ -2040,7 +2147,7 @@ describe('Global Payroll back navigation', () => {
     expect(control('signing_bonus').value).toBe('');
     expect(control('note').value).toBe('');
 
-    await bag.onSubmit();
+    await bag.submit();
     expect(contractUpdates).toEqual([
       {
         contract_details: {
@@ -2061,10 +2168,10 @@ describe('Global Payroll back navigation', () => {
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag, 'Ada Lovelace');
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
     fillName(bag, 'Contract value');
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
     expect(bag.step()).toBe('administrative_details');
 
@@ -2120,7 +2227,7 @@ describe('Global Payroll back navigation', () => {
     const email = control('email');
     name.setValue('Ada Lovelace');
     email.setValue('ada@example.com');
-    await bag.onSubmit().catch(() => undefined);
+    await bag.submit();
 
     expect(email.errors).toEqual({ server: 'is already taken' });
     expect(bag.submitError()?.message).toBe('Some fields need a correction.');
@@ -2169,7 +2276,7 @@ describe('Global Payroll back navigation', () => {
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag, 'Ada Lovelace');
-    await bag.onSubmit();
+    await bag.submit();
     expect(bag.step()).toBe('contract_details');
 
     await vi.waitFor(() => {
@@ -2319,11 +2426,17 @@ describe('Global Payroll country picker', () => {
       fieldControl(bag, 'allowance').setValue('125');
       fieldControl(bag, 'tax_identification_number').setValue('1234');
       if (country === 'ESP') {
-        const submitting = bag.onSubmit();
+        const submitting = bag.submit();
         fieldControl(bag, 'country_code').setValue('ESP');
         expect(bag.fields()).toEqual([]);
-        await expect(submitting).resolves.toBeUndefined();
-        await expect(bag.onSubmit()).resolves.toBeUndefined();
+        await expect(submitting).resolves.toMatchObject({
+          status: 'skipped',
+          reason: 'form-changed',
+        });
+        await expect(bag.submit()).resolves.toMatchObject({
+          status: 'skipped',
+          reason: 'form-unavailable',
+        });
         expect(requests).toEqual([]);
         await ready(bag);
 
@@ -2343,7 +2456,7 @@ describe('Global Payroll country picker', () => {
       expect(fieldControl(bag, 'country_code').value).toBe(country);
       expect(bag.countryCode()).toBe(country);
 
-      await bag.onSubmit();
+      await bag.submit();
 
       expect(requests).toEqual([
         {
@@ -2399,13 +2512,11 @@ describe('Global Payroll country picker', () => {
     expect(bag.countryCode()).toBeUndefined();
     expect(picker.touched).toBe(false);
 
-    const message = 'Country code is required to create an employment.';
-    await expect(bag.onSubmit()).rejects.toEqual({
-      error: new Error(message),
-      rawError: { message },
-      fieldErrors: [],
+    await expect(bag.submit()).resolves.toEqual({
+      ...createContext,
+      status: 'invalid',
     });
-    expect(bag.submitError()).toEqual({ message, fieldErrors: [] });
+    expect(bag.submitError()).toBeNull();
     expect(picker.touched).toBe(true);
     expect(picker.errors).toEqual({ engine: 'Required field' });
     expect(requests).toEqual([]);
@@ -2450,7 +2561,7 @@ describe('Global Payroll country picker', () => {
       await ready(bag);
       fillName(bag);
       fieldControl(bag, 'tax_identification_number').setValue('1234');
-      const submitted = bag.onSubmit();
+      const submitted = bag.submit();
       await vi.waitFor(() => expect(pending.respond).toBeDefined());
       expect(countries).toEqual(['PRT']);
 
@@ -2463,7 +2574,7 @@ describe('Global Payroll country picker', () => {
       pending.respond?.();
 
       if (status === 201) {
-        await expect(submitted).resolves.toEqual(employmentResponse);
+        await expect(submitted).resolves.toEqual(createdResult);
         await ready(bag);
         expect(bag.step()).toBe('contract_details');
         expect(bag.employmentId()).toBe('employment-1');
@@ -2471,7 +2582,7 @@ describe('Global Payroll country picker', () => {
           { country: 'PRT', id: 'employment-1' },
         ]);
       } else {
-        await expect(submitted).rejects.toBeDefined();
+        await expect(submitted).resolves.toMatchObject({ status: 'failed' });
         expect(bag.step()).toBe('select_country');
         expect(bag.submitError()?.message).toBe('name: is taken');
         expect(nameControl(bag).errors).toBeNull();
@@ -2561,7 +2672,7 @@ describe('Global Payroll country picker', () => {
     fillName(bag);
     fieldControl(bag, 'tax_identification_number').setValue('1234');
 
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
     expect(updates).toEqual([
       {
@@ -2611,7 +2722,7 @@ describe('Global Payroll country picker', () => {
     fillName(bag);
     fieldControl(bag, 'tax_identification_number').setValue('1234');
 
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
 
     expect(bag.employmentId()).toBe('employment-1');
@@ -2623,7 +2734,7 @@ describe('Global Payroll country picker', () => {
     expect(bag.step()).toBe('select_country');
     expect(bag.countryCode()).toBe('PRT');
 
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
     expect(updates).toHaveLength(1);
     expect(updates[0]?.id).toBe('employment-1');
@@ -2641,7 +2752,7 @@ describe('Global Payroll initial values', () => {
 
     expect(nameControl(bag).value).toBe('Ada');
 
-    await bag.onSubmit();
+    await bag.submit();
 
     expect(requests).toEqual([
       {
@@ -2702,17 +2813,17 @@ describe('Global Payroll initial values', () => {
     });
     await ready(bag);
 
-    await bag.onSubmit();
+    await bag.submit();
     expect(bag.step()).toBe('contract_details');
     await ready(bag);
     expect(fieldControl(bag, 'job_title').value).toBe('Payroll analyst');
 
-    await bag.onSubmit();
+    await bag.submit();
     expect(bag.step()).toBe('administrative_details');
     await ready(bag);
     expect(fieldControl(bag, 'tax_number').value).toBe('123-456');
 
-    await bag.onSubmit();
+    await bag.submit();
     expect(bag.step()).toBe('invite');
     expect(updates).toEqual([
       {
@@ -2762,7 +2873,7 @@ describe('Global Payroll initial values', () => {
 
     fieldControl(bag, 'name').setValue('Grace');
     fieldControl(bag, 'note').setValue('');
-    await bag.onSubmit();
+    await bag.submit();
     expect(bag.step()).toBe('contract_details');
     await ready(bag);
 
@@ -2773,7 +2884,7 @@ describe('Global Payroll initial values', () => {
     expect(fieldControl(bag, 'name').value).toBe('Grace');
     expect(fieldControl(bag, 'note').value).toBe('');
 
-    await bag.onSubmit();
+    await bag.submit();
     expect(updates).toEqual([{ basic_information: { name: 'Grace' } }]);
   });
 
@@ -2814,13 +2925,13 @@ describe('Global Payroll initial values', () => {
       }),
     });
     await ready(bag);
-    await bag.onSubmit();
+    await bag.submit();
     expect(bag.step()).toBe('contract_details');
     await ready(bag);
 
     expect(fieldControl(bag, 'salary').value).toBe(5000);
 
-    await bag.onSubmit();
+    await bag.submit();
     expect(contractUpdates).toEqual([{ contract_details: { salary: 500000 } }]);
     expect(bag.step()).toBe('administrative_details');
     await vi.waitFor(() => {
@@ -2842,7 +2953,7 @@ describe('Global Payroll initial values', () => {
 
     expect(fieldControl(bag, 'salary').value).toBe('6000');
 
-    await bag.onSubmit();
+    await bag.submit();
     expect(contractUpdates).toEqual([
       { contract_details: { salary: 500000 } },
       { contract_details: { salary: 600000 } },
@@ -2928,7 +3039,7 @@ describe('Global Payroll initial values', () => {
         }),
       });
       await ready(bag);
-      await bag.onSubmit();
+      await bag.submit();
       expect(bag.step()).toBe('contract_details');
       await ready(bag);
 
@@ -2941,7 +3052,7 @@ describe('Global Payroll initial values', () => {
         ['details.allowance', allowance ?? ''],
       ]);
 
-      await bag.onSubmit();
+      await bag.submit();
       expect(contractUpdates).toEqual([
         {
           contract_details: {
@@ -3103,7 +3214,7 @@ describe('Global Payroll flow component inputs', () => {
     });
     expect(nameControl(prefilledFlow.bag).value).toBe('Ada');
 
-    await prefilledFlow.bag.onSubmit();
+    await prefilledFlow.bag.submit();
     expect(requests).toEqual([
       {
         type: 'global_payroll_employee',

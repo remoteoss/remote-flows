@@ -14,6 +14,9 @@ export {
   PayrollAdminOnboardingSubmitDirective,
 };
 export type {
+  PayrollAdminCommandFailure,
+  PayrollAdminCommandResult,
+  PayrollAdminCommandSuccess,
   PayrollAdminInitialValues,
   PayrollAdminStep,
 } from './inject-payroll-admin-onboarding';

@@ -231,7 +231,7 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
     expect(control(bag, 'job_title').value).toBe('Payroll analyst');
     expect(control(bag, 'annual_salary').value).toBe(5000);
 
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
 
     expect(control(bag, 'tax_number').value).toBe('123-456');
@@ -241,7 +241,7 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
     expect(employmentReads).toEqual([EMPLOYMENT_ID, EMPLOYMENT_ID]);
 
     control(bag, 'tax_number').setValue('999-888');
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
 
     expect(putBodies.administrative_details).toEqual({
@@ -291,7 +291,7 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
     expect(control(bag, 'annual_salary').value).toBe('');
     expect(putBodies).toEqual({});
 
-    await bag.onSubmit();
+    await bag.submit();
     expect(putBodies.contract_details).toEqual({
       contract_details: { job_title: 'Payroll lead' },
     });
@@ -308,7 +308,7 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
 
     expect(control(bag, 'job_title').value).toBe('Partner title');
 
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
 
     expect(control(bag, 'tax_number').value).toBe('');
@@ -324,7 +324,7 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
     await ready(firstBag);
 
     control(firstBag, 'job_title').setValue('Payroll lead');
-    await firstBag.onSubmit();
+    await firstBag.submit();
     await ready(firstBag);
     expect(firstBag.step()).toBe('administrative_details');
     expect(control(firstBag, 'tax_number').value).toBe('123-456');
@@ -377,7 +377,10 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
 
       expect(bag.isLoading()).toBe(true);
       expect(bag.fields()).toHaveLength(0);
-      await expect(bag.onSubmit()).resolves.toBeUndefined();
+      await expect(bag.submit()).resolves.toMatchObject({
+        status: 'skipped',
+        reason: 'form-unavailable',
+      });
       expect(putBodies).toEqual({});
     } finally {
       releaseEmployment();
@@ -407,7 +410,7 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
     expect(bag.step()).toBe('select_country');
     expect(employmentReads).toEqual([]);
     control(bag, 'name').setValue('Example');
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
 
     expect(bag.step()).toBe('contract_details');
