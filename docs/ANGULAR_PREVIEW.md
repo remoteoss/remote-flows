@@ -71,7 +71,7 @@ When the API rejects a submission, `flow.bag.submitError()` returns a `SubmitErr
 
 In Global Payroll admin onboarding, an API error that matches a rendered field shows under that field, through your field component's usual error display, until the user edits that field. The message lists the API's own text and the errors that match no field, for example `provisional_start_date: must be in the future`. When the API gives no message and every 422 error shows under its field, the message is `Some fields need a correction.` An error on a locked (disabled) field goes in the message instead, because the user can't edit that field and many form UIs hide errors on disabled controls.
 
-The message and the field errors stay until the user moves to another step, the employment changes or a new `countryCode` changes the form. A new `companyId` or `legalEntityId` doesn't clear them, as in React. For the same employment, a rejection that arrives after the user moved on or the form changed is still reported, with its field errors listed in the message, because they no longer match the fields on screen.
+The message and the field errors clear when the user moves to another step, the flow switches company or employment, or a new `countryCode` changes the form. Changing only `legalEntityId` doesn't clear them. Within the same session, a rejection that arrives after the user moved on or the form changed is still reported, with its field errors listed in the message, because they no longer match the fields on screen.
 
 In create invoice schedule, `submitError()` and `previewError()` return a `SubmitError` with the API's message and `fieldErrors` (with field errors listed in `message`), matching React. `rf-invoice-schedule-form`'s `submitFailed` output, `rfInvoiceSchedulePreview`'s `previewFailed` output, and the failed outcomes of `onSubmit()` and `previewInvoice()` report an `InvoiceScheduleError` (`{ error, rawError, fieldErrors }`, exported by the package), the same shape React's `onError` receives.
 
@@ -82,7 +82,7 @@ In create invoice schedule, `submitError()` and `previewError()` return a `Submi
 - `success` emits a `PayrollAdminCommandSuccess` with `status: 'succeeded'` and the API `response`.
 - `error` emits a `PayrollAdminCommandFailure` with `status: 'failed'` and a `GPStepError` in `error`.
 
-Read `action`, `step` and `employmentId` from `$event`, not from the bag: the result captures them when the command is called, even if the user later navigates. Use `flow.bag.submitError()?.message` for a user-facing message that includes errors not shown under a field.
+Read `action`, `step` and `employmentId` from `$event`, not from the bag: the result captures them when the command is called, even if the user later navigates. Results that arrive after the flow switches company or employment are ignored and emit neither output. Use `flow.bag.submitError()?.message` for a user-facing message that includes errors not shown under a field.
 
 ```html
 <rf-payroll-admin-onboarding-flow
@@ -98,7 +98,7 @@ Read `action`, `step` and `employmentId` from `$event`, not from the bag: the re
 
 ### Global Payroll submit
 
-Use `(click)="flow.bag.submit()"` to save the current form or `(click)="flow.bag.sendInvite()"` to send the invitation. Neither command rejects for validation or API failures. Await the result if you need to handle a particular `status`: `succeeded`, `failed`, `invalid` or `skipped`. A skipped result has a `reason`; for example, `employment-changed` means an in-flight result was ignored after switching employments. `invalid` and `skipped` do not emit an output. See the [command contract](../packages/angular/README.md#global-payroll-commands-and-outputs) for all reasons. Client-side validation failures return `status: 'invalid'`; their messages appear under rendered fields, while an unsupported field only has its unsupported-component alert.
+Use `(click)="flow.bag.submit()"` to save the current form or `(click)="flow.bag.sendInvite()"` to send the invitation. Neither command rejects for validation or API failures. Await the result if you need to handle a particular `status`: `succeeded`, `failed`, `invalid` or `skipped`. A skipped result has a `reason`; for example, `employment-changed` means an in-flight result was ignored after switching company or employment. `invalid` and `skipped` do not emit an output. See the [command contract](../packages/angular/README.md#global-payroll-commands-and-outputs) for all reasons. Client-side validation failures return `status: 'invalid'`; their messages appear under rendered fields, while an unsupported field only has its unsupported-component alert.
 
 ```ts
 protected async save(flow: PayrollAdminOnboardingFlowComponent) {
@@ -127,6 +127,8 @@ The `countryCode` input is optional. If you omit it, the flow uses `initialValue
 ```
 
 Changing `employmentId` resets the flow to the new employment's starting step and clears in-session values, errors and invitation acceptance. Without `employmentId`, or with an empty string, behavior is unchanged: the flow starts on `select_country`, and saving basic information creates the employment.
+
+Changing `companyId` starts a fresh session. Set a new `employmentId` and `legalEntityId` with the company change if needed; unchanged IDs from the previous company aren't reused. Reflecting a newly created `employmentId` back to the flow for the same company doesn't reset the session.
 
 ### Global Payroll steps
 
@@ -173,8 +175,8 @@ Pass `money` amounts in display units, just as in React — for example `5000` r
 
 **Breaking changes during the alpha:**
 
+- Global Payroll admin onboarding: changing `companyId` starts a fresh session and clears submit and field errors. Unchanged `employmentId` and `legalEntityId` inputs from the previous company aren't reused. A pending `submit()` from the old session resolves `{ status: 'skipped', reason: 'employment-changed' }` without emitting `success` or `error`.
 - Global Payroll admin onboarding: `initialValues` for `money` fields now expects display units (matching React) instead of API cents — for example pass `5000` to display `5000` and submit `500000`. Saved API values still convert from cents to display units.
-
 - Global Payroll admin onboarding additions: the optional `employmentId` input resumes an existing employment on `contract_details` when `countryCode` is provided. Country selection is hidden, saves update that employment and `back()` on `contract_details` does nothing. Changing `employmentId` resets the flow and clears in-session values, errors and invitation acceptance. Omitting `employmentId` keeps the existing behavior.
 - Global Payroll admin onboarding additions: `apiSteps()` and `refetchSteps()` expose onboarding status and a status-only refresh; existing `isComplete()` now reads from `apiSteps()`. `refreshOnboardingStatus()` remains available.
 - Global Payroll admin onboarding: `submitError()` was `string | null`. Replace `{{ error }}` with `{{ error.message }}`.
