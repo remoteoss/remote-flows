@@ -165,7 +165,7 @@ When the user moves while a step is still saving, the flow moves on from the sub
 ```ts
 protected readonly initialValues: PayrollAdminInitialValues = {
   basic_information: { full_name: 'Ada Lovelace' },
-  contract_details: { annual_salary: 500000 },
+  contract_details: { annual_salary: 5000 },
   administrative_details: { tax_number: '123-456' },
 };
 ```
@@ -181,11 +181,13 @@ protected readonly initialValues: PayrollAdminInitialValues = {
 </rf-payroll-admin-onboarding-flow>
 ```
 
-Pre-filled values override schema defaults and seed conditional fields so dependent fields render right away. Once the user edits or clears a field, those in-session values take precedence over `initialValues` across step navigation.
+Pre-filled values override schema defaults and seed conditional fields so dependent fields render right away. Saved values from a resumed employment take precedence over `initialValues` unless the saved field is unset. Once the user edits or clears a field, those in-session values take precedence over `initialValues` across step navigation.
 
-Pass `money` amounts in cents (API units) — for example `500000` renders as `5000` in the form and submits `500000`.
+Pass `money` amounts in display units, just as in React — for example `5000` renders as `5000` in the form and submits `500000` (cents). Saved money values from the API are converted from cents before they are displayed.
 
 **Breaking changes during the alpha:**
+
+- Global Payroll admin onboarding: `initialValues` for `money` fields now expects display units (matching React) instead of API cents — for example pass `5000` to display `5000` and submit `500000`. Saved API values still convert from cents to display units.
 
 - Global Payroll admin onboarding additions: the optional `employmentId` input resumes an existing employment on `contract_details` when `countryCode` is provided. Country selection is hidden, saves update that employment and `back()` on `contract_details` does nothing. Changing `employmentId` resets the flow and clears in-session values, errors and invitation acceptance. Omitting `employmentId` keeps the existing behavior.
 - Global Payroll admin onboarding additions: `apiSteps()` and `refetchSteps()` expose onboarding status and a status-only refresh; existing `isComplete()` now reads from `apiSteps()`. `refreshOnboardingStatus()` remains available.

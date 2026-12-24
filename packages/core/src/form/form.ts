@@ -734,7 +734,7 @@ function getInitialSubFieldValues(
   return initialValue;
 }
 
-function getInitialGroupArrayRows(field: $TSFixMe, savedRows: unknown) {
+export function getInitialGroupArrayRows(field: $TSFixMe, savedRows: unknown) {
   const rows =
     Array.isArray(savedRows) && savedRows.length > 0
       ? savedRows

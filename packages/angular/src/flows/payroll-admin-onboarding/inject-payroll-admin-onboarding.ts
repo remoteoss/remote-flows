@@ -31,6 +31,7 @@ import {
   gpLegalEntitiesOptions,
   gpOnboardingStepsOptions,
   inviteGPEmployeeMutation,
+  omitUnsetSavedValues,
   selectDefaultGPLegalEntityId,
   selectEmployment,
   selectGPCountryOptions,
@@ -225,14 +226,7 @@ export function injectPayrollAdminOnboarding({
       step() === 'contract_details'
         ? employment?.contract_details
         : employment?.administrative_details;
-    if (!section) {
-      return {};
-    }
-    return Object.fromEntries(
-      Object.entries(section).filter(
-        ([, value]) => value !== undefined && value !== null && value !== '',
-      ),
-    );
+    return section ? omitUnsetSavedValues(section) : {};
   });
 
   const apiSteps = computed(() =>
@@ -320,12 +314,8 @@ export function injectPayrollAdminOnboarding({
   const store = createFormStore({
     schema: formSchema,
     key: formKey,
-    defaultValues: () => {
-      const defaults = initialValuesForStep(initialValues?.(), step());
-      return step() === 'select_country'
-        ? { ...defaults, country_code: countryCode() ?? '' }
-        : { ...defaults, ...savedValuesForStep() };
-    },
+    defaultValues: savedValuesForStep,
+    partnerValues: () => initialValuesForStep(initialValues?.(), step()),
     draftValues: () => {
       const draft = getStepValues(state(), step());
       return step() === 'select_country'

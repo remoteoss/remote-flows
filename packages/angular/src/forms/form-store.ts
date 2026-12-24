@@ -17,6 +17,7 @@ import {
 import {
   createFormEngine,
   getIn,
+  syncInitialDisplayValues,
   type FieldNode,
   type HeadlessFormOptions,
   type NormalizedFieldError,
@@ -36,6 +37,7 @@ type CreateFormStoreArgs = {
   key?: Signal<unknown>;
   /** A function must be pure: it reads the step's values, does not read this store and does not write signals. */
   defaultValues?: Values | (() => Values);
+  partnerValues?: () => Values;
   draftValues?: () => Values;
   onValuesChange?: (values: Values) => void;
   options?: HeadlessFormOptions;
@@ -44,47 +46,11 @@ type CreateFormStoreArgs = {
 const isPlainObject = (value: unknown): value is Values =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-const hasOwn = (values: Values, key: string) =>
-  Object.prototype.hasOwnProperty.call(values, key);
-
 const asObject = (value: unknown): Values =>
   isPlainObject(value) ? value : {};
 
 const asArray = (value: unknown): Values[] =>
   Array.isArray(value) ? (value as Values[]) : [];
-
-function mergeDraftValues(
-  nodes: FieldNode[],
-  initial: Values,
-  draft: Values,
-): Values {
-  const merged: Values = { ...initial };
-  for (const node of nodes) {
-    if (node.kind === 'statement' || !hasOwn(draft, node.name)) {
-      continue;
-    }
-    const draftValue = draft[node.name];
-    if (node.kind === 'fieldset') {
-      if (isPlainObject(draftValue)) {
-        merged[node.name] = mergeDraftValues(
-          node.children,
-          asObject(initial[node.name]),
-          draftValue,
-        );
-      }
-    } else if (node.kind === 'array' && node.array) {
-      if (Array.isArray(draftValue)) {
-        const { itemFields, blankRow } = node.array;
-        merged[node.name] = draftValue.map((row: unknown) =>
-          mergeDraftValues(itemFields, blankRow(), asObject(row)),
-        );
-      }
-    } else if (draftValue !== undefined) {
-      merged[node.name] = draftValue;
-    }
-  }
-  return merged;
-}
 
 function buildGroup(nodes: FieldNode[], values: Values): FormGroup {
   const controls: Record<string, AbstractControl> = {};
@@ -290,6 +256,7 @@ export function createFormStore({
   schema,
   key,
   defaultValues = {},
+  partnerValues,
   draftValues,
   onValuesChange,
   options,
@@ -320,19 +287,14 @@ export function createFormStore({
           typeof defaultValues === 'function' ? defaultValues() : defaultValues,
         )
       : {};
-    const synced = engine.sync(current, startingValues);
+    const synced = syncInitialDisplayValues(engine, current, startingValues, {
+      partner: current ? untracked(() => partnerValues?.()) : undefined,
+      draft: current ? untracked(() => draftValues?.()) : undefined,
+    });
     if (!synced) {
       return null;
     }
-    const initial = synced.initialValues(startingValues);
-    const values = draftValues
-      ? mergeDraftValues(
-          synced.nodes,
-          initial,
-          untracked(() => draftValues()),
-        )
-      : initial;
-    const group = buildGroup(synced.nodes, values);
+    const group = buildGroup(synced.nodes, synced.values);
     const built = {
       nodes: synced.nodes,
       group,
