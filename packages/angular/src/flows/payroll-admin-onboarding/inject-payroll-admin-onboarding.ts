@@ -8,11 +8,6 @@ import {
   untracked,
 } from '@angular/core';
 import {
-  injectMutation,
-  injectQuery,
-  QueryClient,
-} from '@tanstack/angular-query-experimental';
-import {
   buildGPAdminSteps,
   buildGPSelectCountrySchema,
   countriesOptions,
@@ -48,8 +43,9 @@ import {
   updateGPBasicInformationMutation,
   updateGPContractDetailsMutation,
 } from '@remoteoss/remote-flows-core';
-import { REMOTE_CLIENT } from '../../provide-remote-flows';
 import { createFormStore } from '../../forms/form-store';
+import { REMOTE_CLIENT } from '../../provide-remote-flows';
+import { injectRemoteQueries } from '../../remote-query';
 
 export type PayrollAdminStep = GPAdminStepName;
 
@@ -102,7 +98,7 @@ export function injectPayrollAdminOnboarding({
   onError,
 }: PayrollAdminOnboardingOptions) {
   const client = inject(REMOTE_CLIENT);
-  const queryClient = inject(QueryClient);
+  const { query, mutation, queryClient, scopedOptions } = injectRemoteQueries();
 
   const inputCountryCode = computed(
     () =>
@@ -174,13 +170,13 @@ export function injectPayrollAdminOnboarding({
     computation: () => false,
   });
 
-  const onboardingSteps = injectQuery(() => ({
+  const onboardingSteps = query(() => ({
     ...gpOnboardingStepsOptions(client, employmentId() ?? ''),
     enabled: Boolean(employmentId()),
     select: selectGPOnboardingSteps,
   }));
 
-  const employmentQuery = injectQuery(() => {
+  const employmentQuery = query(() => {
     const id = resumedEmploymentId();
     return {
       ...employmentOptions(client, id ?? ''),
@@ -240,7 +236,7 @@ export function injectPayrollAdminOnboarding({
   );
   const isComplete = computed(() => selectIsGPOnboardingComplete(apiSteps()));
 
-  const legalEntitiesQuery = injectQuery(() => ({
+  const legalEntitiesQuery = query(() => ({
     ...gpLegalEntitiesOptions(client, companyId()),
     enabled: Boolean(companyId()),
     refetchOnWindowFocus: false,
@@ -259,7 +255,7 @@ export function injectPayrollAdminOnboarding({
   const isSelectCountryPhase = computed(
     () => step() === 'select_country' && !countryCode(),
   );
-  const countriesQuery = injectQuery(() => ({
+  const countriesQuery = query(() => ({
     ...countriesOptions(client, 'gp-admin'),
     enabled: isSelectCountryPhase(),
     select: selectGPCountryOptions,
@@ -280,7 +276,7 @@ export function injectPayrollAdminOnboarding({
     return `${form}:${country}:${id ?? ''}`;
   });
 
-  const schemaQuery = injectQuery(() => {
+  const schemaQuery = query(() => {
     const form = currentForm() ?? 'global_payroll_basic_information';
     const country = countryCode() ?? '';
     const id = employmentId() ?? undefined;
@@ -390,19 +386,17 @@ export function injectPayrollAdminOnboarding({
     store.clearServerErrors();
   }
 
-  const createEmployment = injectMutation(() =>
-    createGPEmploymentMutation(client),
-  );
-  const updateBasicInformation = injectMutation(() =>
+  const createEmployment = mutation(() => createGPEmploymentMutation(client));
+  const updateBasicInformation = mutation(() =>
     updateGPBasicInformationMutation(client),
   );
-  const updateContractDetails = injectMutation(() =>
+  const updateContractDetails = mutation(() =>
     updateGPContractDetailsMutation(client),
   );
-  const updateAdministrativeDetails = injectMutation(() =>
+  const updateAdministrativeDetails = mutation(() =>
     updateGPAdministrativeDetailsMutation(client),
   );
-  const invite = injectMutation(() => inviteGPEmployeeMutation(client));
+  const invite = mutation(() => inviteGPEmployeeMutation(client));
 
   const isSubmitting = computed(
     () =>
@@ -610,7 +604,7 @@ export function injectPayrollAdminOnboarding({
 
   async function refetchSavedEmployment(id: string) {
     const filters = {
-      queryKey: employmentOptions(client, id).queryKey,
+      queryKey: scopedOptions(employmentOptions(client, id)).queryKey,
       exact: true,
     };
     await queryClient.cancelQueries(filters);
@@ -624,7 +618,7 @@ export function injectPayrollAdminOnboarding({
     }
     latestStepsRefresh = (async () => {
       await queryClient.cancelQueries({
-        queryKey: gpOnboardingStepsOptions(client, id).queryKey,
+        queryKey: scopedOptions(gpOnboardingStepsOptions(client, id)).queryKey,
         exact: true,
       });
       if (employmentId() !== id) {

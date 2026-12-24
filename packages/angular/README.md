@@ -104,7 +104,48 @@ Breaking changes during the alpha:
 
 ## TanStack Query
 
-`provideRemoteFlows` registers its own `QueryClient` through `provideTanStackQuery` and does not accept one. If your app also calls `provideTanStackQuery`, both providers target the same token and only one client wins, so let the flows own it and don't provide a second one in the same injector.
+Choose whether Remote Flows uses its own cache or shares your application's TanStack Query client. These examples assume `fieldComponents` contains your field renderers.
+
+**Isolated cache (default).** The SDK creates a separate `QueryClient` for each Angular environment injector that registers `provideRemoteFlows`. No TanStack provider is required for the SDK, and any host client is left alone.
+
+```ts
+import { provideRemoteFlows } from '@remoteoss/remote-flows-angular';
+
+export const appConfig = {
+  providers: [
+    provideRemoteFlows({
+      fields: fieldComponents,
+      proxy: { url: 'https://proxy.example.com' },
+      queryClient: 'isolated',
+    }),
+  ],
+};
+```
+
+**Host-owned cache.** Set `queryClient: 'host'` to use the client's provider in the same injector or an ancestor. When both providers are in the same injector, their order does not matter. If the host has already registered its client, don't register it again.
+
+```ts
+import { provideRemoteFlows } from '@remoteoss/remote-flows-angular';
+import {
+  provideTanStackQuery,
+  QueryClient,
+} from '@tanstack/angular-query-experimental';
+
+export const appConfig = {
+  providers: [
+    provideTanStackQuery(new QueryClient()),
+    provideRemoteFlows({
+      fields: fieldComponents,
+      proxy: { url: 'https://proxy.example.com' },
+      queryClient: 'host',
+    }),
+  ],
+};
+```
+
+In host mode, SDK query keys are scoped to the SDK configuration in that injector, so host keys like `['identity']` and separate SDK installations won't share entries. The scope lasts for the injector's lifetime; don't rely on those keys for manual invalidation, prefetching, or cache reuse across app restarts. Register each proxy configuration in its own environment injector.
+
+If you previously relied on `provideRemoteFlows` to make an ambient `QueryClient` available to your own code, register `provideTanStackQuery` yourself. Choose host mode only if you want the SDK to use that client too.
 
 ## Build and pack
 

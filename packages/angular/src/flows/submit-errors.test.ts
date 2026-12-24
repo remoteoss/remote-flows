@@ -17,7 +17,6 @@ import {
 } from '@tanstack/angular-query-experimental';
 import { http, HttpResponse } from 'msw';
 import { type GPStepError } from '@remoteoss/remote-flows-core';
-import { createClient } from '@remoteoss/remote-flows-core/client/client';
 import { server } from '@/src/tests/server';
 import { signalInputForJit } from '../../test-utils/jit';
 import { controlState } from '../forms/control-state';
@@ -35,7 +34,7 @@ import {
   injectIdentity,
   injectMagicLink,
 } from '../magic-link/inject-magic-link';
-import { REMOTE_CLIENT } from '../provide-remote-flows';
+import { provideRemoteFlows } from '../provide-remote-flows';
 import {
   injectInvoiceSchedule,
   type InvoiceSchedulePayload,
@@ -207,10 +206,11 @@ beforeEach(() => {
     providers: [
       provideZonelessChangeDetection(),
       provideTanStackQuery(queryClient),
-      {
-        provide: REMOTE_CLIENT,
-        useValue: createClient({ baseUrl: 'https://gateway.test' }),
-      },
+      provideRemoteFlows({
+        fields: {},
+        proxy: { url: 'https://gateway.test' },
+        queryClient: 'host',
+      }),
     ],
   });
   server.use(

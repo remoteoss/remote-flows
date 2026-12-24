@@ -1,12 +1,15 @@
-import { InjectionToken, makeEnvironmentProviders } from '@angular/core';
 import {
-  provideTanStackQuery,
-  QueryClient,
-} from '@tanstack/angular-query-experimental';
+  DestroyRef,
+  inject,
+  InjectionToken,
+  makeEnvironmentProviders,
+} from '@angular/core';
+import { QueryClient } from '@tanstack/angular-query-experimental';
 import type { Environment } from '@remoteoss/remote-flows-core';
 import type { Client } from '@remoteoss/remote-flows-core/client/client';
 import { createClient } from './create-client';
 import { FIELD_COMPONENTS, FieldComponents } from './forms/field-contract';
+import { REMOTE_QUERY } from './remote-query';
 
 export const REMOTE_CLIENT = new InjectionToken<Client>('REMOTE_CLIENT');
 
@@ -14,9 +17,31 @@ export function provideRemoteFlows(config: {
   fields: FieldComponents;
   proxy: { url: string; headers?: Record<string, string> };
   environment?: Environment;
+  queryClient?: 'isolated' | 'host';
 }) {
   return makeEnvironmentProviders([
-    provideTanStackQuery(new QueryClient()),
+    {
+      provide: REMOTE_QUERY,
+      useFactory: () => {
+        if (config.queryClient === 'host') {
+          return {
+            client: inject(QueryClient),
+            prefix: [
+              '@remoteoss/remote-flows-angular',
+              crypto.getRandomValues(new Uint32Array(4)).join('-'),
+            ],
+          };
+        }
+
+        const client = new QueryClient();
+        client.mount();
+        inject(DestroyRef).onDestroy(() => {
+          client.unmount();
+          client.clear();
+        });
+        return { client, prefix: [] };
+      },
+    },
     {
       provide: REMOTE_CLIENT,
       useFactory: () =>

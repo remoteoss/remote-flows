@@ -10,10 +10,9 @@ import {
   QueryClient,
 } from '@tanstack/angular-query-experimental';
 import { http, HttpResponse } from 'msw';
-import { createClient } from '@remoteoss/remote-flows-core/client/client';
 import { server } from '@/src/tests/server';
 import * as formStore from '../../forms/form-store';
-import { REMOTE_CLIENT } from '../../provide-remote-flows';
+import { provideRemoteFlows } from '../../provide-remote-flows';
 import { injectInvoiceSchedule } from './inject-invoice-schedule';
 
 const invoiceDefaults = {
@@ -38,10 +37,11 @@ beforeEach(() => {
     providers: [
       provideZonelessChangeDetection(),
       provideTanStackQuery(queryClient),
-      {
-        provide: REMOTE_CLIENT,
-        useValue: createClient({ baseUrl: 'https://gateway.test' }),
-      },
+      provideRemoteFlows({
+        fields: {},
+        proxy: { url: 'https://gateway.test' },
+        queryClient: 'host',
+      }),
     ],
   });
   server.use(

@@ -13,9 +13,9 @@ import {
 } from '@tanstack/angular-query-experimental';
 import { http, HttpResponse } from 'msw';
 import { employmentOptions } from '@remoteoss/remote-flows-core';
-import { createClient } from '@remoteoss/remote-flows-core/client/client';
 import { server } from '@/src/tests/server';
-import { REMOTE_CLIENT } from '../../provide-remote-flows';
+import { provideRemoteFlows, REMOTE_CLIENT } from '../../provide-remote-flows';
+import { injectRemoteQueries } from '../../remote-query';
 import { injectPayrollAdminOnboarding } from './inject-payroll-admin-onboarding';
 
 const EMPLOYMENT_ID = 'employment-1';
@@ -158,6 +158,7 @@ function mockApi({
 }
 
 let queryClient: QueryClient;
+let queryKey: ReturnType<typeof injectRemoteQueries>['queryKey'];
 
 function createGPFlow({
   employmentId = signal(EMPLOYMENT_ID),
@@ -202,12 +203,14 @@ beforeEach(() => {
     providers: [
       provideZonelessChangeDetection(),
       provideTanStackQuery(queryClient),
-      {
-        provide: REMOTE_CLIENT,
-        useValue: createClient({ baseUrl: 'https://gateway.test' }),
-      },
+      provideRemoteFlows({
+        fields: {},
+        proxy: { url: 'https://gateway.test' },
+        queryClient: 'host',
+      }),
     ],
   });
+  queryKey = TestBed.runInInjectionContext(injectRemoteQueries).queryKey;
 });
 
 afterEach(() => {
@@ -318,7 +321,7 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
     expect(control(firstBag, 'tax_number').value).toBe('123-456');
     expect(
       queryClient.getQueryData(
-        employmentOptions(client, EMPLOYMENT_ID).queryKey,
+        queryKey(employmentOptions(client, EMPLOYMENT_ID).queryKey),
       ),
     ).toMatchObject({
       data: {
@@ -351,12 +354,14 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
       await vi.waitFor(() => {
         TestBed.tick();
         expect(
-          queryClient.getQueryState([
-            'gp-form-schema',
-            'CAN',
-            'global_payroll_contract_details',
-            EMPLOYMENT_ID,
-          ])?.status,
+          queryClient.getQueryState(
+            queryKey([
+              'gp-form-schema',
+              'CAN',
+              'global_payroll_contract_details',
+              EMPLOYMENT_ID,
+            ]),
+          )?.status,
         ).toBe('success');
       });
       await flushQueryNotifications();
@@ -414,7 +419,7 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
       job_title: 'Updated on the server',
     };
     await queryClient.invalidateQueries({
-      queryKey: ['employment', EMPLOYMENT_ID],
+      queryKey: queryKey(['employment', EMPLOYMENT_ID]),
       exact: true,
     });
     await flushQueryNotifications();
@@ -453,7 +458,7 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
       ),
     );
     const refreshPrevious = queryClient.refetchQueries({
-      queryKey: ['employment', EMPLOYMENT_ID],
+      queryKey: queryKey(['employment', EMPLOYMENT_ID]),
       exact: true,
     });
     try {
