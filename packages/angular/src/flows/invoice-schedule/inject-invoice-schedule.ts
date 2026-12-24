@@ -18,6 +18,7 @@ import {
   toSubmitError,
   unwrapOrThrow,
 } from '@remoteoss/remote-flows-core';
+import { FIELD_COMPONENTS } from '../../forms/field-contract';
 import { createFormStore } from '../../forms/form-store';
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
 import { injectRemoteQueries } from '../../remote-query';
@@ -119,6 +120,7 @@ export function injectInvoiceSchedule({
   });
 
   const store = createFormStore({
+    fieldComponents: inject(FIELD_COMPONENTS, { optional: true }) ?? undefined,
     schema: schema as Signal<Record<string, unknown> | undefined>,
     defaultValues: {
       currency: '',

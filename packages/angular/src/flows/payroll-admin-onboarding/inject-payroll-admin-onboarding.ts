@@ -49,6 +49,7 @@ import type {
   EmploymentDetailsOnlyResponse,
   SuccessResponse,
 } from '@remoteoss/remote-flows-core/client/types.gen';
+import { FIELD_COMPONENTS } from '../../forms/field-contract';
 import { createFormStore } from '../../forms/form-store';
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
 import { injectRemoteQueries } from '../../remote-query';
@@ -351,6 +352,7 @@ export function injectPayrollAdminOnboarding({
   );
 
   const store = createFormStore({
+    fieldComponents: inject(FIELD_COMPONENTS, { optional: true }) ?? undefined,
     schema: formSchema,
     key: formKey,
     defaultValues: savedValuesForStep,

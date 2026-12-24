@@ -10,6 +10,7 @@ import {
 } from './fieldHelpers';
 import type { GroupArrayFields } from './fieldHelpers';
 import { getInitialGroupArrayRows } from './form';
+import type { JSFFieldset } from '../types';
 
 export type FieldOption = {
   value: string;
@@ -55,7 +56,7 @@ export type ArrayConfig = {
 
 export type FieldNode = {
   name: string;
-  kind: 'control' | 'statement' | 'fieldset' | 'array';
+  kind: 'control' | 'statement' | 'fieldset' | 'fieldset-flat' | 'array';
   /** True when not skipped; consumers must also filter out controls with meta.type === 'hidden'. */
   isVisible: (values: Record<string, unknown>) => boolean;
   isSkipped: (values: Record<string, unknown>) => boolean;
@@ -81,6 +82,7 @@ type JsfField = {
   default?: unknown;
   const?: unknown;
   isVisible?: boolean;
+  hidden?: boolean;
   deprecated?: boolean;
   options?: FieldOption[];
   fields?: GroupArrayFields<JsfField>;
@@ -105,6 +107,78 @@ const isLocked = (field: JsfField) =>
 const withoutDynamicProperties: ResolveField = (field) => field;
 
 const neverForced: HasForcedValue = () => false;
+
+function groupFlatFieldsets(
+  fields: JsfField[],
+  fieldsets: JSFFieldset,
+): JsfField[] {
+  const flatFieldsetsKeys = Object.keys(fieldsets);
+  if (!flatFieldsetsKeys.length) {
+    return fields;
+  }
+
+  const fieldsByName = new Map<string, JsfField>();
+  for (const field of fields) {
+    if (field.type !== 'fieldset-flat' && !fieldsByName.has(field.name)) {
+      fieldsByName.set(field.name, field);
+    }
+  }
+
+  const claimedNames = new Set<string>();
+  const wrappers: JsfField[] = [];
+
+  for (const key of flatFieldsetsKeys) {
+    const fieldset = fieldsets[key];
+    if (!fieldset || typeof fieldset !== 'object') {
+      continue;
+    }
+    const { propertiesByName, ...rest } = fieldset;
+    const childFields: JsfField[] = [];
+    if (Array.isArray(propertiesByName)) {
+      for (const name of propertiesByName) {
+        if (claimedNames.has(name)) {
+          continue;
+        }
+        const field = fieldsByName.get(name);
+        if (!field) {
+          continue;
+        }
+        claimedNames.add(name);
+        childFields.push(field);
+      }
+    }
+
+    wrappers.push({
+      ...rest,
+      name: key,
+      type: 'fieldset-flat',
+      inputType: 'fieldset-flat',
+      fields: childFields,
+      label: fieldset.title,
+    });
+  }
+
+  if (!wrappers.length) {
+    return fields;
+  }
+
+  const sorted = wrappers.reduce((accumulator, wrapper) => {
+    const next = [...accumulator];
+    const firstChild = resolveGroupArrayFields(wrapper.fields)[0];
+    const position = firstChild
+      ? accumulator.findIndex(
+          (item) =>
+            item.type !== 'fieldset-flat' && item.name === firstChild.name,
+        )
+      : accumulator.length;
+    next.splice(position === -1 ? accumulator.length : position, 0, wrapper);
+    return next;
+  }, fields);
+
+  return sorted.filter(
+    (field) => field.type === 'fieldset-flat' || !claimedNames.has(field.name),
+  );
+}
 
 function toMeta(
   field: JsfField,
@@ -144,20 +218,91 @@ function toMeta(
   };
 }
 
-export function toFieldNodes(
-  getFields: () => JsfField[],
-  inheritedProps: () => Record<string, unknown> = () => ({}),
-  resolve: ResolveField = resolveFieldDynamicProperties,
-  hasForcedValue: HasForcedValue = checkFieldHasForcedValue,
+function buildFieldNodes(
+  getInitialFields: () => JsfField[],
+  getLiveFields: () => JsfField[],
+  inheritedProps: () => Record<string, unknown>,
+  resolve: ResolveField,
+  hasForcedValue: HasForcedValue,
 ): FieldNode[] {
-  return getFields().flatMap((initial): FieldNode[] => {
+  return getInitialFields().flatMap((initial): FieldNode[] => {
     if (initial.deprecated === true) {
       return [];
     }
+
+    if (initial.type === 'fieldset-flat' && initial.fields) {
+      const initialChildren = resolveGroupArrayFields(initial.fields);
+
+      const findLiveFieldset = (liveFields: JsfField[]) =>
+        liveFields.find(
+          (field) =>
+            field.type === 'fieldset-flat' && field.name === initial.name,
+        );
+
+      const resolveChildrenFrom = (liveFields: JsfField[]): JsfField[] => {
+        const current = findLiveFieldset(liveFields);
+        if (current?.fields) {
+          return resolveGroupArrayFields(current.fields);
+        }
+        const byName = new Map<string, JsfField>();
+        for (const field of liveFields) {
+          if (field.type !== 'fieldset-flat' && !byName.has(field.name)) {
+            byName.set(field.name, field);
+          }
+        }
+        return initialChildren.map((child) => byName.get(child.name) ?? child);
+      };
+
+      const getLiveChildren = () => resolveChildrenFrom(getLiveFields());
+      const flatLive = () => findLiveFieldset(getLiveFields()) ?? initial;
+      const children = buildFieldNodes(
+        () => initialChildren,
+        getLiveChildren,
+        () => ({}),
+        resolve,
+        hasForcedValue,
+      );
+      return [
+        {
+          name: initial.name,
+          kind: 'fieldset-flat',
+          isVisible: (values) => {
+            const liveFields = getLiveFields();
+            const resolved = resolve(
+              {
+                ...(findLiveFieldset(liveFields) ?? initial),
+                fields: resolveChildrenFrom(liveFields),
+              },
+              values,
+            );
+            if (isFieldSkipped(resolved)) {
+              return false;
+            }
+            return fieldsetHasVisibleContent(resolved, values, resolve);
+          },
+          isSkipped: (values) =>
+            Boolean(isFieldSkipped(resolve(flatLive(), values))),
+          meta: (values) =>
+            toMeta(
+              resolve(flatLive(), values),
+              false,
+              inheritedProps,
+              neverForced,
+            ),
+          lockedDefault: () => undefined,
+          children,
+          array: null,
+        },
+      ];
+    }
+
     const isStatement = initial.type === 'hidden' && Boolean(initial.statement);
 
     const live = () =>
-      getFields().find((field) => field.name === initial.name) ?? initial;
+      getLiveFields().find(
+        (field) =>
+          field.type !== 'fieldset-flat' && field.name === initial.name,
+      ) ?? initial;
     const isFieldset = initial.type === 'fieldset' && Boolean(initial.fields);
 
     const node: FieldNode = {
@@ -199,12 +344,14 @@ export function toFieldNodes(
 
     if (isFieldset) {
       node.kind = 'fieldset';
-      node.children = toFieldNodes(
-        () => {
-          const fieldsetFields = live().fields;
-          return Array.isArray(fieldsetFields) ? fieldsetFields : [];
-        },
-        undefined,
+      const getChildFields = () => {
+        const fieldsetFields = live().fields;
+        return Array.isArray(fieldsetFields) ? fieldsetFields : [];
+      };
+      node.children = buildFieldNodes(
+        getChildFields,
+        getChildFields,
+        () => ({}),
         resolve,
         hasForcedValue,
       );
@@ -212,12 +359,14 @@ export function toFieldNodes(
 
     if (initial.type === 'group-array' && initial.fields) {
       node.kind = 'array';
+      const getItemFields = () => resolveGroupArrayFields(live().fields);
       node.array = {
         minItems: initial.minItems ?? 0,
         maxItems: initial.maxItems,
         addFieldText: initial.addFieldText ?? 'Add item',
-        itemFields: toFieldNodes(
-          () => resolveGroupArrayFields(live().fields),
+        itemFields: buildFieldNodes(
+          getItemFields,
+          getItemFields,
           () => live().additionalProps ?? {},
           withoutDynamicProperties,
           neverForced,
@@ -229,4 +378,22 @@ export function toFieldNodes(
 
     return [node];
   });
+}
+
+export function toFieldNodes(
+  getFields: () => JsfField[],
+  fieldsets?: JSFFieldset,
+): FieldNode[] {
+  const getInitialFields =
+    fieldsets && Object.keys(fieldsets).length > 0
+      ? () => groupFlatFieldsets(getFields(), fieldsets)
+      : getFields;
+
+  return buildFieldNodes(
+    getInitialFields,
+    getFields,
+    () => ({}),
+    resolveFieldDynamicProperties,
+    checkFieldHasForcedValue,
+  );
 }

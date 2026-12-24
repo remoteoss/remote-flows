@@ -1,10 +1,15 @@
 import '@angular/compiler';
 import {
+  Component,
   computed,
+  Input,
   provideZonelessChangeDetection,
   signal,
+  type Type,
+  ɵsetClassMetadata as setClassMetadata,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { FormGroup } from '@angular/forms';
 import {
   BrowserTestingModule,
   platformBrowserTesting,
@@ -12,6 +17,8 @@ import {
 // oxlint-disable-next-line no-restricted-imports -- Angular tests build real engine descriptors directly; this package has no useHeadlessForm wrapper.
 import { createHeadlessForm } from '@remoteoss/remote-flows-core';
 import { controlState, SERVER_ERROR } from './control-state';
+import { FIELD_COMPONENTS, FieldComponent } from './field-contract';
+import { FieldOutlet } from './field-outlet';
 import { createFormStore } from './form-store';
 
 const nameSchema = {
@@ -237,6 +244,64 @@ const signOffModify = {
 
 function fieldKeys(store: ReturnType<typeof createFormStore>) {
   return store.fields().map((field) => field.key);
+}
+
+type ClassWithPropDecorators = {
+  propDecorators?: Record<string, unknown>;
+};
+
+function signalInputForJit(required: boolean) {
+  return [
+    {
+      type: Input,
+      args: [{ isSignal: true, required, transform: undefined }],
+    },
+  ];
+}
+
+function withFieldOutletJitMetadata(run: () => void) {
+  const entries: Array<[unknown, Record<string, unknown>]> = [
+    [FieldOutlet, { view: signalInputForJit(true) }],
+    [
+      FieldComponent,
+      {
+        path: signalInputForJit(true),
+        meta: signalInputForJit(true),
+        control: signalInputForJit(false),
+        children: signalInputForJit(false),
+        array: signalInputForJit(false),
+      },
+    ],
+  ];
+  const previous = entries.map(([target]) => {
+    const clazz = target as ClassWithPropDecorators;
+    const hasOwn = Object.prototype.hasOwnProperty.call(
+      clazz,
+      'propDecorators',
+    );
+    return {
+      clazz,
+      hasOwn,
+      value:
+        hasOwn && clazz.propDecorators
+          ? { ...clazz.propDecorators }
+          : clazz.propDecorators,
+    };
+  });
+  for (const [target, propDecorators] of entries) {
+    setClassMetadata(target as Type<unknown>, null, null, propDecorators);
+  }
+  try {
+    run();
+  } finally {
+    for (const { clazz, hasOwn, value } of previous) {
+      if (hasOwn) {
+        clazz.propDecorators = value;
+      } else {
+        delete clazz.propDecorators;
+      }
+    }
+  }
 }
 
 beforeAll(() => {
@@ -1020,6 +1085,111 @@ describe('createFormStore', () => {
     });
   });
 
+  it('supports an older field registry across flat required fields, phone fields and a country switch', async () => {
+    class LegacyField extends FieldComponent {}
+    const country = signal('PRI');
+    const schema = signal({
+      type: 'object',
+      properties: {
+        first_name: { title: 'First name', type: 'string' },
+        phone_number: {
+          title: 'Phone number',
+          type: 'string',
+          'x-jsf-presentation': { inputType: 'tel' },
+        },
+        tax_countries: {
+          title: 'Tax countries',
+          type: 'array',
+          items: { type: 'string', enum: ['France', 'Germany'] },
+          'x-jsf-presentation': {
+            inputType: 'countries',
+            options: [
+              { label: 'France', value: 'France' },
+              { label: 'Germany', value: 'Germany' },
+            ],
+          },
+        },
+      },
+      required: ['first_name', 'phone_number', 'tax_countries'],
+      'x-jsf-fieldsets': {
+        contact: {
+          title: 'Contact details',
+          propertiesByName: ['first_name', 'phone_number', 'tax_countries'],
+        },
+      },
+    });
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema,
+        key: country,
+        fieldComponents: {
+          text: LegacyField,
+          tel: LegacyField,
+          countries: LegacyField,
+          fieldset: LegacyField,
+        },
+      }),
+    );
+    TestBed.tick();
+
+    const flatGroup = store.fields()[0];
+    expect(flatGroup?.meta.type).toBe('fieldset-flat');
+    expect(flatGroup?.children.map((field) => field.meta.type)).toEqual([
+      'text',
+      'tel',
+      'countries',
+    ]);
+    const firstName = flatGroup?.children[0];
+    const phone = flatGroup?.children[1];
+    const countries = flatGroup?.children[2];
+
+    expect(await store.submit()).toEqual({ hasErrors: true, values: {} });
+    expect(firstName?.control?.errors?.engine).toBe('Required field');
+    expect(phone?.control?.errors?.engine).toBe('Required field');
+
+    firstName?.control?.setValue('Alex');
+    phone?.control?.setValue('+33123456789');
+    countries?.control?.setValue(['France']);
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: {
+        first_name: 'Alex',
+        phone_number: '+33123456789',
+        tax_countries: ['France'],
+      },
+    });
+
+    const phoneError = {
+      field: 'phone_number',
+      messages: ['is invalid'],
+      userFriendlyLabel: 'Phone number',
+    };
+    store.showServerErrors([phoneError]);
+    expect(store.isShownOnField(phoneError)).toBe(true);
+    expect(phone?.control?.errors?.server).toBe('is invalid');
+
+    country.set('USA');
+    schema.set({
+      ...schema(),
+      properties: {
+        ...schema().properties,
+        phone_number: {
+          ...schema().properties.phone_number,
+          title: 'US phone number',
+        },
+      },
+    });
+    TestBed.tick();
+
+    expect(store.fields()[0]?.meta.type).toBe('fieldset-flat');
+    expect(store.fields()[0]?.children.map((field) => field.key)).toEqual([
+      'first_name',
+      'phone_number',
+      'tax_countries',
+    ]);
+    expect(phone?.control?.errors).toBeNull();
+  });
+
   it('keeps the server error of a field shown as text for the form message', () => {
     const store = TestBed.runInInjectionContext(() =>
       createFormStore({ schema: signal(fixedCurrencySchema) }),
@@ -1035,6 +1205,22 @@ describe('createFormStore', () => {
 
     expect(store.isShownOnField(fieldError)).toBe(false);
     expect(store.fields()[0]?.control?.errors).toBeNull();
+  });
+
+  it('keeps an error for a field without a registered component in the form summary', () => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({ schema: signal(nameSchema), fieldComponents: {} }),
+    );
+    TestBed.tick();
+    const fieldError = {
+      field: 'name',
+      messages: ['is invalid'],
+      userFriendlyLabel: 'name',
+    };
+
+    store.showServerErrors([fieldError]);
+
+    expect(store.isShownOnField(fieldError)).toBe(false);
   });
 
   it('locks a field whose dynamic properties read the value a locked field was forced to on the last pass', async () => {
@@ -1811,5 +1997,641 @@ describe('createFormStore', () => {
     expect(itemsView()?.control?.errors?.[SERVER_ERROR]).toBe('Too few items');
     expect(arrayState().error).toBe('Too few items');
     expect(store.isShownOnField(serverError)).toBe(true);
+  });
+
+  it('groups flat fieldset fields visually while keeping FormGroup controls and submitted values flat', async () => {
+    const flatFieldsetSchema = {
+      type: 'object',
+      properties: {
+        first_name: { title: 'First name', type: 'string' },
+        annual_gross_salary: money('Annual gross salary'),
+        job_title: { title: 'Job title', type: 'string' },
+        bonus_amount: money('Bonus amount'),
+      },
+      required: ['first_name', 'annual_gross_salary'],
+      'x-jsf-order': [
+        'first_name',
+        'annual_gross_salary',
+        'job_title',
+        'bonus_amount',
+      ],
+      'x-jsf-fieldsets': {
+        compensation: {
+          title: 'Compensation',
+          description: 'Salary and bonus.',
+          propertiesByName: ['annual_gross_salary', 'bonus_amount'],
+        },
+      },
+    };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({ schema: signal(flatFieldsetSchema) }),
+    );
+    TestBed.tick();
+
+    expect(store.fields().map((view) => [view.key, view.meta.type])).toEqual([
+      ['first_name', 'text'],
+      ['fieldset-flat:compensation', 'fieldset-flat'],
+      ['job_title', 'text'],
+    ]);
+
+    const firstName = store.fields()[0];
+    const compensation = store.fields()[1];
+    expect(compensation?.control).toBeNull();
+    expect(compensation?.meta).toMatchObject({
+      type: 'fieldset-flat',
+      label: 'Compensation',
+      description: 'Salary and bonus.',
+    });
+    expect(compensation?.children.map((child) => child.key)).toEqual([
+      'annual_gross_salary',
+      'bonus_amount',
+    ]);
+
+    const salary = compensation?.children[0]?.control;
+    const bonus = compensation?.children[1]?.control;
+    const rootGroup = firstName?.control?.parent;
+    expect(rootGroup).toBeInstanceOf(FormGroup);
+    expect(salary?.parent).toBe(rootGroup);
+    expect(bonus?.parent).toBe(rootGroup);
+    expect((rootGroup as FormGroup).controls.compensation).toBeUndefined();
+
+    firstName?.control?.setValue('Ada');
+    salary?.setValue('60000');
+    bonus?.setValue('2500');
+
+    expect(store.rawValues()).toEqual({
+      first_name: 'Ada',
+      annual_gross_salary: '60000',
+      job_title: '',
+      bonus_amount: '2500',
+    });
+    expect(await store.parse()).toEqual({
+      first_name: 'Ada',
+      annual_gross_salary: 6000000,
+      bonus_amount: 250000,
+    });
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: {
+        first_name: 'Ada',
+        annual_gross_salary: 6000000,
+        bonus_amount: 250000,
+      },
+    });
+  });
+
+  it('restores flat draft values, validates, applies server errors, and locks defaults inside flat fieldsets', async () => {
+    const flatFieldsetSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        show_compensation: yesNo('Include compensation?'),
+        annual_gross_salary: money('Annual gross salary'),
+        currency: {
+          title: 'Currency',
+          type: 'string',
+          const: 'EUR',
+          default: 'EUR',
+        },
+        locked_note: {
+          title: 'Locked note',
+          type: 'string',
+          default: 'Standard',
+          readOnly: true,
+        },
+      },
+      required: ['show_compensation', 'annual_gross_salary'],
+      'x-jsf-order': [
+        'show_compensation',
+        'annual_gross_salary',
+        'currency',
+        'locked_note',
+      ],
+      allOf: [
+        {
+          if: {
+            properties: { show_compensation: { const: 'no' } },
+            required: ['show_compensation'],
+          },
+          then: {
+            properties: {
+              annual_gross_salary: false,
+              currency: false,
+              locked_note: false,
+            },
+          },
+        },
+      ],
+      'x-rmt-flatFieldsets': {
+        compensation: {
+          title: 'Compensation',
+          propertiesByName: ['annual_gross_salary', 'currency', 'locked_note'],
+        },
+      },
+    };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(flatFieldsetSchema),
+        draftValues: () => ({
+          show_compensation: 'yes',
+          annual_gross_salary: '50000',
+          currency: 'USD',
+          locked_note: 'Changed',
+        }),
+      }),
+    );
+    TestBed.tick();
+
+    const compensation = () =>
+      store.fields().find((view) => view.key === 'fieldset-flat:compensation');
+    const salary = () =>
+      compensation()?.children.find(
+        (child) => child.key === 'annual_gross_salary',
+      );
+    const currency = () =>
+      compensation()?.children.find((child) => child.key === 'currency');
+    const lockedNote = () =>
+      compensation()?.children.find((child) => child.key === 'locked_note');
+
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(currency()?.control?.value).toBe('EUR');
+      expect(lockedNote()?.control?.value).toBe('Standard');
+      expect(lockedNote()?.control?.disabled).toBe(true);
+    });
+
+    expect(salary()?.control?.value).toBe('50000');
+    expect(currency()?.meta.type).toBe('forced-value');
+
+    const salaryError = {
+      field: 'annual_gross_salary',
+      messages: ['Must be above minimum'],
+      userFriendlyLabel: 'Annual gross salary',
+    };
+    expect(store.isShownOnField(salaryError)).toBe(true);
+    store.showServerErrors([salaryError]);
+    expect(salary()?.control?.errors?.server).toBe('Must be above minimum');
+
+    salary()?.control?.setValue('');
+    expect(await store.submit()).toEqual({ hasErrors: true, values: {} });
+    expect(salary()?.control?.errors?.engine).toBeTruthy();
+
+    store
+      .fields()
+      .find((view) => view.key === 'show_compensation')
+      ?.control?.setValue('no');
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(compensation()).toBeUndefined();
+    });
+
+    store
+      .fields()
+      .find((view) => view.key === 'show_compensation')
+      ?.control?.setValue('yes');
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(compensation()?.children.map((child) => child.key)).toEqual([
+        'annual_gross_salary',
+        'currency',
+        'locked_note',
+      ]);
+    });
+  });
+
+  it('keeps a flat fieldset and its child distinct when they share the same name', async () => {
+    const sameNameSchema = {
+      type: 'object',
+      properties: {
+        seniority_date: { title: 'Start date', type: 'string' },
+      },
+      'x-jsf-fieldsets': {
+        seniority_date: {
+          title: 'Seniority date',
+          propertiesByName: ['seniority_date'],
+        },
+      },
+    };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({ schema: signal(sameNameSchema) }),
+    );
+    TestBed.tick();
+
+    const [group] = store.fields();
+    expect(group?.key).toBe('fieldset-flat:seniority_date');
+    expect(group?.meta.type).toBe('fieldset-flat');
+    expect(group?.meta.label).toBe('Seniority date');
+    expect(group?.control).toBeNull();
+
+    const [child] = group?.children ?? [];
+    expect(child?.key).toBe('seniority_date');
+    expect(child?.meta.type).toBe('text');
+    expect(child?.meta.label).toBe('Start date');
+    child?.control?.setValue('2025-01-15');
+
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: { seniority_date: '2025-01-15' },
+    });
+  });
+
+  it('renders a fieldset-flat through FieldOutlet using the partner fieldset-flat component', () => {
+    withFieldOutletJitMetadata(() => {
+      @Component({
+        selector: 'test-text-field',
+        template: `<span class="field-label">{{ meta().label }}</span>`,
+      })
+      class TestTextField extends FieldComponent {}
+
+      @Component({
+        selector: 'test-flat-fieldset',
+        imports: [FieldOutlet],
+        template: `
+          <fieldset class="flat-fieldset">
+            <legend>{{ meta().label }}</legend>
+            @for (child of children(); track child.key) {
+              <rf-field [view]="child" />
+            }
+          </fieldset>
+        `,
+      })
+      class TestFlatFieldset extends FieldComponent {}
+
+      @Component({
+        selector: 'test-host',
+        imports: [FieldOutlet],
+        template: `
+          @for (view of store.fields(); track view.key) {
+            <rf-field [view]="view" />
+          }
+        `,
+      })
+      class TestHost {
+        readonly store = createFormStore({
+          schema: signal({
+            type: 'object',
+            properties: {
+              annual_gross_salary: {
+                title: 'Annual gross salary',
+                type: 'string',
+              },
+              bonus_amount: { title: 'Bonus amount', type: 'string' },
+            },
+            'x-jsf-fieldsets': {
+              compensation: {
+                title: 'Compensation',
+                propertiesByName: ['annual_gross_salary', 'bonus_amount'],
+              },
+            },
+          }),
+        });
+      }
+
+      TestBed.overrideProvider(FIELD_COMPONENTS, {
+        useValue: {
+          text: TestTextField,
+          'fieldset-flat': TestFlatFieldset,
+        },
+      });
+      const fixture = TestBed.createComponent(TestHost);
+      fixture.detectChanges();
+
+      const element = fixture.nativeElement as HTMLElement;
+      expect(
+        element.querySelector('fieldset.flat-fieldset legend')?.textContent,
+      ).toBe('Compensation');
+      expect(
+        Array.from(element.querySelectorAll('.field-label')).map(
+          (node) => node.textContent,
+        ),
+      ).toEqual(['Annual gross salary', 'Bonus amount']);
+    });
+  });
+
+  it('gives a flat fieldset a distinct key from a top-level sibling field with the same name', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      let hostStore!: ReturnType<typeof createFormStore>;
+      withFieldOutletJitMetadata(() => {
+        @Component({
+          selector: 'test-sibling-text-field',
+          template: `<span class="field-label">{{ meta().label }}</span>`,
+        })
+        class TestSiblingTextField extends FieldComponent {}
+
+        @Component({
+          selector: 'test-sibling-flat-fieldset',
+          imports: [FieldOutlet],
+          template: `
+            <fieldset class="flat-fieldset">
+              <legend>{{ meta().label }}</legend>
+              @for (child of children(); track child.key) {
+                <rf-field [view]="child" />
+              }
+            </fieldset>
+          `,
+        })
+        class TestSiblingFlatFieldset extends FieldComponent {}
+
+        @Component({
+          selector: 'test-sibling-host',
+          imports: [FieldOutlet],
+          template: `
+            @for (view of store.fields(); track view.key) {
+              <rf-field [view]="view" />
+            }
+          `,
+        })
+        class TestSiblingHost {
+          readonly store = createFormStore({
+            schema: signal({
+              type: 'object',
+              properties: {
+                compensation: { title: 'Compensation summary', type: 'string' },
+                annual_gross_salary: {
+                  title: 'Annual gross salary',
+                  type: 'string',
+                },
+              },
+              'x-jsf-order': ['compensation', 'annual_gross_salary'],
+              'x-jsf-fieldsets': {
+                compensation: {
+                  title: 'Compensation',
+                  propertiesByName: ['annual_gross_salary'],
+                },
+              },
+            }),
+          });
+        }
+
+        TestBed.overrideProvider(FIELD_COMPONENTS, {
+          useValue: {
+            text: TestSiblingTextField,
+            'fieldset-flat': TestSiblingFlatFieldset,
+          },
+        });
+        const fixture = TestBed.createComponent(TestSiblingHost);
+        fixture.detectChanges();
+        hostStore = fixture.componentInstance.store;
+
+        expect(
+          hostStore.fields().map((view) => [view.key, view.meta.type]),
+        ).toEqual([
+          ['compensation', 'text'],
+          ['fieldset-flat:compensation', 'fieldset-flat'],
+        ]);
+        expect(
+          hostStore.fields()[1]?.children.map((child) => child.key),
+        ).toEqual(['annual_gross_salary']);
+
+        const element = fixture.nativeElement as HTMLElement;
+        expect(
+          element.querySelector('fieldset.flat-fieldset legend')?.textContent,
+        ).toBe('Compensation');
+        expect(
+          Array.from(element.querySelectorAll('.field-label')).map(
+            (node) => node.textContent,
+          ),
+        ).toEqual(['Compensation summary', 'Annual gross salary']);
+        expect(consoleWarn).not.toHaveBeenCalledWith(
+          expect.stringContaining('NG0955'),
+        );
+      });
+
+      hostStore.fields()[0]?.control?.setValue('Competitive');
+      hostStore.fields()[1]?.children[0]?.control?.setValue('80000');
+
+      expect(await hostStore.submit()).toEqual({
+        hasErrors: false,
+        values: {
+          compensation: 'Competitive',
+          annual_gross_salary: '80000',
+        },
+      });
+    } finally {
+      consoleWarn.mockRestore();
+    }
+  });
+
+  it('omits a flat fieldset whose only visible child is a silent forced-value field while keeping its forced value in the form and payload', async () => {
+    const silentForcedFieldsetSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        name: { title: 'Name', type: 'string' },
+        currency: {
+          title: 'Currency',
+          type: 'string',
+          const: 'EUR',
+          default: 'EUR',
+        },
+      },
+      'x-jsf-fieldsets': {
+        compensation: {
+          title: 'Compensation',
+          propertiesByName: ['currency'],
+        },
+      },
+    };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(silentForcedFieldsetSchema),
+        defaultValues: { name: 'Ada', currency: 'USD' },
+      }),
+    );
+    TestBed.tick();
+
+    expect(store.fields().map((view) => view.key)).toEqual(['name']);
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(store.rawValues()).toEqual({ name: 'Ada', currency: 'EUR' });
+    });
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: { name: 'Ada', currency: 'EUR' },
+    });
+  });
+
+  it('keeps a flat fieldset visible when its forced-value child has a description or statement', () => {
+    const visibleForcedFieldsetSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        currency: {
+          title: 'Currency',
+          type: 'string',
+          const: 'EUR',
+          default: 'EUR',
+          description: 'Paid in EUR',
+        },
+        pay_frequency: {
+          title: 'Pay frequency',
+          type: 'string',
+          const: 'monthly',
+          default: 'monthly',
+          'x-jsf-presentation': {
+            statement: { title: 'Monthly payroll' },
+          },
+        },
+      },
+      'x-jsf-fieldsets': {
+        by_description: {
+          title: 'Currency',
+          propertiesByName: ['currency'],
+        },
+        by_statement: {
+          title: 'Pay frequency',
+          propertiesByName: ['pay_frequency'],
+        },
+      },
+    };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({ schema: signal(visibleForcedFieldsetSchema) }),
+    );
+    TestBed.tick();
+
+    expect(store.fields().map((view) => view.key)).toEqual([
+      'fieldset-flat:by_description',
+      'fieldset-flat:by_statement',
+    ]);
+    expect(store.fields()[0]?.children[0]?.meta).toMatchObject({
+      type: 'forced-value',
+      description: 'Paid in EUR',
+    });
+    expect(store.fields()[1]?.children[0]?.meta).toMatchObject({
+      type: 'forced-value',
+      statement: { title: 'Monthly payroll', description: null },
+    });
+  });
+
+  it('omits a flat fieldset whose only child is an empty nested fieldset and shows it once the nested fieldset has content', async () => {
+    const nestedFieldsetSchema = {
+      ...bonusDetailsSchema,
+      'x-jsf-fieldsets': {
+        extra_section: {
+          title: 'Extra section',
+          propertiesByName: ['details'],
+        },
+      },
+    };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(nestedFieldsetSchema),
+        options: {
+          jsfModify: {
+            fields: {
+              'details.note': {
+                presentation: {
+                  calculateDynamicProperties: (
+                    values: Record<string, unknown>,
+                  ) => ({ isVisible: values.has_bonus === 'yes' }),
+                },
+              },
+            },
+          },
+        },
+      }),
+    );
+    TestBed.tick();
+
+    expect(fieldKeys(store)).toEqual(['has_bonus']);
+
+    store
+      .fields()
+      .find((field) => field.key === 'has_bonus')
+      ?.control?.setValue('yes');
+
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(fieldKeys(store)).toEqual([
+        'has_bonus',
+        'fieldset-flat:extra_section',
+      ]);
+      expect(
+        store.fields()[1]?.children[0]?.children.map((child) => child.key),
+      ).toEqual(['details.note']);
+    });
+  });
+
+  it('keeps a flat fieldset with its own description visible even when all its children are hidden', async () => {
+    const describedFlatFieldsetSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        show_bonus: yesNo('Include bonus?'),
+        bonus_amount: { title: 'Bonus amount', type: 'string' },
+      },
+      'x-jsf-order': ['show_bonus', 'bonus_amount'],
+      allOf: [
+        {
+          if: {
+            properties: { show_bonus: { const: 'no' } },
+            required: ['show_bonus'],
+          },
+          then: {
+            properties: { bonus_amount: false },
+          },
+        },
+      ],
+      'x-jsf-fieldsets': {
+        compensation: {
+          title: 'Compensation',
+          description: 'Managed according to local policy.',
+          propertiesByName: ['bonus_amount'],
+        },
+      },
+    };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(describedFlatFieldsetSchema),
+        defaultValues: { show_bonus: 'no' },
+      }),
+    );
+    TestBed.tick();
+
+    await vi.waitFor(() => {
+      TestBed.tick();
+      const compensation = store
+        .fields()
+        .find((view) => view.key === 'fieldset-flat:compensation');
+      expect(compensation?.meta).toMatchObject({
+        type: 'fieldset-flat',
+        label: 'Compensation',
+        description: 'Managed according to local policy.',
+      });
+      expect(compensation?.children).toEqual([]);
+    });
+  });
+
+  it('keeps a flat fieldset visible when its only child is a hidden field with a statement', () => {
+    const statementFlatFieldsetSchema = {
+      type: 'object',
+      properties: {
+        notice: {
+          type: 'string',
+          'x-jsf-presentation': {
+            inputType: 'hidden',
+            statement: { title: 'Heads up', description: 'Read carefully.' },
+          },
+        },
+      },
+      'x-jsf-fieldsets': {
+        notices: {
+          title: 'Notices',
+          propertiesByName: ['notice'],
+        },
+      },
+    };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({ schema: signal(statementFlatFieldsetSchema) }),
+    );
+    TestBed.tick();
+
+    expect(fieldKeys(store)).toEqual(['fieldset-flat:notices']);
+    expect(store.fields()[0]?.children).toHaveLength(1);
+    expect(store.fields()[0]?.children[0]?.meta).toMatchObject({
+      type: 'statement',
+      statement: { title: 'Heads up', description: 'Read carefully.' },
+    });
   });
 });

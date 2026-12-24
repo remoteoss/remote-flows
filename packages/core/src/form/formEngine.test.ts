@@ -1038,3 +1038,230 @@ describe('FormEngine.settle', () => {
     }
   });
 });
+
+describe.each(['x-jsf-fieldsets', 'x-rmt-flatFieldsets'] as const)(
+  'flat fieldsets via %s',
+  (fieldsetsKey) => {
+    const flatFieldsetSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        first_name: {
+          title: 'First name',
+          type: 'string',
+          'x-jsf-presentation': { inputType: 'text' },
+        },
+        show_compensation: {
+          title: 'Include compensation?',
+          type: 'string',
+          oneOf: [
+            { const: 'yes', title: 'Yes' },
+            { const: 'no', title: 'No' },
+          ],
+          'x-jsf-presentation': { inputType: 'radio' },
+        },
+        annual_salary: {
+          title: 'Annual salary',
+          type: 'string',
+          'x-jsf-presentation': { inputType: 'text' },
+        },
+        job_title: {
+          title: 'Job title',
+          type: 'string',
+          'x-jsf-presentation': { inputType: 'text' },
+        },
+        bonus_amount: {
+          title: 'Bonus amount',
+          type: 'string',
+          'x-jsf-presentation': { inputType: 'text' },
+        },
+      },
+      required: ['first_name', 'annual_salary'],
+      'x-jsf-order': [
+        'first_name',
+        'show_compensation',
+        'annual_salary',
+        'job_title',
+        'bonus_amount',
+      ],
+      allOf: [
+        {
+          if: {
+            properties: { show_compensation: { const: 'no' } },
+            required: ['show_compensation'],
+          },
+          then: {
+            properties: {
+              annual_salary: false,
+              bonus_amount: false,
+            },
+          },
+        },
+      ],
+      [fieldsetsKey]: {
+        compensation: {
+          title: 'Compensation',
+          description: 'Salary and bonus details.',
+          propertiesByName: ['annual_salary', 'bonus_amount'],
+        },
+      },
+    };
+
+    it('builds a fieldset-flat node at the first grouped field while keeping values flat', async () => {
+      const engine = createFormEngine();
+      const form = engine.sync(flatFieldsetSchema);
+
+      expect(form?.nodes.map((node) => [node.name, node.kind])).toEqual([
+        ['first_name', 'control'],
+        ['show_compensation', 'control'],
+        ['compensation', 'fieldset-flat'],
+        ['job_title', 'control'],
+      ]);
+
+      const compensation = form?.nodes[2];
+      expect(compensation?.meta({})).toMatchObject({
+        type: 'fieldset-flat',
+        label: 'Compensation',
+        description: 'Salary and bonus details.',
+      });
+      expect(compensation?.children.map((child) => child.name)).toEqual([
+        'annual_salary',
+        'bonus_amount',
+      ]);
+
+      const defaults = form?.initialValues({
+        first_name: 'Ada',
+        annual_salary: '90000',
+        bonus_amount: '5000',
+      });
+      expect(defaults).toMatchObject({
+        first_name: 'Ada',
+        annual_salary: '90000',
+        bonus_amount: '5000',
+      });
+      expect(defaults).not.toHaveProperty('compensation');
+
+      const missing = await engine.validate({
+        first_name: 'Ada',
+        show_compensation: 'yes',
+        annual_salary: '',
+      });
+      expect(missing?.errors).toHaveProperty('annual_salary');
+
+      const validValues = {
+        first_name: 'Ada',
+        show_compensation: 'yes',
+        annual_salary: '90000',
+        job_title: 'Engineer',
+        bonus_amount: '5000',
+      };
+      const valid = await engine.validate(validValues);
+      expect(valid?.errors).toEqual({});
+      expect(await valid?.parse(validValues)).toEqual(validValues);
+    });
+
+    it('hides the fieldset-flat node when validation hides all its children and it has no description', async () => {
+      const schemaWithoutDescription = {
+        ...flatFieldsetSchema,
+        [fieldsetsKey]: {
+          compensation: {
+            title: 'Compensation',
+            propertiesByName: ['annual_salary', 'bonus_amount'],
+          },
+        },
+      };
+      const engine = createFormEngine();
+      const form = engine.sync(schemaWithoutDescription);
+      const compensation = form?.nodes.find(
+        (node) => node.name === 'compensation',
+      );
+
+      await engine.validate({ first_name: 'Ada', show_compensation: 'yes' });
+      expect(compensation?.isVisible({ show_compensation: 'yes' })).toBe(true);
+
+      await engine.validate({ first_name: 'Ada', show_compensation: 'no' });
+      expect(compensation?.isVisible({ show_compensation: 'no' })).toBe(false);
+    });
+
+    it('keeps a fieldset-flat node with a description visible when validation hides all its children', async () => {
+      const engine = createFormEngine();
+      const form = engine.sync(flatFieldsetSchema);
+      const compensation = form?.nodes.find(
+        (node) => node.name === 'compensation',
+      );
+
+      await engine.validate({ first_name: 'Ada', show_compensation: 'no' });
+      expect(compensation?.isVisible({ show_compensation: 'no' })).toBe(true);
+    });
+
+    it('settles forced values, pass budgets, and field states inside flat fieldsets with flat paths', async () => {
+      const settleFlatSchema = {
+        type: 'object',
+        'x-rmt-meta': { jsfVersion: '1' },
+        properties: {
+          compensation: {
+            title: 'Compensation summary',
+            type: 'string',
+            'x-jsf-presentation': { inputType: 'text' },
+          },
+          currency: {
+            title: 'Currency',
+            type: 'string',
+            const: 'EUR',
+            default: 'EUR',
+            'x-jsf-presentation': { inputType: 'text' },
+          },
+          locked_note: {
+            title: 'Locked note',
+            type: 'string',
+            default: 'Standard',
+            readOnly: true,
+            'x-jsf-presentation': { inputType: 'text' },
+          },
+        },
+        'x-jsf-order': ['compensation', 'currency', 'locked_note'],
+        [fieldsetsKey]: {
+          compensation: {
+            title: 'Compensation',
+            propertiesByName: ['currency', 'locked_note'],
+          },
+        },
+      };
+      const engine = createFormEngine();
+      engine.sync(settleFlatSchema);
+
+      const settled = await engine.settle({
+        compensation: 'Competitive',
+        currency: 'USD',
+        locked_note: 'Changed',
+      });
+
+      expect(settled?.values).toEqual({
+        compensation: 'Competitive',
+        currency: 'EUR',
+        locked_note: 'Standard',
+      });
+      expect(settled?.forcedPaths).toEqual([['currency'], ['locked_note']]);
+      expect(settled?.fields.compensation).toMatchObject({
+        visible: true,
+        locked: false,
+      });
+      expect(settled?.fields.compensation?.meta.type).toBe('text');
+      expect(settled?.fields['fieldset-flat:compensation']).toMatchObject({
+        visible: true,
+        locked: false,
+      });
+      expect(settled?.fields['fieldset-flat:compensation']?.meta.type).toBe(
+        'fieldset-flat',
+      );
+      expect(settled?.fields.currency).toMatchObject({
+        visible: true,
+        locked: false,
+      });
+      expect(settled?.fields.locked_note).toMatchObject({
+        visible: true,
+        locked: true,
+      });
+    });
+  },
+);

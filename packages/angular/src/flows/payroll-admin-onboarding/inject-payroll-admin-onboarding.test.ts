@@ -26,6 +26,10 @@ import {
 } from '@remoteoss/remote-flows-core';
 import * as stepState from '@/packages/core/src/steps/stepState';
 import { server } from '@/src/tests/server';
+import {
+  FieldComponent,
+  type FieldComponents,
+} from '../../forms/field-contract';
 import { provideRemoteFlows, REMOTE_CLIENT } from '../../provide-remote-flows';
 import { injectRemoteQueries } from '../../remote-query';
 import {
@@ -141,6 +145,20 @@ beforeAll(() => {
   TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 });
 
+@Component({ template: '' })
+class StubFieldComponent extends FieldComponent {}
+
+const registeredFields: FieldComponents = {
+  text: StubFieldComponent,
+  email: StubFieldComponent,
+  select: StubFieldComponent,
+  radio: StubFieldComponent,
+  number: StubFieldComponent,
+  money: StubFieldComponent,
+  fieldset: StubFieldComponent,
+  'group-array': StubFieldComponent,
+};
+
 beforeEach(() => {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -150,7 +168,7 @@ beforeEach(() => {
       provideZonelessChangeDetection(),
       provideTanStackQuery(queryClient),
       provideRemoteFlows({
-        fields: {},
+        fields: registeredFields,
         proxy: { url: 'https://gateway.test' },
         queryClient: 'host',
       }),

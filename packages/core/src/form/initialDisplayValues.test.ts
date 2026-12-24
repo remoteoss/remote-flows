@@ -305,3 +305,64 @@ it('normalizes chained money-dependent branches until topology stabilizes', asyn
     details: { signing_bonus: 500000, note: 'Schema note' },
   });
 });
+
+it('merges partner and draft values and converts money fields inside a flat fieldset', async () => {
+  const flatFieldsetSchema = {
+    type: 'object',
+    'x-rmt-meta': { jsfVersion: '1' },
+    'x-jsf-fieldsets': {
+      compensation: {
+        title: 'Compensation',
+        propertiesByName: ['salary', 'note'],
+      },
+    },
+    properties: {
+      salary: {
+        title: 'Salary',
+        type: 'number',
+        'x-jsf-presentation': { inputType: 'money' },
+      },
+      note: {
+        title: 'Note',
+        type: 'string',
+        'x-jsf-presentation': { inputType: 'text' },
+      },
+    },
+    allOf: [
+      {
+        if: {
+          properties: { salary: { const: 500000 } },
+          required: ['salary'],
+        },
+        then: {
+          properties: {
+            bonus_note: {
+              title: 'Bonus note',
+              type: 'string',
+              default: 'Unlocked',
+              'x-jsf-presentation': { inputType: 'text' },
+            },
+          },
+        },
+      },
+    ],
+  };
+
+  const form = syncInitialDisplayValues(
+    createFormEngine(),
+    flatFieldsetSchema,
+    {},
+    { partner: { salary: 5000 }, draft: { note: 'Draft note' } },
+  )!;
+
+  expect(form.values).toEqual({
+    salary: 5000,
+    note: 'Draft note',
+    bonus_note: 'Unlocked',
+  });
+  expect(await form.parse(form.values)).toEqual({
+    salary: 500000,
+    note: 'Draft note',
+    bonus_note: 'Unlocked',
+  });
+});

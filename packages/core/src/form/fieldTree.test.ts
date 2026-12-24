@@ -613,4 +613,340 @@ describe('toFieldNodes', () => {
     ]);
     expect(node.array?.blankRow()).toEqual({ full_name: '', tags: [] });
   });
+
+  it('groups fields from fieldsets into a fieldset-flat node at the first grouped field', () => {
+    const fields = [
+      textField('first_name'),
+      textField('annual_salary'),
+      textField('job_title'),
+      textField('bonus_amount'),
+    ];
+    const fieldsets = {
+      compensation: {
+        title: 'Compensation',
+        description: 'Base pay and bonus.',
+        propertiesByName: ['annual_salary', 'bonus_amount'],
+      },
+    };
+
+    const nodes = toFieldNodes(() => fields, fieldsets);
+
+    expect(nodes.map((node) => [node.name, node.kind])).toEqual([
+      ['first_name', 'control'],
+      ['compensation', 'fieldset-flat'],
+      ['job_title', 'control'],
+    ]);
+    const compensation = nodes[1];
+    expect(compensation.meta({})).toMatchObject({
+      type: 'fieldset-flat',
+      label: 'Compensation',
+      description: 'Base pay and bonus.',
+    });
+    expect(compensation.lockedDefault({})).toBeUndefined();
+    expect(compensation.children.map((child) => child.name)).toEqual([
+      'annual_salary',
+      'bonus_amount',
+    ]);
+  });
+
+  it('shows a fieldset-flat node only while at least one visible non-hidden child exists', () => {
+    const fields = [
+      {
+        ...textField('bonus_amount'),
+        calculateDynamicProperties: (values: Record<string, unknown>) => ({
+          isVisible: values.has_bonus === 'yes',
+        }),
+      },
+      {
+        ...textField('internal_token'),
+        calculateDynamicProperties: () => ({ type: 'hidden' }),
+      },
+      { name: 'slug', type: 'hidden', inputType: 'hidden' },
+    ];
+    const fieldsets = {
+      compensation: {
+        title: 'Compensation',
+        propertiesByName: ['bonus_amount', 'internal_token', 'slug'],
+      },
+    };
+
+    const [compensation] = toFieldNodes(() => fields, fieldsets);
+
+    expect(compensation.isVisible({ has_bonus: 'no' })).toBe(false);
+    expect(compensation.isVisible({ has_bonus: 'yes' })).toBe(true);
+  });
+
+  it('reads live mutations on flat fieldset children even when the group shares a child name', () => {
+    const fields = [
+      { ...textField('seniority_date'), isVisible: true, required: false },
+      { ...textField('seniority_note'), isVisible: true, required: false },
+    ];
+    const fieldsets = {
+      seniority_date: {
+        title: 'Seniority date',
+        propertiesByName: ['seniority_date', 'seniority_note'],
+      },
+    };
+
+    const [group] = toFieldNodes(() => fields, fieldsets);
+
+    expect(group.meta({}).type).toBe('fieldset-flat');
+    expect(group.meta({}).label).toBe('Seniority date');
+    expect(group.children[0].meta({}).required).toBe(false);
+
+    fields[0].required = true;
+    fields[0].isVisible = false;
+    fields[1].isVisible = false;
+
+    expect(group.children[0].meta({}).required).toBe(true);
+    expect(group.isVisible({})).toBe(false);
+  });
+
+  it('hides a fieldset-flat node when its only visible child is a silent forced-value field', () => {
+    const fields = [{ ...textField('currency'), const: 'EUR', default: 'EUR' }];
+    const fieldsets = {
+      compensation: {
+        title: 'Compensation',
+        propertiesByName: ['currency'],
+      },
+    };
+
+    const [compensation] = toFieldNodes(() => fields, fieldsets);
+
+    expect(compensation.isVisible({})).toBe(false);
+  });
+
+  it('keeps a fieldset-flat node visible when its forced-value child has a description or statement', () => {
+    const fields = [
+      {
+        ...textField('currency'),
+        const: 'EUR',
+        default: 'EUR',
+        description: 'Paid in EUR',
+      },
+      {
+        ...textField('pay_frequency'),
+        const: 'monthly',
+        default: 'monthly',
+        statement: { title: 'Monthly payroll' },
+      },
+      {
+        ...textField('tax_regime'),
+        const: 'standard',
+        default: 'standard',
+        statement: { description: 'Standard tax regime applies' },
+      },
+    ];
+    const fieldsets = {
+      by_description: {
+        title: 'Currency',
+        propertiesByName: ['currency'],
+      },
+      by_statement_title: {
+        title: 'Pay frequency',
+        propertiesByName: ['pay_frequency'],
+      },
+      by_statement_description: {
+        title: 'Tax regime',
+        propertiesByName: ['tax_regime'],
+      },
+    };
+
+    const nodes = toFieldNodes(() => fields, fieldsets);
+
+    expect(nodes.map((node) => node.isVisible({}))).toEqual([true, true, true]);
+  });
+
+  it('hides a fieldset-flat node when its only child is a nested fieldset with no visible content', () => {
+    const fields = [
+      {
+        name: 'details',
+        type: 'fieldset',
+        inputType: 'fieldset',
+        fields: [
+          {
+            ...textField('note'),
+            calculateDynamicProperties: (values: Record<string, unknown>) => ({
+              isVisible: values.show_note === 'yes',
+            }),
+          },
+        ],
+      },
+    ];
+    const fieldsets = {
+      section: {
+        title: 'Section',
+        propertiesByName: ['details'],
+      },
+    };
+
+    const [section] = toFieldNodes(() => fields, fieldsets);
+
+    expect(section.isVisible({ show_note: 'no' })).toBe(false);
+    expect(section.isVisible({ show_note: 'yes' })).toBe(true);
+  });
+
+  it('keeps a fieldset-flat node visible when it has its own description even if all children are hidden', () => {
+    const fields = [
+      {
+        ...textField('bonus_amount'),
+        calculateDynamicProperties: () => ({ isVisible: false }),
+      },
+    ];
+    const fieldsets = {
+      compensation: {
+        title: 'Compensation',
+        description: 'Explained by your payroll admin.',
+        propertiesByName: ['bonus_amount'],
+      },
+    };
+
+    const [compensation] = toFieldNodes(() => fields, fieldsets);
+
+    expect(compensation.isVisible({})).toBe(true);
+    expect(compensation.children[0].isVisible({})).toBe(false);
+  });
+
+  it('keeps a fieldset-flat node visible when its only child is a hidden field with a statement', () => {
+    const fields = [
+      {
+        name: 'notice',
+        type: 'hidden',
+        inputType: 'hidden',
+        statement: { title: 'Heads up', description: 'Read this' },
+      },
+    ];
+    const fieldsets = {
+      notices: {
+        title: 'Notices',
+        propertiesByName: ['notice'],
+      },
+    };
+
+    const [notices] = toFieldNodes(() => fields, fieldsets);
+
+    expect(notices.isVisible({})).toBe(true);
+    expect(notices.children[0].kind).toBe('statement');
+  });
+
+  it('does not invoke calculateDynamicProperties or visibilityCondition while building flat fieldset nodes', () => {
+    const calculateDynamicProperties = vi.fn(
+      (values: Record<string, unknown>) => ({
+        isVisible: (values.nested as { prop: string }).prop === 'yes',
+        required: (values.nested as { prop: string }).prop === 'yes',
+      }),
+    );
+    const visibilityCondition = vi.fn(
+      (values: Record<string, unknown>) =>
+        (values.nested as { prop: string }).prop === 'yes',
+    );
+    const fields = [
+      {
+        ...textField('bonus_amount'),
+        calculateDynamicProperties,
+        visibilityCondition,
+      },
+    ];
+    const fieldsets = {
+      compensation: {
+        title: 'Compensation',
+        propertiesByName: ['bonus_amount'],
+      },
+    };
+
+    const [compensation] = toFieldNodes(() => fields, fieldsets);
+
+    expect(calculateDynamicProperties).not.toHaveBeenCalled();
+    expect(visibilityCondition).not.toHaveBeenCalled();
+    expect(compensation.isVisible({ nested: { prop: 'yes' } })).toBe(true);
+    expect(compensation.isVisible({ nested: { prop: 'no' } })).toBe(false);
+    expect(
+      compensation.children[0].meta({ nested: { prop: 'yes' } }).required,
+    ).toBe(true);
+  });
+
+  it('keeps a flat fieldset and an unrelated top-level sibling field with the same name distinct', () => {
+    const fields = [
+      { ...textField('compensation'), required: false },
+      { ...textField('annual_salary'), required: false },
+    ];
+    const fieldsets = {
+      compensation: {
+        title: 'Compensation details',
+        propertiesByName: ['annual_salary'],
+      },
+    };
+
+    const nodes = toFieldNodes(() => fields, fieldsets);
+
+    expect(nodes.map((node) => [node.name, node.kind])).toEqual([
+      ['compensation', 'control'],
+      ['compensation', 'fieldset-flat'],
+    ]);
+    fields[0].required = true;
+    fields[1].required = true;
+    expect(nodes[0].meta({}).required).toBe(true);
+    expect(nodes[1].meta({}).label).toBe('Compensation details');
+    expect(nodes[1].children[0].meta({}).required).toBe(true);
+  });
+
+  it('reflects elements replaced in place inside the same fields array', () => {
+    const fields = [
+      { ...textField('job_title'), isVisible: true, required: false },
+      { ...textField('annual_salary'), isVisible: true, required: false },
+    ];
+    const fieldsets = {
+      compensation: {
+        title: 'Compensation',
+        propertiesByName: ['annual_salary'],
+      },
+    };
+
+    const [jobTitle, compensation] = toFieldNodes(() => fields, fieldsets);
+
+    expect(jobTitle.isVisible({})).toBe(true);
+    expect(jobTitle.meta({}).required).toBe(false);
+    expect(compensation.isVisible({})).toBe(true);
+    expect(compensation.children[0].isVisible({})).toBe(true);
+    expect(compensation.children[0].meta({}).required).toBe(false);
+
+    fields[0] = { ...fields[0], isVisible: false, required: true };
+    fields[1] = { ...fields[1], isVisible: false, required: true };
+
+    expect(jobTitle.isVisible({})).toBe(false);
+    expect(jobTitle.meta({}).required).toBe(true);
+    expect(compensation.isVisible({})).toBe(false);
+    expect(compensation.children[0].isVisible({})).toBe(false);
+    expect(compensation.children[0].meta({}).required).toBe(true);
+  });
+
+  it('assigns a duplicated field name only to the first flat fieldset that lists it', () => {
+    const fields = [
+      textField('annual_salary'),
+      textField('bonus_amount'),
+      textField('equity'),
+    ];
+    const fieldsets = {
+      compensation: {
+        title: 'Compensation',
+        propertiesByName: ['annual_salary', 'annual_salary', 'bonus_amount'],
+      },
+      extra_pay: {
+        title: 'Extra pay',
+        propertiesByName: ['bonus_amount', 'equity'],
+      },
+    };
+
+    const nodes = toFieldNodes(() => fields, fieldsets);
+
+    expect(nodes.map((node) => [node.name, node.kind])).toEqual([
+      ['compensation', 'fieldset-flat'],
+      ['extra_pay', 'fieldset-flat'],
+    ]);
+    expect(nodes[0].children.map((child) => child.name)).toEqual([
+      'annual_salary',
+      'bonus_amount',
+    ]);
+    expect(nodes[1].children.map((child) => child.name)).toEqual(['equity']);
+  });
 });

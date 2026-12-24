@@ -34,6 +34,25 @@ export function omitUnsetSavedValues(values: Values): Values {
   );
 }
 
+function findValueNode(
+  nodes: FieldNode[],
+  name: string,
+): FieldNode | undefined {
+  for (const field of nodes) {
+    if (field.kind === 'fieldset-flat') {
+      const nested = findValueNode(field.children, name);
+      if (nested) {
+        return nested;
+      }
+      continue;
+    }
+    if (field.name === name) {
+      return field;
+    }
+  }
+  return undefined;
+}
+
 function mergeDisplayValues(
   nodes: FieldNode[],
   initial: Values,
@@ -41,8 +60,12 @@ function mergeDisplayValues(
   partner: Values,
   draft: Values,
 ): Values {
-  const merged: Values = { ...initial };
+  let merged: Values = { ...initial };
   for (const node of nodes) {
+    if (node.kind === 'fieldset-flat') {
+      merged = mergeDisplayValues(node.children, merged, saved, partner, draft);
+      continue;
+    }
     if (node.kind === 'statement') {
       continue;
     }
@@ -120,7 +143,7 @@ function mergeSchemaValues(
             ? partnerValue
             : undefined;
       const value = displayValue === undefined ? savedValue : displayValue;
-      const node = nodes.find((field) => field.name === name);
+      const node = findValueNode(nodes, name);
 
       if (node?.kind === 'fieldset' || (!node && isRecord(value))) {
         return [

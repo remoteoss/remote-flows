@@ -19,7 +19,12 @@ import { http, HttpResponse } from 'msw';
 import { server } from '@/src/tests/server';
 import { signalInputForJit } from '../../test-utils/jit';
 import { controlState } from '../forms/control-state';
-import { FIELD_COMPONENTS, FieldView } from '../forms/field-contract';
+import {
+  FIELD_COMPONENTS,
+  FieldComponent,
+  type FieldComponents,
+  type FieldView,
+} from '../forms/field-contract';
 import { FieldOutlet } from '../forms/field-outlet';
 import {
   InvoiceScheduleFlowComponent,
@@ -199,6 +204,20 @@ beforeAll(() => {
   TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 });
 
+@Component({ template: '' })
+class StubFieldComponent extends FieldComponent {}
+
+const registeredFields: FieldComponents = {
+  text: StubFieldComponent,
+  email: StubFieldComponent,
+  select: StubFieldComponent,
+  radio: StubFieldComponent,
+  number: StubFieldComponent,
+  money: StubFieldComponent,
+  fieldset: StubFieldComponent,
+  'group-array': StubFieldComponent,
+};
+
 beforeEach(() => {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -208,7 +227,7 @@ beforeEach(() => {
       provideZonelessChangeDetection(),
       provideTanStackQuery(queryClient),
       provideRemoteFlows({
-        fields: {},
+        fields: registeredFields,
         proxy: { url: 'https://gateway.test' },
         queryClient: 'host',
       }),
@@ -259,6 +278,18 @@ describe('Global Payroll submit errors', () => {
       ],
     });
     expect(bag.step()).toBe('select_country');
+  });
+
+  it('keeps an error for an unregistered field type in the form-level message', async () => {
+    TestBed.overrideProvider(FIELD_COMPONENTS, { useValue: {} });
+    rejectEmployment({ basic_information: { name: ['is invalid'] } });
+    const bag = createGPFlow();
+    await ready(bag);
+
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
+
+    expect(controlOf(bag, 'name').errors).toEqual({ server: 'is invalid' });
+    expect(bag.submitError()?.message).toBe('name: is invalid');
   });
 
   it('asks for a correction when every error is shown under its field', async () => {

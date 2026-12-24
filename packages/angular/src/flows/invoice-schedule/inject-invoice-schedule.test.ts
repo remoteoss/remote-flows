@@ -112,6 +112,7 @@ describe('invoice schedule defaults', () => {
 
       expect(createStore).toHaveBeenCalledOnce();
       expect(createStore).toHaveBeenCalledWith({
+        fieldComponents: {},
         schema: expect.any(Function),
         defaultValues: { ...invoiceDefaults, ...defaultValues },
       });

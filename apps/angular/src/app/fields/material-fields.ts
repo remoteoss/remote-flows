@@ -347,6 +347,9 @@ export class ForcedValueField extends FieldComponent {
   template: `
     <fieldset class="rf-fieldset">
       <legend>{{ meta().label }}</legend>
+      @if (meta().description; as description) {
+        <p class="rf-hint" [innerHTML]="description"></p>
+      }
       @for (child of children(); track child.key) {
         <rf-field [view]="child" />
       }
@@ -416,5 +419,6 @@ export const MATERIAL_FIELD_COMPONENTS: FieldComponents = {
   statement: StatementField,
   'forced-value': ForcedValueField,
   fieldset: FieldsetField,
+  'fieldset-flat': FieldsetField,
   'group-array': GroupArrayField,
 };
