@@ -9,6 +9,32 @@ export {
   buildContractPreviewJsfModify,
 } from '@/src/common/contract-documents/jsfModify';
 
+const ir35StatusDescription = () => (
+  <>
+    What's your contractor's employment status?{' '}
+    <ZendeskTriggerButton zendeskId={zendeskArticles.ir35Status}>
+      Learn more about IR35
+    </ZendeskTriggerButton>
+  </>
+);
+
+const calculateIr35SdsDynamicProperties = (
+  fieldValues: Record<string, unknown>,
+) => {
+  const ir35Status = fieldValues.ir35;
+  return {
+    isVisible: ir35Status === 'inside' || ir35Status === 'outside',
+  };
+};
+
+const appendIr35OrderRoot = (originalOrder: string[]) => {
+  return [...originalOrder, 'ir35', 'ir35_sds_file'];
+};
+
+const appendNationalityOrderRoot = (originalOrder: string[]) => {
+  return [...originalOrder, 'nationality_status'];
+};
+
 /**
  * Builds the basic information jsf modify for the contractor onboarding flow
  * @param countryCode - The country code to use for the onboarding.
@@ -36,14 +62,7 @@ export const buildBasicInformationJsfModify = (
         ...options?.jsfModify?.basic_information?.create,
         ir35: {
           title: 'IR35 Status',
-          description: () => (
-            <>
-              What's your contractor's employment status?{' '}
-              <ZendeskTriggerButton zendeskId={zendeskArticles.ir35Status}>
-                Learn more about IR35
-              </ZendeskTriggerButton>
-            </>
-          ),
+          description: ir35StatusDescription,
           oneOf: [
             {
               const: 'inside',
@@ -71,14 +90,7 @@ export const buildBasicInformationJsfModify = (
             accept: FILE_TYPES.document,
             multiple: false,
             maxSize: MAX_FILE_SIZE,
-            calculateDynamicProperties: (
-              fieldValues: Record<string, unknown>,
-            ) => {
-              const ir35Status = fieldValues.ir35;
-              return {
-                isVisible: ir35Status === 'inside' || ir35Status === 'outside',
-              };
-            },
+            calculateDynamicProperties: calculateIr35SdsDynamicProperties,
           },
         },
       },
@@ -102,9 +114,7 @@ export const buildBasicInformationJsfModify = (
         },
       ],
       required: ['ir35'],
-      orderRoot: (originalOrder: string[]) => {
-        return [...originalOrder, 'ir35', 'ir35_sds_file'];
-      },
+      orderRoot: appendIr35OrderRoot,
     };
   }
 
@@ -142,8 +152,6 @@ export const buildBasicInformationJsfModify = (
       },
     },
     required: ['nationality_status'],
-    orderRoot: (originalOrder: string[]) => {
-      return [...originalOrder, 'nationality_status'];
-    },
+    orderRoot: appendNationalityOrderRoot,
   };
 };

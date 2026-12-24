@@ -28,17 +28,11 @@ export {
   useSignContractDocument,
 } from '@/src/common/contract-documents/api';
 import { selectContractorSubscriptionStepSchema } from '@/src/flows/ContractorOnboarding/json-schemas/selectContractorSubscriptionStep';
-import {
-  JSONSchemaFormResultWithFieldsets,
-  JSONSchemaFormType,
-  FlowOptions,
-} from '@/src/flows/types';
+import { JSONSchemaFormType, FlowOptions } from '@/src/flows/types';
 import { Client } from '@/src/client/client';
-// oxlint-disable-next-line no-restricted-imports -- TODO: move onto useHeadlessForm, see docs/USE_HEADLESS_FORM_ROLLOUT.md
-import { createHeadlessForm } from '@/src/common/createHeadlessForm';
 import { useDeepStable } from '@/src/common/hooks';
 import { useHeadlessForm } from '@/src/common/useHeadlessForm';
-import { useMutation, useQuery, UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { FieldValues } from 'react-hook-form';
 import {
   contractorPlusProductIdentifier,
@@ -68,25 +62,25 @@ import { useCompanyPricingPlans } from '@/src/common/api/companies';
 export const useContractorFormSchema = ({
   countryCode,
   form,
-  fieldValues,
+  initialValues,
   options,
   query = {},
   jsonSchemaVersion,
 }: {
   countryCode: string;
   form: JSONSchemaFormType;
-  fieldValues: FieldValues;
+  initialValues?: FieldValues;
   options?: FlowOptions & { queryOptions?: { enabled?: boolean } };
   query?: Record<string, unknown>;
   jsonSchemaVersion?: number | 'latest';
-}): UseQueryResult<JSONSchemaFormResultWithFieldsets> => {
+}) => {
   const { client } = useClient();
   const jsonSchemaQueryParam = jsonSchemaVersion
     ? {
         json_schema_version: jsonSchemaVersion,
       }
     : {};
-  return useQuery({
+  const { data: schema, ...queryResult } = useQuery({
     queryKey: [
       'onboarding-json-schema-form',
       countryCode,
@@ -119,11 +113,28 @@ export const useContractorFormSchema = ({
       return response;
     },
     enabled: options?.queryOptions?.enabled,
-    select: ({ data }) => {
-      const jsfSchema = data?.data || {};
-      return createHeadlessForm(jsfSchema, fieldValues, options);
-    },
+    select: ({ data }) => data?.data || {},
   });
+
+  const {
+    form: headlessForm,
+    handleValidation,
+    onValuesChange,
+    parseFormValues,
+  } = useHeadlessForm({
+    schema,
+    initialValues,
+    options: { jsfModify: options?.jsfModify },
+    strategy: 'buildOnce',
+  });
+
+  return {
+    ...queryResult,
+    data: headlessForm,
+    handleValidation,
+    onValuesChange,
+    parseFormValues,
+  };
 };
 
 /**
@@ -455,7 +466,6 @@ export const useUpdateUKandSaudiFields = (
     typeof useUpdateContractorContractDocument
   >,
   uploadFileMutation: ReturnType<typeof useUploadFile>,
-  parsedValues: FieldValues,
 ) => {
   const { mutateAsyncOrThrow: uploadFileMutationAsync } =
     mutationToPromise(uploadFileMutation);
@@ -468,9 +478,11 @@ export const useUpdateUKandSaudiFields = (
     mutateAsync: async ({
       employmentId,
       contractDocumentId,
+      values,
     }: {
       employmentId: string;
       contractDocumentId?: string;
+      values: FieldValues;
     }) => {
       const createContractDocument = (payload: CreateContractDocument) =>
         createContractorContractDocumentMutationAsync({
@@ -499,7 +511,7 @@ export const useUpdateUKandSaudiFields = (
         nationality_status: nationalityStatus,
         ir35: ir35Status,
         ir35_sds_file: ir35SdsFile,
-      } = parsedValues;
+      } = values;
       const ir35ContractDetailsPayload = {
         contract_document: {
           ir_35: ir35Status,
