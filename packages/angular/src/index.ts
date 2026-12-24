@@ -44,6 +44,9 @@ export {
   PayrollAdminOnboardingSubmitDirective,
 } from './flows/payroll-admin-onboarding';
 export type {
+  PayrollAdminCommandFailure,
+  PayrollAdminCommandResult,
+  PayrollAdminCommandSuccess,
   PayrollAdminInitialValues,
   PayrollAdminStep,
 } from './flows/payroll-admin-onboarding';

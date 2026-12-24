@@ -16,7 +16,6 @@ import {
   QueryClient,
 } from '@tanstack/angular-query-experimental';
 import { http, HttpResponse } from 'msw';
-import { type GPStepError } from '@remoteoss/remote-flows-core';
 import { server } from '@/src/tests/server';
 import { signalInputForJit } from '../../test-utils/jit';
 import { controlState } from '../forms/control-state';
@@ -27,6 +26,8 @@ import {
   InvoiceScheduleFormComponent,
   InvoiceSchedulePreviewDirective,
   RequestError,
+  type PayrollAdminCommandFailure,
+  type PayrollAdminCommandSuccess,
   type InvoiceScheduleError,
   type SubmitError,
 } from '../index';
@@ -180,9 +181,9 @@ async function reachAdministrativeDetails(
     ),
   );
   await ready(bag);
-  await bag.onSubmit();
+  await bag.submit();
   await ready(bag);
-  await bag.onSubmit();
+  await bag.submit();
   await ready(bag);
   expect(bag.step()).toBe('administrative_details');
 }
@@ -241,7 +242,7 @@ describe('Global Payroll submit errors', () => {
     const bag = createGPFlow();
     await ready(bag);
 
-    await expect(bag.onSubmit()).rejects.toThrow();
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
 
     const name = controlOf(bag, 'name');
     expect(name.errors).toEqual({ server: 'is invalid' });
@@ -267,7 +268,7 @@ describe('Global Payroll submit errors', () => {
     const bag = createGPFlow();
     await ready(bag);
 
-    await expect(bag.onSubmit()).rejects.toThrow();
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
 
     expect(bag.submitError()?.message).toBe('Some fields need a correction.');
   });
@@ -278,7 +279,7 @@ describe('Global Payroll submit errors', () => {
     });
     const bag = createGPFlow();
     await ready(bag);
-    await expect(bag.onSubmit()).rejects.toThrow();
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
 
     controlOf(bag, 'name').setValue('Another name');
 
@@ -291,7 +292,7 @@ describe('Global Payroll submit errors', () => {
     const countryCode = signal('PRI');
     const bag = createGPFlow({ countryCode });
     await ready(bag);
-    await expect(bag.onSubmit()).rejects.toThrow();
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
     const name = controlOf(bag, 'name');
     expect(name.errors).toEqual({ server: 'is invalid' });
 
@@ -306,7 +307,7 @@ describe('Global Payroll submit errors', () => {
     rejectEmployment({ basic_information: { name: ['is invalid'] } });
     const bag = createGPFlow();
     await ready(bag);
-    await expect(bag.onSubmit()).rejects.toThrow();
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
     const name = controlOf(bag, 'name');
     const state = TestBed.runInInjectionContext(() =>
       controlState(signal(name)),
@@ -329,7 +330,7 @@ describe('Global Payroll submit errors', () => {
     const name = controlOf(bag, 'name');
     await vi.waitFor(() => expect(name.disabled).toBe(true));
 
-    await expect(bag.onSubmit()).rejects.toThrow();
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
 
     expect(bag.submitError()?.message).toBe('name: is invalid');
     expect(name.errors).toBeNull();
@@ -339,7 +340,7 @@ describe('Global Payroll submit errors', () => {
     rejectEmployment({ basic_information: { name: ['is invalid'] } });
     const bag = createGPFlow();
     await ready(bag);
-    await expect(bag.onSubmit()).rejects.toThrow();
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
     expect(bag.submitError()?.message).toBe('Some fields need a correction.');
 
     controlOf(bag, 'lock_name').setValue('yes');
@@ -353,7 +354,7 @@ describe('Global Payroll submit errors', () => {
     rejectEmployment({ basic_information: { note: ['is too short'] } });
     const bag = createGPFlow();
     await ready(bag);
-    await expect(bag.onSubmit()).rejects.toThrow();
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
     expect(bag.submitError()?.message).toBe('Some fields need a correction.');
 
     controlOf(bag, 'show_note').setValue('no');
@@ -368,7 +369,7 @@ describe('Global Payroll submit errors', () => {
     const companyId = signal('company-1');
     const bag = createGPFlow({ companyId });
     await ready(bag);
-    await expect(bag.onSubmit()).rejects.toThrow();
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
     const name = controlOf(bag, 'name');
     expect(name.errors).toEqual({ server: 'is invalid' });
 
@@ -385,13 +386,13 @@ describe('Global Payroll submit errors', () => {
     const countryCode = signal('PRI');
     const bag = createGPFlow({ countryCode });
     await ready(bag);
-    const submitting = bag.onSubmit();
+    const submitting = bag.submit();
     await vi.waitFor(() => expect(pending.respond).toBeDefined());
 
     countryCode.set('USA');
     await ready(bag);
     pending.respond?.();
-    await expect(submitting).rejects.toThrow();
+    await expect(submitting).resolves.toMatchObject({ status: 'failed' });
     TestBed.tick();
 
     expect(bag.submitError()?.message).toBe('name: is invalid');
@@ -403,13 +404,13 @@ describe('Global Payroll submit errors', () => {
     const companyId = signal('company-1');
     const bag = createGPFlow({ companyId });
     await ready(bag);
-    const submitting = bag.onSubmit();
+    const submitting = bag.submit();
     await vi.waitFor(() => expect(pending.respond).toBeDefined());
 
     companyId.set('company-2');
     TestBed.tick();
     pending.respond?.();
-    await expect(submitting).rejects.toThrow();
+    await expect(submitting).resolves.toMatchObject({ status: 'failed' });
     TestBed.tick();
 
     expect(bag.submitError()?.message).toBe('Some fields need a correction.');
@@ -426,12 +427,12 @@ describe('Global Payroll submit errors', () => {
     const pending = deferEmploymentRejection();
     const bag = createGPFlow();
     await ready(bag);
-    const submitting = bag.onSubmit();
+    const submitting = bag.submit();
     await vi.waitFor(() => expect(pending.respond).toBeDefined());
 
     bag.next();
     pending.respond?.();
-    await expect(submitting).rejects.toThrow();
+    await expect(submitting).resolves.toMatchObject({ status: 'failed' });
     TestBed.tick();
 
     expect(bag.step()).toBe('contract_details');
@@ -496,14 +497,14 @@ describe('Global Payroll nested API errors', () => {
     const bag = createGPFlow({ onError });
     await ready(bag);
 
-    await expect(bag.onSubmit()).rejects.toThrow();
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
 
     expect(controlOf(bag, 'name').errors).toEqual({
       server: 'Your company name is mentioned in the name',
     });
     expect(bag.submitError()?.message).toBe('Some fields need a correction.');
     expect(onError).toHaveBeenCalledTimes(1);
-    expect(onError.mock.calls[0][0]).toEqual({
+    expect(onError.mock.calls[0][0].error).toEqual({
       error: expect.any(Error),
       rawError: body,
       fieldErrors: [
@@ -514,7 +515,7 @@ describe('Global Payroll nested API errors', () => {
         },
       ],
     });
-    expect(onError.mock.calls[0][0].error.message).toBe(
+    expect(onError.mock.calls[0][0].error.error.message).toBe(
       'Something went wrong. Please try again later.',
     );
   });
@@ -528,7 +529,7 @@ describe('Global Payroll nested API errors', () => {
     const bag = createGPFlow({ onError });
     await ready(bag);
 
-    await expect(bag.onSubmit()).rejects.toThrow();
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
 
     expect(bag.submitError()).toEqual({
       message: 'Already exists',
@@ -536,7 +537,7 @@ describe('Global Payroll nested API errors', () => {
     });
     expect(controlOf(bag, 'name').errors).toBeNull();
     expect(onError).toHaveBeenCalledTimes(1);
-    expect(onError.mock.calls[0][0]).toEqual({
+    expect(onError.mock.calls[0][0].error).toEqual({
       error: expect.objectContaining({ message: 'Already exists' }),
       rawError: body,
       fieldErrors: [],
@@ -564,35 +565,35 @@ describe('Global Payroll nested API errors', () => {
       const bag = createGPFlow({ onError });
       await ready(bag);
 
-      await expect(bag.onSubmit()).rejects.toThrow();
+      await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
 
       expect(bag.submitError()).toEqual({
         message,
         fieldErrors: [],
       });
-      expect(onError).toHaveBeenCalledExactlyOnceWith({
+      expect(onError.mock.calls[0][0].error).toEqual({
         error: expect.any(Error),
         rawError: body,
         fieldErrors: [],
       });
-      expect(onError.mock.calls[0][0].error.message).toBe(message);
+      expect(onError.mock.calls[0][0].error.error.message).toBe(message);
     },
   );
 });
 
 describe('Global Payroll step callbacks', () => {
-  it('reports a rejected step once, in the shape of the React onError', async () => {
+  it('includes the normalized API error in a failed result', async () => {
     rejectEmployment({ basic_information: { name: ['is invalid'] } });
     const onError = vi.fn();
     const onSuccess = vi.fn();
     const bag = createGPFlow({ onError, onSuccess });
     await ready(bag);
 
-    await expect(bag.onSubmit()).rejects.toThrow();
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
 
     expect(onSuccess).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledTimes(1);
-    const [{ error, rawError, fieldErrors }] = onError.mock.calls[0];
+    const { error, rawError, fieldErrors } = onError.mock.calls[0][0].error;
     expect(error).toBeInstanceOf(Error);
     expect(error.message).toBe('Something went wrong. Please try again later.');
     expect(rawError).toEqual({
@@ -609,16 +610,16 @@ describe('Global Payroll step callbacks', () => {
     const onError = vi.fn();
     const bag = createGPFlow({ countryCode, onError });
     await ready(bag);
-    const submitting = bag.onSubmit();
+    const submitting = bag.submit();
     await vi.waitFor(() => expect(pending.respond).toBeDefined());
 
     countryCode.set('USA');
     await ready(bag);
     pending.respond?.();
-    await expect(submitting).rejects.toThrow();
+    await expect(submitting).resolves.toMatchObject({ status: 'failed' });
 
     expect(onError).toHaveBeenCalledTimes(1);
-    expect(onError.mock.calls[0][0].fieldErrors).toEqual([
+    expect(onError.mock.calls[0][0].error.fieldErrors).toEqual([
       { field: 'name', messages: ['is invalid'], userFriendlyLabel: 'name' },
     ]);
   });
@@ -635,7 +636,7 @@ describe('Global Payroll step callbacks', () => {
     await inviting;
 
     expect(onError).toHaveBeenCalledTimes(1);
-    expect(onError.mock.calls[0][0]).toEqual({
+    expect(onError.mock.calls[0][0].error).toEqual({
       error: expect.objectContaining({
         message: 'The employment cannot be invited',
       }),
@@ -659,9 +660,33 @@ describe('Global Payroll step callbacks', () => {
     await bag.sendInvite();
 
     expect(onSuccess.mock.calls).toEqual([
-      [{ data: { employment: { id: 'employment-1' } } }],
-      [{ data: {} }],
-      [{ status: 'invited' }],
+      [
+        {
+          status: 'succeeded',
+          action: 'submit',
+          step: 'select_country',
+          employmentId: null,
+          response: { data: { employment: { id: 'employment-1' } } },
+        },
+      ],
+      [
+        {
+          status: 'succeeded',
+          action: 'submit',
+          step: 'contract_details',
+          employmentId: 'employment-1',
+          response: { data: {} },
+        },
+      ],
+      [
+        {
+          status: 'succeeded',
+          action: 'sendInvite',
+          step: 'invite',
+          employmentId: 'employment-1',
+          response: { status: 'invited' },
+        },
+      ],
     ]);
     expect(steps).toEqual(['select_country', 'contract_details', 'invite']);
     expect(bag.step()).toBe('invite');
@@ -683,17 +708,25 @@ describe('Global Payroll flow component outputs', () => {
     imports: [PayrollAdminOnboardingFlowComponent],
     template: `
       <rf-payroll-admin-onboarding-flow
+        #flow="rfPayrollAdminOnboardingFlow"
         companyId="company-1"
         countryCode="PRI"
         legalEntityId="entity-1"
         (success)="succeeded.push($event)"
         (error)="failed.push($event)"
-      />
+      >
+        <button type="button" id="save" (click)="flow.bag.submit()">
+          Save
+        </button>
+        <button type="button" id="invite" (click)="flow.bag.sendInvite()">
+          Invite
+        </button>
+      </rf-payroll-admin-onboarding-flow>
     `,
   })
   class HostComponent {
-    readonly succeeded: unknown[] = [];
-    readonly failed: GPStepError[] = [];
+    readonly succeeded: PayrollAdminCommandSuccess[] = [];
+    readonly failed: PayrollAdminCommandFailure[] = [];
   }
 
   function renderFlow() {
@@ -701,39 +734,137 @@ describe('Global Payroll flow component outputs', () => {
     fixture.detectChanges();
     const flow = fixture.debugElement.children[0]
       .componentInstance as PayrollAdminOnboardingFlowComponent;
-    return { host: fixture.componentInstance, bag: flow.bag };
+    return {
+      host: fixture.componentInstance,
+      bag: flow.bag,
+      save: fixture.nativeElement.querySelector('#save') as HTMLButtonElement,
+      invite: fixture.nativeElement.querySelector(
+        '#invite',
+      ) as HTMLButtonElement,
+    };
   }
 
-  it('emits success with the API response of a saved step', async () => {
+  it('can submit an invalid form directly from a template', async () => {
+    const post = vi.fn(() => HttpResponse.json({}));
+    server.use(http.post('https://gateway.test/v1/employments', post));
+    const { host, bag, save } = renderFlow();
+    await ready(bag);
+    const note = controlOf(bag, 'note');
+    note.setValue('');
+    const submit = vi.spyOn(bag, 'submit');
+    save.click();
+
+    await expect(submit.mock.results[0].value).resolves.toEqual({
+      status: 'invalid',
+      action: 'submit',
+      step: 'select_country',
+      employmentId: null,
+    });
+    expect(note.invalid).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+    expect(host.succeeded).toEqual([]);
+    expect(host.failed).toEqual([]);
+  });
+
+  it.each([201, 422, 500])(
+    'resolves a template submit returning HTTP %i with the original step context',
+    async (status) => {
+      const pending: { respond?: () => void } = {};
+      const response = { data: { employment: { id: 'employment-1' } } };
+      const body =
+        status === 422
+          ? { errors: { basic_information: { name: ['is invalid'] } } }
+          : { message: 'The service is unavailable' };
+      server.use(
+        http.post('https://gateway.test/v1/employments', async () => {
+          await new Promise<void>((resolve) => {
+            pending.respond = resolve;
+          });
+          return HttpResponse.json(status === 201 ? response : body, {
+            status,
+          });
+        }),
+      );
+      const { host, bag, save } = renderFlow();
+      await ready(bag);
+      const submit = vi.spyOn(bag, 'submit');
+      save.click();
+
+      try {
+        await vi.waitFor(() => expect(pending.respond).toBeDefined());
+        bag.goToStep('invite');
+        expect(bag.step()).toBe('invite');
+      } finally {
+        pending.respond?.();
+      }
+
+      const result = await submit.mock.results[0].value;
+      const context = {
+        action: 'submit',
+        step: 'select_country',
+        employmentId: null,
+      };
+      if (status === 201) {
+        expect(result).toEqual({ ...context, status: 'succeeded', response });
+        expect(host.succeeded).toEqual([result]);
+        expect(host.failed).toEqual([]);
+      } else {
+        expect(result).toEqual({
+          ...context,
+          status: 'failed',
+          error: {
+            error: expect.any(RequestError),
+            rawError: body,
+            fieldErrors:
+              status === 422
+                ? [
+                    {
+                      field: 'name',
+                      messages: ['is invalid'],
+                      userFriendlyLabel: 'name',
+                    },
+                  ]
+                : [],
+          },
+        });
+        expect(host.failed).toEqual([result]);
+        expect(host.succeeded).toEqual([]);
+      }
+    },
+  );
+
+  it('resolves a template invite when the API refuses it', async () => {
+    const body = { message: 'The employment cannot be invited' };
     server.use(
       http.post('https://gateway.test/v1/employments', () =>
         HttpResponse.json({ data: { employment: { id: 'employment-1' } } }),
       ),
+      http.post('https://gateway.test/v1/employments/employment-1/invite', () =>
+        HttpResponse.json(body, { status: 422 }),
+      ),
     );
-    const { host, bag } = renderFlow();
+    const { host, bag, invite } = renderFlow();
+    await ready(bag);
+    await bag.submit();
+    bag.goToStep('invite');
     await ready(bag);
 
-    await bag.onSubmit();
+    const sendInvite = vi.spyOn(bag, 'sendInvite');
+    invite.click();
 
-    expect(host.succeeded).toEqual([
-      { data: { employment: { id: 'employment-1' } } },
-    ]);
-    expect(host.failed).toEqual([]);
-  });
-
-  it('emits error once when the API rejects a step', async () => {
-    rejectEmployment({ basic_information: { name: ['is invalid'] } });
-    const { host, bag } = renderFlow();
-    await ready(bag);
-
-    await expect(bag.onSubmit()).rejects.toThrow();
-
-    expect(host.succeeded).toEqual([]);
-    expect(host.failed).toHaveLength(1);
-    expect(host.failed[0].error).toBeInstanceOf(Error);
-    expect(host.failed[0].fieldErrors).toEqual([
-      { field: 'name', messages: ['is invalid'], userFriendlyLabel: 'name' },
-    ]);
+    const result = sendInvite.mock.results[0].value;
+    await expect(result).resolves.toEqual({
+      status: 'failed',
+      action: 'sendInvite',
+      step: 'invite',
+      employmentId: 'employment-1',
+      error: {
+        error: expect.any(RequestError),
+        rawError: body,
+        fieldErrors: [],
+      },
+    });
+    expect(host.failed).toEqual([await result]);
   });
 
   @Component({
@@ -753,7 +884,7 @@ describe('Global Payroll flow component outputs', () => {
     `,
   })
   class FormHostComponent {
-    readonly failed: GPStepError[] = [];
+    readonly failed: PayrollAdminCommandFailure[] = [];
   }
 
   it('reports a step the form submits and the API rejects only through the error output', async () => {
@@ -813,13 +944,19 @@ describe('Global Payroll step navigation', () => {
     const bag = createGPFlow();
     await reachAdministrativeDetails(bag);
     const pending = deferAdministrativeDetailsSave();
-    const submitting = bag.onSubmit();
+    const submitting = bag.submit();
     await vi.waitFor(() => expect(pending.respond).toBeDefined());
 
     bag.next();
     TestBed.tick();
     pending.respond?.();
-    await submitting;
+    await expect(submitting).resolves.toEqual({
+      status: 'succeeded',
+      action: 'submit',
+      step: 'administrative_details',
+      employmentId: 'employment-1',
+      response: { data: {} },
+    });
     TestBed.tick();
 
     expect(bag.step()).toBe('invite');
@@ -829,7 +966,7 @@ describe('Global Payroll step navigation', () => {
     const bag = createGPFlow();
     await reachAdministrativeDetails(bag);
     const pending = deferAdministrativeDetailsSave();
-    const submitting = bag.onSubmit();
+    const submitting = bag.submit();
     await vi.waitFor(() => expect(pending.respond).toBeDefined());
 
     bag.goToStep('contract_details');
@@ -847,7 +984,7 @@ describe('Global Payroll step navigation', () => {
     const pending = deferAdministrativeDetailsSave();
     controlOf(bag, 'name').setValue('Submitted name');
 
-    const submitting = bag.onSubmit();
+    const submitting = bag.submit();
     bag.goToStep('invite');
     TestBed.tick();
     await vi.waitFor(() => expect(pending.respond).toBeDefined());
@@ -870,7 +1007,7 @@ describe('Global Payroll step navigation', () => {
     await reachAdministrativeDetails(bag);
     const pending = deferAdministrativeDetailsSave();
 
-    const submitting = bag.onSubmit();
+    const submitting = bag.submit();
     controlOf(bag, 'show_note').setValue('no');
     await vi.waitFor(() => expect(pending.respond).toBeDefined());
     pending.respond?.();
@@ -900,7 +1037,7 @@ describe('Global Payroll basic information submitted again', () => {
     );
     const bag = createGPFlow();
     await ready(bag);
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
     bag.goToStep('select_country');
     await ready(bag);
@@ -930,16 +1067,22 @@ describe('Global Payroll basic information submitted again', () => {
     const onSuccess = vi.fn();
     const bag = createGPFlow({ onSuccess });
     await ready(bag);
-    await bag.onSubmit();
+    await bag.submit();
     await ready(bag);
 
     bag.goToStep('select_country');
     await ready(bag);
-    await bag.onSubmit();
+    await bag.submit();
 
     expect(requests).toEqual(['POST /v1/employments', 'PUT employment-1']);
     expect(bag.employmentId()).toBe('employment-1');
-    expect(onSuccess).toHaveBeenLastCalledWith({ data: { updated: true } });
+    expect(onSuccess).toHaveBeenLastCalledWith({
+      status: 'succeeded',
+      action: 'submit',
+      step: 'select_country',
+      employmentId: 'employment-1',
+      response: { data: { updated: true } },
+    });
     expect(bag.step()).toBe('contract_details');
   });
 
@@ -957,7 +1100,7 @@ describe('Global Payroll basic information submitted again', () => {
     const bag = await returnToBasicInformation();
 
     controlOf(bag, 'name').setValue('Ana');
-    await bag.onSubmit();
+    await bag.submit();
 
     expect(body).toEqual({
       basic_information: {
@@ -983,7 +1126,7 @@ describe('Global Payroll basic information submitted again', () => {
     );
     const bag = await returnToBasicInformation();
 
-    await expect(bag.onSubmit()).rejects.toThrow();
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'failed' });
 
     expect(controlOf(bag, 'name').errors).toEqual({ server: 'is invalid' });
     expect(bag.submitError()?.message).toBe('Some fields need a correction.');
@@ -1047,10 +1190,17 @@ describe('Global Payroll end of the flow', () => {
     bag.goToStep('select_country');
     TestBed.tick();
     pending.respond?.();
-    await inviting;
+    const result = await inviting;
     TestBed.tick();
 
-    expect(onSuccess).toHaveBeenLastCalledWith({ status: 'invited' });
+    expect(result).toEqual({
+      status: 'succeeded',
+      action: 'sendInvite',
+      step: 'invite',
+      employmentId: 'employment-1',
+      response: { status: 'invited' },
+    });
+    expect(onSuccess).toHaveBeenLastCalledWith(result);
     expect(bag.step()).toBe('select_country');
   });
 
