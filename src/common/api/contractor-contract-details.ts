@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useQuery, UseQueryResult } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { FieldValues } from 'react-hook-form';
 import { getV1CountriesCountryCodeContractorContractDetails } from '@/src/client';
 import {
@@ -9,13 +9,86 @@ import {
 import { useClient } from '@/src/context';
 import { withClient } from '@/src/lib/withClient';
 import { Client } from '@/src/client/client';
-// oxlint-disable-next-line no-restricted-imports -- TODO: move onto useHeadlessForm, see docs/USE_HEADLESS_FORM_ROLLOUT.md
-import { createHeadlessForm } from '@/src/common/createHeadlessForm';
-import {
-  FlowOptions,
-  JSONSchemaFormResultWithFieldsets,
-} from '@/src/flows/types';
-import { $TSFixMe } from '@/src/types/remoteFlows';
+import { useHeadlessForm } from '@/src/common/useHeadlessForm';
+import { FlowOptions } from '@/src/flows/types';
+
+type SchemaRecord = Record<string, unknown>;
+type OneOfOption = {
+  const?: unknown;
+  title?: unknown;
+  [key: string]: unknown;
+};
+
+const EMPTY_SCHEMA: SchemaRecord = {};
+
+const selectContractorContractDetailsSchema = ({
+  data,
+}: {
+  data?: { data?: { schema?: SchemaRecord } };
+}) => data?.data?.schema ?? EMPTY_SCHEMA;
+
+const withCurrenciesInSchema = (
+  schema: SchemaRecord,
+  currencies: Array<{ code: string; source?: string }> | undefined,
+  savedCurrency: string | undefined,
+): SchemaRecord => {
+  if (!currencies) {
+    return schema;
+  }
+
+  const properties = schema.properties as
+    | Record<string, SchemaRecord>
+    | undefined;
+  const paymentTerms = properties?.payment_terms;
+  const paymentTermsProperties = paymentTerms?.properties as
+    | Record<string, SchemaRecord>
+    | undefined;
+  const currencyField = paymentTermsProperties?.compensation_currency_code;
+
+  if (!currencyField) {
+    return schema;
+  }
+
+  const currencyOptions: OneOfOption[] = currencies.map((currency) => ({
+    const: currency.code,
+    title: currency.code,
+    'x-jsf-presentation': {
+      meta: { source: currency.source },
+    },
+  }));
+
+  if (
+    savedCurrency &&
+    !currencies.some((currency) => currency.code === savedCurrency)
+  ) {
+    const schemaOptions = Array.isArray(currencyField.oneOf)
+      ? (currencyField.oneOf as OneOfOption[])
+      : [];
+    const savedOption = schemaOptions.find(
+      (option) => option.const === savedCurrency,
+    );
+    if (savedOption) {
+      currencyOptions.push(savedOption);
+    }
+  }
+
+  return {
+    ...schema,
+    properties: {
+      ...properties,
+      payment_terms: {
+        ...paymentTerms,
+        properties: {
+          ...paymentTermsProperties,
+          compensation_currency_code: {
+            ...currencyField,
+            oneOf: currencyOptions,
+          },
+        },
+      },
+    },
+  };
+};
 
 export const useContractorCurrenciesOptions = withClient(
   contractorCurrenciesOptions,
@@ -35,25 +108,23 @@ export const useContractorCurrencies = ({
   });
 
 /**
- * Get the contractor onboarding details schema for a given country
- * @param countryCode - The country code
- * @param fieldValues - The field values
- * @param options - The options
- * @returns The contractor onboarding details schema
+ * Fetches the contractor contract details schema, injects currency options from
+ * the currencies endpoint into the schema, and builds a `buildOnce` headless form.
  */
-const useContractorOnboardingDetailsSchema = ({
+export const useContractorContractDetailsSchema = ({
   countryCode,
   employmentId,
-  fieldValues,
+  initialValues,
   options,
 }: {
   countryCode: string;
-  fieldValues: FieldValues;
   employmentId: string;
+  initialValues?: FieldValues;
   options?: FlowOptions & { queryOptions?: { enabled?: boolean } };
-}): UseQueryResult<JSONSchemaFormResultWithFieldsets> => {
+}) => {
   const { client } = useClient();
-  return useQuery({
+
+  const schemaQuery = useQuery({
     queryKey: [
       'contractor-onboarding-details-schema',
       countryCode,
@@ -79,33 +150,7 @@ const useContractorOnboardingDetailsSchema = ({
       return response;
     },
     enabled: options?.queryOptions?.enabled,
-    select: ({ data }) => {
-      const jsfSchema = data?.data?.schema || {};
-      return createHeadlessForm(jsfSchema, fieldValues, options);
-    },
-  });
-};
-
-/**
- * Get contractor onboarding details schema with currency options overridden
- * from the getIndexContractorCurrency endpoint
- */
-export const useContractorContractDetailsSchema = ({
-  countryCode,
-  employmentId,
-  fieldValues,
-  options,
-}: {
-  countryCode: string;
-  fieldValues: FieldValues;
-  employmentId: string;
-  options?: FlowOptions & { queryOptions?: { enabled?: boolean } };
-}) => {
-  const schemaQuery = useContractorOnboardingDetailsSchema({
-    countryCode,
-    employmentId,
-    fieldValues,
-    options,
+    select: selectContractorContractDetailsSchema,
   });
 
   const { data: currencies, isLoading: isLoadingCurrencies } =
@@ -116,46 +161,49 @@ export const useContractorContractDetailsSchema = ({
       },
     });
 
-  const dataWithCurrencies = useMemo(() => {
-    if (!schemaQuery.data || !currencies) {
-      return schemaQuery.data;
+  const savedCurrency = (
+    initialValues?.payment_terms as
+      | { compensation_currency_code?: unknown }
+      | undefined
+  )?.compensation_currency_code;
+  const savedCurrencyCode =
+    typeof savedCurrency === 'string' && savedCurrency.length > 0
+      ? savedCurrency
+      : undefined;
+
+  const schema = useMemo(() => {
+    if (!schemaQuery.data || isLoadingCurrencies) {
+      return undefined;
     }
 
-    const form = {
-      ...schemaQuery.data,
-      fields: schemaQuery.data.fields.map((field) => {
-        if (field.name !== 'payment_terms') {
-          return field;
-        }
+    return withCurrenciesInSchema(
+      schemaQuery.data,
+      currencies,
+      savedCurrencyCode,
+    );
+  }, [schemaQuery.data, isLoadingCurrencies, currencies, savedCurrencyCode]);
 
-        return {
-          ...field,
-          fields: (field.fields as $TSFixMe[])?.map((nestedField: $TSFixMe) => {
-            if (nestedField.name !== 'compensation_currency_code') {
-              return nestedField;
-            }
+  const jsfModify = options?.jsfModify;
+  const headlessFormOptions = useMemo(
+    () => (jsfModify ? { jsfModify } : undefined),
+    [jsfModify],
+  );
 
-            // Return a new object with overridden options
-            return {
-              ...nestedField,
-              options: currencies.map((currency) => ({
-                label: currency.code,
-                value: currency.code,
-                meta: { source: currency.source },
-              })),
-            };
-          }),
-        };
-      }),
-    };
-
-    return form;
-  }, [schemaQuery.data, currencies]);
+  const { form, handleValidation, onValuesChange, parseFormValues } =
+    useHeadlessForm({
+      schema,
+      initialValues,
+      options: headlessFormOptions,
+      strategy: 'buildOnce',
+    });
 
   return {
     ...schemaQuery,
-    data: dataWithCurrencies as $TSFixMe,
+    data: form,
     isLoading: schemaQuery.isLoading || isLoadingCurrencies,
     currencies,
+    handleValidation,
+    onValuesChange,
+    parseFormValues,
   };
 };

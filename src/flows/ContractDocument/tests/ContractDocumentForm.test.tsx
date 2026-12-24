@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { format, subDays } from 'date-fns';
 import { delay, http, HttpResponse } from 'msw';
 import { server } from '@/src/tests/server';
 import { queryClient, TestProviders } from '@/src/tests/testHelpers';
@@ -483,5 +484,50 @@ describe('ContractDocumentForm', () => {
         `Preview of ${mockContractDocumentCreatedResponse.data.contract_document.id}`,
       ),
     ).toBeInTheDocument();
+  });
+
+  it('blocks submitting a past provisional start date on restricted plans and allows it on standard', async () => {
+    const pastDate = format(subDays(new Date(), 3), 'yyyy-MM-dd');
+    server.use(
+      http.post(
+        '*/v1/contractors/employments/employment-grace/contract-documents',
+        async ({ request }) => {
+          createdDocuments.push(await request.json());
+          return HttpResponse.json(mockContractDocumentCreatedResponse);
+        },
+      ),
+    );
+
+    mockEmployment('cor');
+    const corRender = renderFlow();
+    await fillContractDetails({ serviceStartDate: pastDate });
+    fireEvent.submit(
+      screen
+        .getByTestId('service_duration.provisional_start_date')
+        .closest('form')!,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('service_duration.provisional_start_date'),
+      ).toHaveAttribute('aria-invalid', 'true');
+    });
+    expect(createdDocuments).toHaveLength(0);
+
+    corRender.unmount();
+    queryClient.clear();
+
+    mockEmployment('standard');
+    renderFlow();
+    await fillContractDetails({ serviceStartDate: pastDate });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    await waitFor(() => {
+      expect(createdDocuments).toHaveLength(1);
+    });
+    expect(
+      createdDocuments[0].contract_document.service_duration
+        .provisional_start_date,
+    ).toBe(pastDate);
   });
 });
