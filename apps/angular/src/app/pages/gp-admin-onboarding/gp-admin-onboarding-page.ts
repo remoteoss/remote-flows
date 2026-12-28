@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import {
@@ -143,10 +143,10 @@ const STEPS: readonly StepMeta[] = [
   `,
   template: `
     <h1>Global Payroll onboarding</h1>
-    @if (companyId) {
+    @if (companyId(); as resolvedCompanyId) {
       <rf-payroll-admin-onboarding-flow
         #flow="rfPayrollAdminOnboardingFlow"
-        [companyId]="companyId"
+        [companyId]="resolvedCompanyId"
         [countryCode]="countryCode"
       >
         @if (
@@ -180,14 +180,15 @@ const STEPS: readonly StepMeta[] = [
         }
         @if (flow.bag.isErrorLegalEntities()) {
           <app-alert severity="error">
-            Could not load the legal entities of company {{ companyId }}.
+            Could not load the legal entities of company
+            {{ resolvedCompanyId }}.
           </app-alert>
         } @else if (
           !flow.bag.isLoading() && flow.bag.legalEntities().length === 0
         ) {
           <app-alert severity="error">
-            Company {{ companyId }} has no legal entity with Global Payroll
-            enabled.
+            Company {{ resolvedCompanyId }} has no legal entity with Global
+            Payroll enabled.
           </app-alert>
         } @else if (flow.bag.isComplete()) {
           <app-alert severity="success"> Invitation sent. </app-alert>
@@ -312,16 +313,32 @@ const STEPS: readonly StepMeta[] = [
           }
         }
       </rf-payroll-admin-onboarding-flow>
+    } @else if (loadingConfig()) {
+      <mat-spinner diameter="32" />
     } @else {
-      <p>Add ?flow=gp-admin&amp;companyId=&lt;id&gt; to the URL.</p>
+      <p>
+        Set VITE_COMPANY_ID in your .env file or add
+        ?flow=gp-admin&amp;companyId=&lt;id&gt; to the URL.
+      </p>
     }
   `,
 })
 export class GpAdminOnboardingPage {
+  private readonly destroyRef = inject(DestroyRef);
   private readonly params = new URLSearchParams(window.location.search);
-  protected readonly companyId = this.params.get('companyId') ?? '';
+  private readonly hasCompanyIdParam = this.params.has('companyId');
+  protected readonly companyId = signal(
+    this.params.get('companyId')?.trim() ?? '',
+  );
+  protected readonly loadingConfig = signal(!this.hasCompanyIdParam);
   protected readonly countryCode = this.params.get('countryCode') || undefined;
   protected readonly steps = STEPS;
+
+  constructor() {
+    if (!this.hasCompanyIdParam) {
+      void this.loadDefaultCompanyId();
+    }
+  }
 
   protected currentStepMeta(step: PayrollAdminStep): StepMeta {
     return STEPS.find((item) => item.id === step) ?? STEPS[0];
@@ -340,5 +357,29 @@ export class GpAdminOnboardingPage {
       return 'completed';
     }
     return index === activeIndex ? 'current' : 'upcoming';
+  }
+
+  private async loadDefaultCompanyId() {
+    const controller = new AbortController();
+    this.destroyRef.onDestroy(() => controller.abort());
+
+    try {
+      const response = await fetch('/api/demo-config', {
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        return;
+      }
+      const config = (await response.json()) as { companyId?: unknown };
+      if (typeof config.companyId === 'string' && config.companyId.trim()) {
+        this.companyId.set(config.companyId.trim());
+      }
+    } catch {
+      // Fall back to the URL-parameter instructions if config is unavailable.
+    } finally {
+      if (!controller.signal.aborted) {
+        this.loadingConfig.set(false);
+      }
+    }
   }
 }
