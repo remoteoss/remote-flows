@@ -15,7 +15,7 @@
 npm install @remoteoss/remote-flows-angular@alpha
 ```
 
-Requirements: Angular 20, `@tanstack/angular-query-experimental` 5 and RxJS 7.8. Both zoneless and zone.js apps work.
+Requirements: Angular 20, `@tanstack/angular-query-experimental` 5 and RxJS 7.8, within the [Angular package's declared peer ranges](../packages/angular/package.json). Both zoneless and zone.js apps work.
 
 ## Try the demo
 

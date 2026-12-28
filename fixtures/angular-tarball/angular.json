@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "cli": { "analytics": false },
+  "projects": {
+    "consumer": {
+      "projectType": "application",
+      "root": "",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "main.ts",
+            "tsConfig": "tsconfig.json",
+            "index": "index.html",
+            "outputPath": "dist",
+            "optimization": true,
+            "allowedCommonJsDependencies": ["fast-deep-equal", "zone.js"]
+          }
+        }
+      }
+    }
+  }
+}

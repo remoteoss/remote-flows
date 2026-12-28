@@ -181,4 +181,13 @@ pnpm pack               # the tarball partners get
 
 `publishConfig.directory` makes `pnpm pack` and `pnpm publish` take their files from `dist/`, so run them from this folder, never `npm publish` inside `dist/`. Publish with `pnpm publish --tag alpha` so a plain install never picks it up.
 
-Core is a `workspace:*` dependency, so the repo, the demo app and the type-check all use the local `packages/core`. When the package is packed, pnpm writes core's current version into the manifest. Partners get that published version, which can lag `main`. When the Angular package needs a core change, bump and publish core first, then pack this package.
+Core is a `workspace:*` dependency in the repo. When Angular is packed, pnpm replaces it with the exact core version from `packages/core/package.json`. **Publish core before Angular.** If Angular needs an unpublished core change, bump and publish core as described in the [core release instructions](../core/README.md). Before publishing Angular, verify that npm has the exact core version its tarball declares:
+
+```bash
+core_version=$(node -p "require('../core/package.json').version")
+npm view "@remoteoss/remote-flows-core@$core_version" version
+```
+
+Do not publish Angular if that command fails or returns a different version.
+
+The packaging check builds both tarballs and installs them into a standalone Angular app outside the workspace. It builds and runs the app at all four combinations of the lowest supported and current pinned Angular and TanStack Query versions. The check verifies the exact core dependency, a flow using a host-owned query cache, and that an unused flow is removed from the optimized output. Update the matrix when changing the declared peer ranges. The check installs the local core tarball; it does not publish packages or check the npm registry for a release.
