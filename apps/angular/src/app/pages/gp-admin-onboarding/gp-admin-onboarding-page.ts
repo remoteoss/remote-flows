@@ -1,15 +1,44 @@
 import { Component } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { PayrollAdminOnboardingFlow } from '@remoteoss/remote-flows-angular';
+import {
+  PayrollAdminOnboardingFlow,
+  type PayrollAdminStep,
+} from '@remoteoss/remote-flows-angular';
 import { Alert } from '../../ui/alert';
 
-const STEP_TITLES: Record<string, string> = {
-  select_country: '1. Basic information',
-  contract_details: '2. Contract details',
-  administrative_details: '3. Administrative details',
-  invite: '4. Invite the employee',
-};
+interface StepMeta {
+  readonly id: PayrollAdminStep;
+  readonly label: string;
+  readonly description: string;
+}
+
+const STEPS: readonly StepMeta[] = [
+  {
+    id: 'select_country',
+    label: 'Country & Basic Info',
+    description:
+      "Select the employee's country and fill in their basic information.",
+  },
+  {
+    id: 'contract_details',
+    label: 'Contract Details',
+    description:
+      'Define the employment contract terms for this Global Payroll employee.',
+  },
+  {
+    id: 'administrative_details',
+    label: 'Administrative Details',
+    description:
+      'Provide administrative details required for payroll processing.',
+  },
+  {
+    id: 'invite',
+    label: 'Send Invitation',
+    description:
+      'Send the invitation email so the employee can complete their self-onboarding.',
+  },
+];
 
 @Component({
   selector: 'app-gp-admin-onboarding-page',
@@ -19,6 +48,99 @@ const STEP_TITLES: Record<string, string> = {
     MatButtonModule,
     MatProgressSpinnerModule,
   ],
+  styles: `
+    .gp-steps {
+      margin: 0 0 1.5rem;
+    }
+
+    .gp-steps__list {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem 0.75rem;
+      list-style: none;
+      margin: 0;
+      padding: 0.875rem 1rem;
+      border: 1px solid var(--mat-sys-outline-variant);
+      border-radius: var(--mat-sys-corner-medium);
+      background: var(--mat-sys-surface-container-lowest);
+    }
+
+    .gp-steps__item {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: var(--mat-sys-on-surface-variant);
+      font: var(--mat-sys-label-large);
+    }
+
+    .gp-steps__item:not(:last-child) {
+      flex: 1 1 auto;
+    }
+
+    .gp-steps__item:not(:last-child)::after {
+      content: '';
+      flex: 1 1 1rem;
+      min-width: 0.75rem;
+      height: 1px;
+      margin-left: 0.25rem;
+      background: var(--mat-sys-outline-variant);
+    }
+
+    .gp-steps__item--current {
+      color: var(--mat-sys-primary);
+    }
+
+    .gp-steps__item--completed {
+      color: var(--mat-sys-on-surface);
+    }
+
+    .gp-steps__badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.5rem;
+      height: 1.5rem;
+      flex-shrink: 0;
+      border-radius: 999px;
+      border: 1px solid var(--mat-sys-outline);
+      font: var(--mat-sys-label-medium);
+    }
+
+    .gp-steps__item--current .gp-steps__badge {
+      border-color: var(--mat-sys-primary);
+      background: var(--mat-sys-primary);
+      color: var(--mat-sys-on-primary);
+    }
+
+    .gp-steps__item--completed .gp-steps__badge {
+      border-color: var(--mat-sys-secondary-container);
+      background: var(--mat-sys-secondary-container);
+      color: var(--mat-sys-on-secondary-container);
+    }
+
+    .gp-step-heading {
+      margin: 0 0 0.25rem;
+    }
+
+    .gp-step-description {
+      margin: 0 0 1.25rem;
+      color: var(--mat-sys-on-surface-variant);
+      font: var(--mat-sys-body-medium);
+    }
+
+    .gp-sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+      border: 0;
+    }
+  `,
   template: `
     <h1>Global Payroll onboarding</h1>
     @if (companyId) {
@@ -27,9 +149,34 @@ const STEP_TITLES: Record<string, string> = {
         [companyId]="companyId"
         [countryCode]="countryCode"
       >
-        <h2>{{ stepTitles[flow.bag.step()] }}</h2>
-        @if (flow.bag.employmentId(); as id) {
-          <p class="rf-mode">Employment: {{ id }}</p>
+        @if (
+          !flow.bag.isErrorLegalEntities() &&
+          (flow.bag.isLoading() || flow.bag.legalEntities().length > 0)
+        ) {
+          <nav class="gp-steps" aria-label="Onboarding steps">
+            <ol class="gp-steps__list">
+              @for (step of steps; track step.id; let index = $index) {
+                @let state =
+                  stepState(index, flow.bag.step(), flow.bag.isComplete());
+                <li
+                  class="gp-steps__item"
+                  [class.gp-steps__item--current]="state === 'current'"
+                  [class.gp-steps__item--completed]="state === 'completed'"
+                  [attr.aria-current]="state === 'current' ? 'step' : null"
+                >
+                  <span class="gp-steps__badge" aria-hidden="true">
+                    {{ state === 'completed' ? '✓' : index + 1 }}
+                  </span>
+                  <span>
+                    {{ step.label }}
+                    @if (state !== 'current') {
+                      <span class="gp-sr-only"> ({{ state }})</span>
+                    }
+                  </span>
+                </li>
+              }
+            </ol>
+          </nav>
         }
         @if (flow.bag.isErrorLegalEntities()) {
           <app-alert severity="error">
@@ -45,6 +192,12 @@ const STEP_TITLES: Record<string, string> = {
         } @else if (flow.bag.isComplete()) {
           <app-alert severity="success"> Invitation sent. </app-alert>
         } @else {
+          @let activeStep = currentStepMeta(flow.bag.step());
+          <h2 class="gp-step-heading">{{ activeStep.label }}</h2>
+          <p class="gp-step-description">{{ activeStep.description }}</p>
+          @if (flow.bag.employmentId(); as id) {
+            <p class="rf-mode">Employment: {{ id }}</p>
+          }
           @if (flow.bag.loadError(); as error) {
             <app-alert severity="error">
               {{ error.message }}
@@ -168,5 +321,24 @@ export class GpAdminOnboardingPage {
   private readonly params = new URLSearchParams(window.location.search);
   protected readonly companyId = this.params.get('companyId') ?? '';
   protected readonly countryCode = this.params.get('countryCode') || undefined;
-  protected readonly stepTitles = STEP_TITLES;
+  protected readonly steps = STEPS;
+
+  protected currentStepMeta(step: PayrollAdminStep): StepMeta {
+    return STEPS.find((item) => item.id === step) ?? STEPS[0];
+  }
+
+  protected stepState(
+    index: number,
+    currentStep: PayrollAdminStep,
+    isComplete: boolean,
+  ): 'completed' | 'current' | 'upcoming' {
+    if (isComplete) {
+      return 'completed';
+    }
+    const activeIndex = STEPS.findIndex((item) => item.id === currentStep);
+    if (index < activeIndex) {
+      return 'completed';
+    }
+    return index === activeIndex ? 'current' : 'upcoming';
+  }
 }
