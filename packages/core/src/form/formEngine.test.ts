@@ -1,3 +1,4 @@
+import { createFileConverter } from './files';
 import { createFormEngine } from './formEngine';
 
 const schema = {
@@ -43,6 +44,64 @@ const noteSchema = {
   ],
 };
 
+const fileSchema = {
+  type: 'object',
+  'x-rmt-meta': { jsfVersion: '1' },
+  properties: {
+    attachment: {
+      title: 'Attachment',
+      type: 'array',
+      'x-jsf-presentation': { inputType: 'file' },
+    },
+  },
+  required: ['attachment'],
+};
+
+const nestedFileSchema = {
+  ...fileSchema,
+  properties: {
+    details: {
+      type: 'object',
+      'x-jsf-presentation': { inputType: 'fieldset' },
+      properties: { ...fileSchema.properties, ...schema.properties },
+    },
+  },
+  required: ['details'],
+};
+
+class SelectedFile {
+  readonly name = ' new.txt ';
+}
+
+function fileSubmission() {
+  const file = new SelectedFile();
+  const uploaded = {
+    name: ' existing.txt ',
+    id: 'saved',
+    sub_type: null,
+    extra: 'not submitted',
+  };
+  const readBase64 = vi.fn(
+    async (_file: SelectedFile) => 'data:text/plain;base64,YWJj',
+  );
+  const convertFiles = createFileConverter(
+    (value): value is SelectedFile => value instanceof SelectedFile,
+    readBase64,
+  );
+  return {
+    engine: createFormEngine({ convertFiles }),
+    file,
+    readBase64,
+    values: { attachment: [file, uploaded] },
+    payload: {
+      attachment: [
+        { name: 'new.txt', content: 'YWJj' },
+        { name: 'existing.txt', id: 'saved' },
+      ],
+    },
+  };
+}
+
 describe('createFormEngine', () => {
   it('gives no form without a schema', () => {
     expect(createFormEngine().sync(undefined)).toBeNull();
@@ -77,6 +136,440 @@ describe('createFormEngine', () => {
     const form = createFormEngine().sync(schema);
 
     expect(await form?.parse({ name: 'Ada' })).toEqual({ name: 'Ada' });
+  });
+
+  it('encodes new files and projects uploaded references only when parsing', async () => {
+    const { engine, file, readBase64, values, payload } = fileSubmission();
+    const form = engine.sync(fileSchema);
+    const validation = await engine.validate(values);
+    const settled = await engine.settle(values);
+
+    expect(validation?.errors).toEqual({});
+    expect(settled?.errors).toEqual({});
+    expect(readBase64).not.toHaveBeenCalled();
+
+    for (const result of [form, validation, settled]) {
+      expect(await result?.parse(values)).toEqual(payload);
+    }
+    expect(readBase64.mock.calls).toEqual([[file], [file], [file]]);
+  });
+
+  it('does not read files in replaced validations and can still parse an isolated submission', async () => {
+    const { engine, file, readBase64, values, payload } = fileSubmission();
+    engine.sync(nestedFileSchema);
+    const nestedValues = { details: { ...values, name: ' Ada ' } };
+
+    const abandoned = engine.validate({
+      details: { attachment: new SelectedFile() },
+    });
+    const submission = engine.settle(nestedValues);
+    engine.sync(schema);
+
+    expect((await abandoned)?.isCurrent).toBe(false);
+    const settled = await submission;
+    expect(settled?.isCurrent).toBe(false);
+    expect(settled?.errors).toEqual({});
+    expect(readBase64).not.toHaveBeenCalled();
+
+    expect(await settled?.parse(nestedValues)).toEqual({
+      details: { ...payload, name: 'Ada' },
+    });
+    expect(readBase64).toHaveBeenCalledExactlyOnceWith(file);
+  });
+
+  it('normalizes single-file and iterable selections during validate and settle without reading bytes', async () => {
+    const { engine, file, readBase64 } = fileSubmission();
+    engine.sync(fileSchema);
+
+    const fileListLike = {
+      0: file,
+      length: 1,
+      *[Symbol.iterator]() {
+        yield file;
+      },
+    };
+
+    const singleValidation = await engine.validate({ attachment: file });
+    const iterableValidation = await engine.validate({
+      attachment: fileListLike,
+    });
+    const singleSettled = await engine.settle({ attachment: file });
+    const iterableSettled = await engine.settle({ attachment: fileListLike });
+
+    expect(singleValidation?.errors).toEqual({});
+    expect(iterableValidation?.errors).toEqual({});
+    expect(singleSettled?.errors).toEqual({});
+    expect(iterableSettled?.errors).toEqual({});
+    expect(readBase64).not.toHaveBeenCalled();
+
+    const expected = {
+      attachment: [{ name: 'new.txt', content: 'YWJj' }],
+    };
+    expect(await singleSettled?.parse({ attachment: file })).toEqual(expected);
+    expect(await iterableSettled?.parse({ attachment: fileListLike })).toEqual(
+      expected,
+    );
+    expect(readBase64.mock.calls).toEqual([[file], [file]]);
+  });
+
+  it('projects locked read-only file defaults when parsing across sync, validate, settle and isolated submit', async () => {
+    const lockedFileSchema = {
+      type: 'object',
+      properties: {
+        attachment: {
+          title: 'Attachment',
+          type: 'array',
+          readOnly: true,
+          default: [
+            {
+              name: 'contract.pdf',
+              id: 'file-locked',
+              sub_type: 'contract',
+              url: 'https://files.example.test/contract.pdf',
+            },
+          ],
+          'x-jsf-presentation': { inputType: 'file' },
+        },
+      },
+    };
+    const { engine, readBase64 } = fileSubmission();
+    const synced = engine.sync(lockedFileSchema);
+    const input = {
+      attachment: [
+        {
+          name: 'contract.pdf',
+          id: 'file-locked',
+          sub_type: 'contract',
+          url: 'https://files.example.test/contract.pdf',
+        },
+      ],
+    };
+
+    const validation = await engine.validate(input);
+    const settled = await engine.settle(input);
+    const isolatedPromise = engine.settle(input);
+    engine.sync(schema);
+    const isolated = await isolatedPromise;
+
+    const expected = {
+      attachment: [{ name: 'contract.pdf', id: 'file-locked' }],
+    };
+    for (const result of [synced, validation, settled, isolated]) {
+      expect(await result?.parse(input)).toEqual(expected);
+    }
+    expect(readBase64).not.toHaveBeenCalled();
+  });
+
+  it('projects a file default locked only by a conditional submission snapshot', async () => {
+    const conditionalLockedFileSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        lock_file: {
+          title: 'Lock file',
+          type: 'string',
+          oneOf: [
+            { const: 'yes', title: 'Yes' },
+            { const: 'no', title: 'No' },
+          ],
+          'x-jsf-presentation': { inputType: 'radio' },
+        },
+        attachment: {
+          title: 'Attachment',
+          type: 'array',
+          'x-jsf-presentation': { inputType: 'file' },
+        },
+      },
+      allOf: [
+        {
+          if: {
+            properties: { lock_file: { const: 'yes' } },
+            required: ['lock_file'],
+          },
+          then: {
+            properties: {
+              attachment: {
+                readOnly: true,
+                default: [
+                  {
+                    name: 'conditional.pdf',
+                    id: 'file-cond',
+                    sub_type: 'contract',
+                    url: 'https://files.example.test/conditional.pdf',
+                  },
+                ],
+              },
+            },
+          },
+        },
+      ],
+    };
+    const { engine, readBase64 } = fileSubmission();
+    engine.sync(conditionalLockedFileSchema, { lock_file: 'no' });
+    const input = {
+      lock_file: 'yes',
+      attachment: [
+        {
+          name: 'conditional.pdf',
+          id: 'file-cond',
+          sub_type: 'contract',
+          url: 'https://files.example.test/conditional.pdf',
+        },
+      ],
+    };
+
+    const validation = await engine.validate(input);
+    const settled = await engine.settle(input);
+
+    const expected = {
+      lock_file: 'yes',
+      attachment: [{ name: 'conditional.pdf', id: 'file-cond' }],
+    };
+    expect(await validation?.parse(input)).toEqual(expected);
+    expect(await settled?.parse(input)).toEqual(expected);
+    expect(readBase64).not.toHaveBeenCalled();
+  });
+
+  it('projects uploaded references inside a read-only group-array default', async () => {
+    const lockedGroupArraySchema = {
+      type: 'object',
+      properties: {
+        documents: {
+          title: 'Documents',
+          type: 'array',
+          readOnly: true,
+          default: [
+            {
+              attachment: [
+                {
+                  name: 'signed.pdf',
+                  id: 'file-row-1',
+                  sub_type: 'contract',
+                  url: 'https://files.example.test/signed.pdf',
+                },
+              ],
+            },
+          ],
+          items: {
+            type: 'object',
+            properties: {
+              attachment: {
+                title: 'Attachment',
+                type: 'array',
+                'x-jsf-presentation': { inputType: 'file' },
+              },
+            },
+          },
+          'x-jsf-presentation': { inputType: 'group-array' },
+        },
+      },
+    };
+    const { engine, readBase64 } = fileSubmission();
+    const synced = engine.sync(lockedGroupArraySchema);
+    const input = {
+      documents: [
+        {
+          attachment: [
+            {
+              name: 'signed.pdf',
+              id: 'file-row-1',
+              sub_type: 'contract',
+              url: 'https://files.example.test/signed.pdf',
+            },
+          ],
+        },
+      ],
+    };
+
+    const validation = await engine.validate(input);
+    const settled = await engine.settle(input);
+
+    const expected = {
+      documents: [
+        {
+          attachment: [{ name: 'signed.pdf', id: 'file-row-1' }],
+        },
+      ],
+    };
+    for (const result of [synced, validation, settled]) {
+      expect(await result?.parse(input)).toEqual(expected);
+    }
+    expect(readBase64).not.toHaveBeenCalled();
+  });
+
+  it('converts a newly selected file once inside a read-only fieldset with a default', async () => {
+    const lockedFieldsetSchema = {
+      type: 'object',
+      properties: {
+        documents: {
+          title: 'Documents',
+          type: 'object',
+          readOnly: true,
+          default: {
+            attachment: [{ name: 'default.pdf', id: 'file-default' }],
+          },
+          'x-jsf-presentation': { inputType: 'fieldset' },
+          properties: {
+            attachment: {
+              title: 'Attachment',
+              type: 'array',
+              'x-jsf-presentation': { inputType: 'file' },
+            },
+          },
+        },
+      },
+    };
+    const { engine, file, readBase64 } = fileSubmission();
+    const synced = engine.sync(lockedFieldsetSchema);
+    const input = {
+      documents: {
+        attachment: [file],
+      },
+    };
+
+    const validation = await engine.validate(input);
+    const settled = await engine.settle(input);
+
+    const expected = {
+      documents: {
+        attachment: [{ name: 'new.txt', content: 'YWJj' }],
+      },
+    };
+    for (const result of [synced, validation, settled]) {
+      expect(await result?.parse(input)).toEqual(expected);
+    }
+    expect(readBase64).toHaveBeenCalledTimes(3);
+  });
+
+  it('normalizes single-file and iterable selections when a conditional file field first appears', async () => {
+    const conditionalFileSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        show_details: {
+          title: 'Show details',
+          type: 'string',
+          oneOf: [
+            { const: 'yes', title: 'Yes' },
+            { const: 'no', title: 'No' },
+          ],
+          'x-jsf-presentation': { inputType: 'radio' },
+        },
+        details: {
+          title: 'Details',
+          type: 'object',
+          properties: {
+            attachment: {
+              title: 'Attachment',
+              type: 'array',
+            },
+          },
+          'x-jsf-presentation': { inputType: 'fieldset' },
+        },
+      },
+      allOf: [
+        {
+          if: {
+            properties: { show_details: { const: 'yes' } },
+            required: ['show_details'],
+          },
+          then: {
+            properties: {
+              details: {
+                properties: {
+                  attachment: {
+                    'x-jsf-presentation': { inputType: 'file' },
+                  },
+                },
+                required: ['attachment'],
+              },
+            },
+          },
+        },
+      ],
+    };
+    const { engine, file, readBase64 } = fileSubmission();
+    engine.sync(conditionalFileSchema, { show_details: 'no' });
+
+    const fileListLike = {
+      0: file,
+      length: 1,
+      *[Symbol.iterator]() {
+        yield file;
+      },
+    };
+
+    const singleValidation = await engine.validate({
+      show_details: 'yes',
+      details: { attachment: file },
+    });
+    engine.sync(conditionalFileSchema, { show_details: 'no' });
+    const iterableSettled = await engine.settle({
+      show_details: 'yes',
+      details: { attachment: fileListLike },
+    });
+
+    expect(singleValidation?.errors).toEqual({});
+    expect(iterableSettled?.errors).toEqual({});
+    expect(readBase64).not.toHaveBeenCalled();
+
+    expect(
+      await iterableSettled?.parse({
+        show_details: 'yes',
+        details: { attachment: fileListLike },
+      }),
+    ).toEqual({
+      show_details: 'yes',
+      details: { attachment: [{ name: 'new.txt', content: 'YWJj' }] },
+    });
+    expect(readBase64).toHaveBeenCalledExactlyOnceWith(file);
+  });
+
+  it('detaches the validated snapshot so later caller mutations do not alter parse()', async () => {
+    const conditionalNoteSchema = {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        show_note: {
+          title: 'Show note',
+          type: 'string',
+          oneOf: [
+            { const: 'yes', title: 'Yes' },
+            { const: 'no', title: 'No' },
+          ],
+          'x-jsf-presentation': { inputType: 'radio' },
+        },
+      },
+      allOf: [
+        {
+          if: {
+            properties: { show_note: { const: 'yes' } },
+            required: ['show_note'],
+          },
+          then: {
+            properties: {
+              note: {
+                title: 'Note',
+                type: 'string',
+              },
+            },
+          },
+        },
+      ],
+    };
+    const { engine } = fileSubmission();
+    engine.sync(conditionalNoteSchema, { show_note: 'no' });
+
+    const mutableInput = { show_note: 'yes', note: 'A note' };
+    const validation = await engine.validate(mutableInput);
+    mutableInput.show_note = 'no';
+
+    expect(
+      await validation?.parse({ show_note: 'yes', note: 'A note' }),
+    ).toEqual({
+      show_note: 'yes',
+      note: 'A note',
+    });
   });
 
   it('parses a replaced validation with the fields that checked its values', async () => {

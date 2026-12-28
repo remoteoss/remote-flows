@@ -2,7 +2,9 @@ import equal from 'fast-deep-equal';
 import { shouldForceLockedDefault } from './fieldHelpers';
 import { toFieldNodes } from './fieldTree';
 import type { FieldMeta, FieldNode } from './fieldTree';
+import { convertLockedFileDefaults, normalizeFileSelections } from './files';
 import { getInitialValues, parseJSFToValidate } from './form';
+import type { FileConverter } from './form';
 import {
   buildHeadlessForm,
   parseValuesForValidation,
@@ -20,6 +22,7 @@ type JsfFields = Parameters<typeof getInitialValues>[0];
 type FormErrors = Record<string, unknown>;
 
 export type FormEngineOptions = HeadlessFormOptions & {
+  convertFiles?: FileConverter;
   isDevMode?: boolean;
 };
 
@@ -67,11 +70,6 @@ type ForcedValue = {
 const pathKey = (path: Path) => path.join('.');
 
 const passthroughFiles = async (files: unknown) => files;
-
-const parseWith = (fields: JsfFields) => (values: Values) =>
-  parseJSFToValidate(values, fields, {
-    convertFiles: passthroughFiles,
-  });
 
 const nodesFrom = (form: JSONSchemaFormResultWithFieldsets) =>
   toFieldNodes(
@@ -193,11 +191,89 @@ function collectFieldStates(
   return states;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Symbol.iterator in value) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function cloneValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(cloneValue);
+  }
+  if (isPlainObject(value)) {
+    const copy: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      copy[key] = cloneValue(entry);
+    }
+    return copy;
+  }
+  return value;
+}
+
+function cloneValues(values: Values): Values {
+  return cloneValue(values) as Values;
+}
+
 export function createFormEngine(options?: FormEngineOptions): FormEngine {
-  const controller = createHeadlessFormController();
-  const { isDevMode = true, ...headlessOptions } = options ?? {};
+  const { convertFiles, isDevMode = true, ...headlessOptions } = options ?? {};
+  const controller = createHeadlessFormController({ convertFiles });
   const syncOptions: HeadlessFormOptions | undefined =
     Object.keys(headlessOptions).length > 0 ? headlessOptions : undefined;
+  const fieldsForValues = (activeSchema: Schema, values: Values): JsfFields => {
+    const candidateForm = buildHeadlessForm(
+      activeSchema,
+      'buildOnce',
+      values,
+      syncOptions,
+    );
+    candidateForm.handleValidation(
+      withFieldsetObjects(values, candidateForm.fields),
+    );
+    return candidateForm.fields as unknown as JsfFields;
+  };
+  const validationValues = (activeSchema: Schema, values: Values) =>
+    convertFiles
+      ? normalizeFileSelections(values, fieldsForValues(activeSchema, values))
+      : values;
+  const parseWith = (fields: JsfFields) => async (values: Values) => {
+    const parsed = await parseJSFToValidate(values, fields, {
+      convertFiles: convertFiles ?? passthroughFiles,
+    });
+    return convertFiles
+      ? convertLockedFileDefaults(parsed, fields, convertFiles)
+      : parsed;
+  };
+  const parseForSnapshot =
+    (activeSchema: Schema, snapshotValues: Values) =>
+    async (values: Values) => {
+      const seedForm = buildHeadlessForm(
+        activeSchema,
+        'buildOnce',
+        snapshotValues,
+        syncOptions,
+      );
+      const parsedSnapshot = await parseValuesForValidation(
+        seedForm,
+        'buildOnce',
+        validationValues(activeSchema, snapshotValues),
+        passthroughFiles,
+      );
+      const snapshotForm = equal(parsedSnapshot, snapshotValues)
+        ? seedForm
+        : buildHeadlessForm(
+            activeSchema,
+            'buildOnce',
+            parsedSnapshot,
+            syncOptions,
+          );
+      snapshotForm.handleValidation(
+        withFieldsetObjects(parsedSnapshot, snapshotForm.fields),
+      );
+      return parseWith(snapshotForm.fields as unknown as JsfFields)(values);
+    };
   let currentSchema: Schema | undefined;
   let currentForm: ReturnType<typeof controller.getForm> = null;
   let settleRun = 0;
@@ -227,7 +303,15 @@ export function createFormEngine(options?: FormEngineOptions): FormEngine {
     },
     validate: async (values) => {
       settleRun += 1;
-      const outcome = await controller.validate(values);
+      const form = controller.getForm();
+      const activeSchema = currentSchema;
+      if (!form || !activeSchema) {
+        return null;
+      }
+      const snapshotValues = cloneValues(values);
+      const outcome = await controller.validate(
+        validationValues(activeSchema, snapshotValues),
+      );
       if (!outcome) {
         return null;
       }
@@ -235,7 +319,9 @@ export function createFormEngine(options?: FormEngineOptions): FormEngine {
       return {
         errors: result.formErrors ?? {},
         isCurrent: outcome.isCurrent,
-        parse: outcome.parse,
+        parse: convertFiles
+          ? parseForSnapshot(activeSchema, snapshotValues)
+          : outcome.parse,
       };
     },
     settle: async (initialValues) => {
@@ -247,7 +333,8 @@ export function createFormEngine(options?: FormEngineOptions): FormEngine {
       const run = ++settleRun;
       let nodes: FieldNode[] = [];
       let maxPasses = 1;
-      let currentValues = initialValues;
+      const initialSnapshot = cloneValues(initialValues);
+      let currentValues = initialSnapshot;
       let isCurrent = true;
       const forcedByKey = new Map<string, Path>();
 
@@ -260,7 +347,7 @@ export function createFormEngine(options?: FormEngineOptions): FormEngine {
         errors,
         forcedPaths: [...forcedByKey.values()].filter(
           (path) =>
-            !equal(getIn(initialValues, path), getIn(currentValues, path)),
+            !equal(getIn(initialSnapshot, path), getIn(currentValues, path)),
         ),
         isCurrent,
         parse,
@@ -276,7 +363,7 @@ export function createFormEngine(options?: FormEngineOptions): FormEngine {
         const parsedValues = await parseValuesForValidation(
           seedForm,
           'buildOnce',
-          currentValues,
+          validationValues(activeSchema, currentValues),
           passthroughFiles,
         );
         const isolatedForm = equal(parsedValues, currentValues)
@@ -307,7 +394,10 @@ export function createFormEngine(options?: FormEngineOptions): FormEngine {
           run === settleRun &&
           activeForm === controller.getForm()
         ) {
-          const outcome = await controller.validate(currentValues);
+          const snapshotValues = cloneValues(currentValues);
+          const outcome = await controller.validate(
+            validationValues(activeSchema, snapshotValues),
+          );
           const isStillCurrent =
             Boolean(outcome?.isCurrent) &&
             run === settleRun &&
@@ -315,7 +405,9 @@ export function createFormEngine(options?: FormEngineOptions): FormEngine {
           if (outcome && isStillCurrent) {
             errors =
               (outcome.result as { formErrors?: FormErrors }).formErrors ?? {};
-            parse = outcome.parse;
+            parse = convertFiles
+              ? parseForSnapshot(activeSchema, snapshotValues)
+              : outcome.parse;
             nodes = nodesFrom(activeForm);
           } else {
             isCurrent = false;

@@ -14,6 +14,7 @@ import {
   BrowserTestingModule,
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
+import userEvent from '@testing-library/user-event';
 // oxlint-disable-next-line no-restricted-imports -- Angular tests build real engine descriptors directly; this package has no useHeadlessForm wrapper.
 import { createHeadlessForm } from '@remoteoss/remote-flows-core';
 import { controlState, SERVER_ERROR } from './control-state';
@@ -62,6 +63,28 @@ const nameAndRoleSchema = {
     name: { title: 'Name', type: 'string' },
     role: { title: 'Role', type: 'string' },
   },
+};
+
+const fileSchema = {
+  type: 'object',
+  'x-rmt-meta': { jsfVersion: '1' },
+  properties: {
+    details: {
+      title: 'Details',
+      type: 'object',
+      'x-jsf-presentation': { inputType: 'fieldset' },
+      properties: {
+        ...nameSchema.properties,
+        attachment: {
+          title: 'Attachment',
+          type: 'array',
+          'x-jsf-presentation': { inputType: 'file' },
+        },
+      },
+      required: ['name', 'attachment'],
+    },
+  },
+  required: ['details'],
 };
 
 const money = (title: string) => ({
@@ -360,6 +383,125 @@ afterEach(() => TestBed.resetTestingModule());
 afterAll(() => TestBed.resetTestEnvironment());
 
 describe('createFormStore', () => {
+  it('reads only the submitted file when validation is superseded and projects the uploaded reference', async () => {
+    const uploaded = { name: ' saved.txt ', id: 'saved', sub_type: 'contract' };
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(fileSchema),
+        defaultValues: { details: { name: ' Ada ', attachment: [uploaded] } },
+      }),
+    );
+    TestBed.tick();
+    const details = fieldsetField(
+      store.fields().find((view) => view.key === 'details'),
+    );
+    const attachment = leafControl(
+      details.children.find((view) => view.key === 'details.attachment'),
+    );
+
+    const read = vi.spyOn(FileReader.prototype, 'readAsDataURL');
+    try {
+      const abandonedFile = new File(['old'], 'old.txt');
+      const file = new File(['abc'], ' new.txt ', { type: 'text/plain' });
+      attachment.setValue(abandonedFile);
+      const abandoned = store.validate();
+      attachment.setValue([uploaded, file]);
+
+      expect(await abandoned).toBeNull();
+      expect(await store.validate()).toEqual({});
+      expect(read).not.toHaveBeenCalled();
+
+      const submission = store.submit();
+      const latest = store.validate();
+      expect(await submission).toEqual({
+        hasErrors: false,
+        values: {
+          details: {
+            name: 'Ada',
+            attachment: [
+              { name: 'saved.txt', id: 'saved' },
+              { name: 'new.txt', content: 'YWJj' },
+            ],
+          },
+        },
+      });
+      expect(await latest).toEqual({});
+      expect(read).toHaveBeenCalledExactlyOnceWith(file);
+      expect(attachment.value).toEqual([uploaded, file]);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it.each(['File', 'FileList'])('submits a %s', async (kind) => {
+    const file = new File(['abc'], 'new.txt');
+    const input = document.createElement('input');
+    input.type = 'file';
+    await userEvent.upload(input, file);
+    const attachment = kind === 'FileList' ? input.files : file;
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(fileSchema),
+        defaultValues: { details: { name: 'Ada', attachment } },
+      }),
+    );
+    TestBed.tick();
+
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: {
+        details: {
+          name: 'Ada',
+          attachment: [{ name: 'new.txt', content: 'YWJj' }],
+        },
+      },
+    });
+  });
+
+  it.each([
+    { event: 'error', message: 'Could not read selected file.' },
+    { event: 'abort', message: 'Reading selected file was cancelled.' },
+  ])('reader $event rejects submit', async ({ event, message }) => {
+    const file = new File(['abc'], 'new.txt');
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(fileSchema),
+        defaultValues: { details: { name: 'Ada', attachment: file } },
+      }),
+    );
+    TestBed.tick();
+
+    const read = vi
+      .spyOn(FileReader.prototype, 'readAsDataURL')
+      .mockImplementation(function (this: FileReader) {
+        this.dispatchEvent(new ProgressEvent(event));
+      });
+    try {
+      await expect(store.submit()).rejects.toThrow(message);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('does not read files when submission fails validation', async () => {
+    const file = new File(['abc'], 'new.txt');
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal(fileSchema),
+        defaultValues: { details: { attachment: [file] } },
+      }),
+    );
+    TestBed.tick();
+
+    const read = vi.spyOn(FileReader.prototype, 'readAsDataURL');
+    try {
+      expect(await store.submit()).toEqual({ hasErrors: true, values: {} });
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it.each([
     { engine: 'JSF v0', meta: { jsfOldVersion: true }, rowFields: 'function' },
     { engine: 'JSF v1', meta: { jsfVersion: '1' }, rowFields: 'array' },

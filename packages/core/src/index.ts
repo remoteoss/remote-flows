@@ -22,6 +22,7 @@ export {
   resolveGroupArrayFields,
 } from './form/fieldHelpers';
 export type { GroupArrayFields } from './form/fieldHelpers';
+export { createFileConverter } from './form/files';
 export {
   arePlainValuesEqual,
   clonePlainValues,

@@ -16,6 +16,7 @@ import {
 } from '@angular/forms';
 import {
   blankRowControlValues,
+  createFileConverter,
   createFormEngine,
   getIn,
   initialFormControlValues,
@@ -44,6 +45,27 @@ import { createServerErrors, setControlError } from './server-errors';
 
 type Values = Record<string, unknown>;
 type Schema = Record<string, unknown>;
+
+const convertFiles = createFileConverter(
+  (value): value is File =>
+    typeof File !== 'undefined' && value instanceof File,
+  (file) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result !== 'string') {
+          reject(new Error('Could not read selected file.'));
+          return;
+        }
+        resolve(reader.result);
+      };
+      reader.onerror = () =>
+        reject(reader.error ?? new Error('Could not read selected file.'));
+      reader.onabort = () =>
+        reject(new Error('Reading selected file was cancelled.'));
+      reader.readAsDataURL(file);
+    }),
+);
 
 type CreateFormStoreArgs = {
   schema: Signal<Schema | undefined>;
@@ -445,7 +467,11 @@ export function createFormStore({
   onValuesChange,
   options,
 }: CreateFormStoreArgs) {
-  const engine = createFormEngine({ ...options, isDevMode: isDevMode() });
+  const engine = createFormEngine({
+    ...options,
+    convertFiles,
+    isDevMode: isDevMode(),
+  });
 
   // Bumped after each settlement (which follows every value change) and after a row is added or removed.
   // fields() reads the raw form values, which are not a signal, so this is what makes it recompute.
