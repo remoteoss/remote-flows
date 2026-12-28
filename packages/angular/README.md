@@ -31,6 +31,8 @@ To lock a pre-filled field in your UI, render it read-only or non-interactive. D
 
 For `tel` fields, import `TelInputDirective` from `@remoteoss/remote-flows-angular` and bind `[rfTelInput]="meta().options"` on your `type="tel"` input alongside `[formControl]="formControl()"`. The directive displays national digits and writes the full number to the control, for example `+61412345678` for `+61 412 345 678`. It renders no picker of its own; see [how to wire a country picker](../../docs/ANGULAR_PREVIEW.md#phone-fields).
 
+For `file` fields, write a browser `FileList`, a single `File`, or an array of `File` objects and already uploaded references (`{ name: string, id: string }`). Use an array when keeping existing attachments alongside new files. An untouched control can contain `''`; treat it as no selection. On submit, the SDK sends `{ name, id }` for each kept reference, dropping `sub_type` and any other extra properties. It sends `{ name, content }` for each new file, with base64 content and no data URL prefix. Validation while editing does not read file contents.
+
 ## Flow bags and query helpers
 
 Use the flow components, form components and submit or preview directives to compose a flow. `flow.bag` is typed as `PayrollAdminOnboardingBag` or `InvoiceScheduleBag`. Both are exported along with the component input types (`PayrollAdminOnboardingConfig` and `InvoiceScheduleConfig`) and the command result types. The flow injectors and form store are not public.
