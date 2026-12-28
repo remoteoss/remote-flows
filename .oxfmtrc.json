@@ -8,6 +8,7 @@
   "tabWidth": 2,
   "sortPackageJson": false,
   "ignorePatterns": [
+    ".pnpm-store/",
     "dist/",
     "coverage/",
     "example/playwright-report/",

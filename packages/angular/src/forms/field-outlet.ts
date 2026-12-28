@@ -62,8 +62,8 @@ export function resolveFieldComponent(
   template: `
     @if (component(); as fieldComponent) {
       <ng-container *ngComponentOutlet="fieldComponent; inputs: inputs()" />
-    } @else if (flatFieldsetChildren(); as children) {
-      @for (child of children; track child.key) {
+    } @else if (flatFieldsetChildren()) {
+      @for (child of flatFieldsetChildren(); track child.key) {
         <rf-field [view]="child" />
       }
     } @else {
