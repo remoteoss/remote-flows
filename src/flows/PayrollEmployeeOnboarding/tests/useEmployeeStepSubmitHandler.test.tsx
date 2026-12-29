@@ -13,7 +13,14 @@ beforeEach(resetFormFields);
 afterEach(() => vi.clearAllMocks());
 
 describe('useEmployeeStepSubmitHandler', () => {
-  const mockForm = { setError: vi.fn() } as unknown as UseFormReturn;
+  const setError = vi.fn();
+  const mockForm = { setError } as unknown as UseFormReturn;
+  const mutationErr = {
+    error: new Error('boom'),
+    rawError: { message: 'boom' },
+    normalizedErrors: {},
+    fieldErrors: [{ field: 'x', messages: ['bad'] }],
+  };
 
   it('calls onSubmit, bag.onSubmit, onSuccess, then advances', async () => {
     const next = vi.fn();
@@ -36,12 +43,6 @@ describe('useEmployeeStepSubmitHandler', () => {
 
   it('routes mutation-shaped errors through onError with normalized field errors, without advancing', async () => {
     const next = vi.fn();
-    const mutationErr = {
-      error: new Error('boom'),
-      rawError: { message: 'boom' },
-      normalizedErrors: {},
-      fieldErrors: [{ field: 'x', messages: ['bad'] }],
-    };
     const bagOnSubmit = vi.fn().mockRejectedValue(mutationErr);
     mockContext(buildBag({ onSubmit: bagOnSubmit, next }));
 
@@ -56,6 +57,23 @@ describe('useEmployeeStepSubmitHandler', () => {
       rawError: mutationErr.rawError,
       fieldErrors: [{ field: 'x', messages: ['bad'], userFriendlyLabel: 'x' }],
     });
+    expect(next).not.toHaveBeenCalled();
+    expect(setError).toHaveBeenCalledWith('x', {
+      type: 'server',
+      message: 'bad',
+    });
+  });
+
+  // Before migration, omitting onError also skips handleStepError and leaves the form without field errors.
+  it('does not attach server field errors or advance when onError is omitted', async () => {
+    const next = vi.fn();
+    const bagOnSubmit = vi.fn().mockRejectedValue(mutationErr);
+    mockContext(buildBag({ onSubmit: bagOnSubmit, next }));
+
+    const { result } = renderHook(() => useEmployeeStepSubmitHandler({}));
+    await result.current({}, mockForm);
+
+    expect(setError).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
 
