@@ -815,6 +815,7 @@ export function getInitialValues(
  * @param fieldsets - fields list to be wrapped in a fieldset field.
  * @param values - Values for each field.
  * @returns The fields with the fieldsets wrapped.
+ * @public
  */
 export function getFieldsWithFlatFieldsets({
   fields = [],

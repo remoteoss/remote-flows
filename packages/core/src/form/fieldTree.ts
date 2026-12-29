@@ -9,6 +9,10 @@ import {
   resolveGroupArrayFields,
 } from './fieldHelpers';
 import type { GroupArrayFields } from './fieldHelpers';
+import {
+  isFlatFieldsetVisible,
+  planFlatFieldsets,
+} from './flatFieldsetPresentation';
 import { getInitialGroupArrayRows } from './form';
 import type { JSFFieldset } from '../types';
 
@@ -108,78 +112,6 @@ const withoutDynamicProperties: ResolveField = (field) => field;
 
 const neverForced: HasForcedValue = () => false;
 
-function groupFlatFieldsets(
-  fields: JsfField[],
-  fieldsets: JSFFieldset,
-): JsfField[] {
-  const flatFieldsetsKeys = Object.keys(fieldsets);
-  if (!flatFieldsetsKeys.length) {
-    return fields;
-  }
-
-  const fieldsByName = new Map<string, JsfField>();
-  for (const field of fields) {
-    if (field.type !== 'fieldset-flat' && !fieldsByName.has(field.name)) {
-      fieldsByName.set(field.name, field);
-    }
-  }
-
-  const claimedNames = new Set<string>();
-  const wrappers: JsfField[] = [];
-
-  for (const key of flatFieldsetsKeys) {
-    const fieldset = fieldsets[key];
-    if (!fieldset || typeof fieldset !== 'object') {
-      continue;
-    }
-    const { propertiesByName, ...rest } = fieldset;
-    const childFields: JsfField[] = [];
-    if (Array.isArray(propertiesByName)) {
-      for (const name of propertiesByName) {
-        if (claimedNames.has(name)) {
-          continue;
-        }
-        const field = fieldsByName.get(name);
-        if (!field) {
-          continue;
-        }
-        claimedNames.add(name);
-        childFields.push(field);
-      }
-    }
-
-    wrappers.push({
-      ...rest,
-      name: key,
-      type: 'fieldset-flat',
-      inputType: 'fieldset-flat',
-      fields: childFields,
-      label: fieldset.title,
-    });
-  }
-
-  if (!wrappers.length) {
-    return fields;
-  }
-
-  const sorted = wrappers.reduce((accumulator, wrapper) => {
-    const next = [...accumulator];
-    const firstChild = resolveGroupArrayFields(wrapper.fields)[0];
-    const position = firstChild
-      ? accumulator.findIndex(
-          (item) =>
-            item.type !== 'fieldset-flat' && item.name === firstChild.name,
-        )
-      : accumulator.length;
-    next.splice(position === -1 ? accumulator.length : position, 0, wrapper);
-    return next;
-  }, fields);
-
-  return sorted.filter(
-    (field) => field.type === 'fieldset-flat' || !claimedNames.has(field.name),
-  );
-}
-
 function toMeta(
   field: JsfField,
   isStatement: boolean,
@@ -275,10 +207,7 @@ function buildFieldNodes(
               },
               values,
             );
-            if (isFieldSkipped(resolved)) {
-              return false;
-            }
-            return fieldsetHasVisibleContent(resolved, values, resolve);
+            return isFlatFieldsetVisible(resolved, values, resolve);
           },
           isSkipped: (values) =>
             Boolean(isFieldSkipped(resolve(flatLive(), values))),
@@ -384,13 +313,8 @@ export function toFieldNodes(
   getFields: () => JsfField[],
   fieldsets?: JSFFieldset,
 ): FieldNode[] {
-  const getInitialFields =
-    fieldsets && Object.keys(fieldsets).length > 0
-      ? () => groupFlatFieldsets(getFields(), fieldsets)
-      : getFields;
-
   return buildFieldNodes(
-    getInitialFields,
+    () => planFlatFieldsets(getFields(), fieldsets),
     getFields,
     () => ({}),
     resolveFieldDynamicProperties,

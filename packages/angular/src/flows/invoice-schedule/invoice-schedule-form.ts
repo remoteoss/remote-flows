@@ -17,7 +17,7 @@ import { injectInvoiceScheduleFlow } from './invoice-schedule-flow';
       [id]="flow.formId"
       (submit)="submit($event)"
     >
-      @for (view of flow.bag.fields(); track view.key) {
+      @for (view of flow.bag.fields(); track view.kind + ':' + view.key) {
         <rf-field [view]="view" />
       }
     </form>

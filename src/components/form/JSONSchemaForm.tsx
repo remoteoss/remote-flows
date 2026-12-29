@@ -3,9 +3,11 @@ import { useFormContext } from 'react-hook-form';
 import omit from 'lodash.omit';
 import {
   checkFieldHasForcedValue,
+  flatFieldsetKey,
   getFieldRenderType,
-  getFieldsWithFlatFieldsets,
   isFieldSkipped,
+  isFlatFieldsetVisible,
+  planFlatFieldsets,
   resolveFieldDynamicProperties,
 } from '@remoteoss/remote-flows-core';
 import { fieldsMap } from '@/src/components/form/fields/fieldsMapping';
@@ -37,18 +39,7 @@ export const JSONSchemaFormFields = ({
 }: JSONSchemaFormFieldsProps) => {
   const { setValue, watch } = useFormContext();
 
-  if (!fields || fields.length === 0) {
-    return null;
-  }
-
-  const maybeFieldWithFlatFieldsets =
-    fieldsets && fieldValues
-      ? getFieldsWithFlatFieldsets({
-          fields: fields,
-          fieldsets: fieldsets,
-          values: fieldValues,
-        })
-      : fields;
+  const presentation = planFlatFieldsets(fields ?? [], fieldsets);
 
   const wrapWithCustomWrapper = (
     content: React.ReactNode,
@@ -65,13 +56,30 @@ export const JSONSchemaFormFields = ({
 
   return (
     <>
-      {maybeFieldWithFlatFieldsets.map((field) => {
-        field = resolveFieldDynamicProperties(field, fieldValues);
+      {presentation.map((entry) => {
+        const field = resolveFieldDynamicProperties(entry, fieldValues);
 
         if (isFieldSkipped(field)) {
           return null; // Skip hidden or deprecated fields
         }
 
+        const isFlatFieldset = field.type === 'fieldset-flat';
+        const key = isFlatFieldset
+          ? flatFieldsetKey(field.name)
+          : `field:${field.name as string}`;
+        if (
+          isFlatFieldset &&
+          !isFlatFieldsetVisible(field, fieldValues ?? {})
+        ) {
+          return (
+            <JSONSchemaFormFields
+              key={key}
+              fields={field.fields}
+              components={components}
+              fieldValues={fieldValues}
+            />
+          );
+        }
         const isForcedValue = checkFieldHasForcedValue(field);
 
         if (isForcedValue) {
@@ -86,7 +94,7 @@ export const JSONSchemaFormFields = ({
               helpCenter={fieldProps.meta?.helpCenter}
             />,
             field,
-            field.name as string,
+            key,
           );
         }
 
@@ -112,7 +120,7 @@ export const JSONSchemaFormFields = ({
               <FieldExtra extra={field.extra} />
             </FormFieldNameProvider>,
             field,
-            field.name as string,
+            key,
           );
         }
 
@@ -127,7 +135,7 @@ export const JSONSchemaFormFields = ({
 
         if (!FieldComponent) {
           return (
-            <p className='error'>
+            <p className='error' key={key}>
               Field type {fieldType as string} not supported
             </p>
           );
@@ -138,11 +146,11 @@ export const JSONSchemaFormFields = ({
           return wrapWithCustomWrapper(
             <FieldComponent {...fieldProps} components={components} />,
             field,
-            field.name,
+            key,
           );
         }
 
-        if (fieldType === 'fieldset-flat') {
+        if (isFlatFieldset) {
           const fieldProps = omit(field, 'WrapperComponent');
           return wrapWithCustomWrapper(
             <FieldComponent
@@ -151,7 +159,7 @@ export const JSONSchemaFormFields = ({
               isFlatFieldset
             />,
             field,
-            field.name,
+            key,
           );
         }
 
@@ -168,7 +176,7 @@ export const JSONSchemaFormFields = ({
               <FieldExtra extra={field.extra} />
             </>,
             field,
-            field.name,
+            key,
           );
         }
 
@@ -180,7 +188,7 @@ export const JSONSchemaFormFields = ({
             component={components && components[fieldType as keyof Components]}
           />,
           field,
-          field.name as string,
+          key,
         );
       })}
     </>

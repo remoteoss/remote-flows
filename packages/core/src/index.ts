@@ -27,6 +27,7 @@ export {
   arePlainValuesEqual,
   clonePlainValues,
   enableAckFields,
+  /** @public */
   getFieldsWithFlatFieldsets,
   getInitialValues,
   getMinStartDate,
@@ -60,6 +61,11 @@ export type {
   FieldStatement,
 } from './form/fieldTree';
 export { createFormEngine } from './form/formEngine';
+export {
+  flatFieldsetKey,
+  isFlatFieldsetVisible,
+  planFlatFieldsets,
+} from './form/flatFieldsetPresentation';
 export type {
   FormEngine,
   FormEngineOptions,

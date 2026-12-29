@@ -1,3 +1,9 @@
+import {
+  flatFieldsetExpectedPayload,
+  flatFieldsetInitialValues,
+  flatFieldsetSchema,
+} from './flatFieldsetScenario';
+
 export type FormScenario = {
   name: string;
   schema: Record<string, unknown>;
@@ -115,6 +121,37 @@ export const FORM_SCENARIO_ENGINES: FormScenarioEngine[] = [
 ];
 
 export const FORM_SCENARIOS: FormScenario[] = [
+  {
+    name: 'flat fieldsets reveal conditional fields and keep forced values at flat paths',
+    schema: flatFieldsetSchema,
+    initialValues: flatFieldsetInitialValues,
+    changes: [
+      { field: 'details', value: 'ABC' },
+      { field: 'fieldset-flat:details', value: 'XYZ' },
+      { field: 'show_note', value: 'yes' },
+      { field: 'note', value: 'Approved' },
+      { field: 'other', value: 'Other' },
+      { field: 'extra_note', value: 'Extra' },
+    ],
+    expected: {
+      visibleFields: [
+        'show_note',
+        'details',
+        'fieldset-flat:details',
+        'note',
+        'currency',
+        'other',
+        'extra_note',
+      ],
+      errorFields: [],
+      hiddenFields: { locale: 'en' },
+      parsed: {
+        ...flatFieldsetExpectedPayload,
+        other: 'Other',
+        extra_note: 'Extra',
+      },
+    },
+  },
   {
     name: 'hidden fields keep forced values and can become visible inputs',
     schema: hiddenEmploymentTypeSchema,
