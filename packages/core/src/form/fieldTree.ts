@@ -90,6 +90,7 @@ type JsfField = {
   deprecated?: boolean;
   options?: FieldOption[];
   fields?: GroupArrayFields<JsfField>;
+  currency?: string;
   additionalProps?: Record<string, unknown>;
   statement?: { title?: string; description?: string; severity?: string };
   hideLabel?: boolean;
@@ -138,7 +139,11 @@ function toMeta(
     disabled: isLocked(field),
     minDate: field.minDate ?? null,
     options: field.options ?? [],
-    additionalProps: { ...inheritedProps(), ...field.additionalProps },
+    additionalProps: {
+      ...inheritedProps(),
+      ...(field.currency !== undefined && { currency: field.currency }),
+      ...field.additionalProps,
+    },
     statement: field.statement
       ? {
           title: field.statement.title ?? null,
