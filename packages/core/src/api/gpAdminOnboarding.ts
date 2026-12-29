@@ -30,6 +30,34 @@ export type GPAdminForm =
   | 'global_payroll_contract_details'
   | 'global_payroll_administrative_details';
 
+export type GPAdminSchemaVersion = number | 'latest';
+
+export type GPAdminJsonSchemaVersion = Partial<
+  Record<GPAdminForm, GPAdminSchemaVersion>
+>;
+
+export type GPAdminJsonSchemaVersionByCountry = Partial<
+  Record<string, GPAdminJsonSchemaVersion>
+>;
+
+export function resolveGPAdminJsonSchemaVersion(
+  options:
+    | {
+        jsonSchemaVersion?: GPAdminJsonSchemaVersion;
+        jsonSchemaVersionByCountry?: GPAdminJsonSchemaVersionByCountry;
+      }
+    | undefined,
+  countryCode: string | undefined,
+  form: GPAdminForm,
+): GPAdminSchemaVersion {
+  const countryVersions = countryCode
+    ? options?.jsonSchemaVersionByCountry?.[countryCode]
+    : undefined;
+  return (
+    countryVersions?.[form] ?? options?.jsonSchemaVersion?.[form] ?? 'latest'
+  );
+}
+
 type Values = Record<string, unknown>;
 
 export type GPStepError = {
@@ -203,6 +231,48 @@ export const gpFormSchemaOptions = (
     ),
 });
 
+export const gpFormSchemaOptionsWithVersion = (
+  client: Client,
+  countryCode: string,
+  form: GPAdminForm,
+  employmentId?: string,
+  jsonSchemaVersion?: GPAdminSchemaVersion,
+) => {
+  const legacyOptions = gpFormSchemaOptions(
+    client,
+    countryCode,
+    form,
+    employmentId,
+  );
+  if (jsonSchemaVersion === undefined) {
+    return legacyOptions;
+  }
+  return {
+    ...legacyOptions,
+    queryKey: [...legacyOptions.queryKey, jsonSchemaVersion] as const,
+    queryFn: () =>
+      unwrapQueryOrThrow(
+        getV1CountriesCountryCodeForm({
+          client,
+          headers: { Authorization: `` },
+          path: { country_code: countryCode, form },
+          query: {
+            employment_id: employmentId || undefined,
+            json_schema_version: jsonSchemaVersion,
+          },
+        }),
+        (body) => {
+          const schema = (body as { data?: unknown }).data;
+          return (
+            schema != null &&
+            typeof schema === 'object' &&
+            !Array.isArray(schema)
+          );
+        },
+      ),
+  };
+};
+
 type FormSchemaResponse = Awaited<
   ReturnType<typeof getV1CountriesCountryCodeForm<false>>
 >;
@@ -303,6 +373,127 @@ export const updateGPAdministrativeDetailsMutation = (client: Client) => ({
         client,
         headers: { Authorization: `` },
         path: { employment_id: employmentId },
+        body: { administrative_details: administrativeDetails },
+      }),
+    ),
+});
+
+type SchemaVersionInput = { jsonSchemaVersion?: GPAdminSchemaVersion };
+
+export const createGPEmploymentResponseMutationWithVersion = (
+  client: Client,
+  defaultVersion?: GPAdminSchemaVersion,
+) => ({
+  mutationFn: ({
+    countryCode,
+    legalEntityId,
+    basicInformation,
+    externalId,
+    jsonSchemaVersion,
+  }: CreateGPEmploymentInput & SchemaVersionInput) =>
+    unwrapOrThrow(
+      postV1Employments({
+        client,
+        headers: { Authorization: `` },
+        query: { json_schema_version: jsonSchemaVersion ?? defaultVersion },
+        body: {
+          type: 'global_payroll_employee',
+          country_code: countryCode,
+          // oxlint-disable-next-line typescript/no-deprecated
+          engaged_by_entity_slug: legalEntityId,
+          basic_information: basicInformation,
+          external_id: externalId,
+        },
+      }),
+    ),
+});
+
+export const createGPEmploymentMutationWithVersion = (
+  client: Client,
+  defaultVersion?: GPAdminSchemaVersion,
+) => ({
+  mutationFn: async (input: CreateGPEmploymentInput & SchemaVersionInput) => {
+    const response = await createGPEmploymentResponseMutationWithVersion(
+      client,
+      defaultVersion,
+    ).mutationFn(input);
+    const employmentId = (
+      response.data as { data?: { employment?: { id?: string } } } | undefined
+    )?.data?.employment?.id;
+    if (!employmentId) {
+      throw new Error('The employment was created but no id came back.');
+    }
+    return { employmentId, data: response.data };
+  },
+});
+
+export const updateGPBasicInformationMutationWithVersion = (
+  client: Client,
+  defaultVersion?: GPAdminSchemaVersion,
+) => ({
+  mutationFn: ({
+    employmentId,
+    basicInformation,
+    jsonSchemaVersion,
+  }: { employmentId: string; basicInformation: Values } & SchemaVersionInput) =>
+    unwrapOrThrow(
+      putV2EmploymentsEmploymentIdBasicInformation({
+        client,
+        headers: { Authorization: `` },
+        path: { employment_id: employmentId },
+        query: {
+          employment_basic_information_json_schema_version:
+            jsonSchemaVersion ?? defaultVersion,
+        },
+        body: { basic_information: basicInformation },
+      }),
+    ),
+});
+
+export const updateGPContractDetailsMutationWithVersion = (
+  client: Client,
+  defaultVersion?: GPAdminSchemaVersion,
+) => ({
+  mutationFn: ({
+    employmentId,
+    contractDetails,
+    jsonSchemaVersion,
+  }: { employmentId: string; contractDetails: Values } & SchemaVersionInput) =>
+    unwrapOrThrow(
+      putV2EmploymentsEmploymentIdContractDetails({
+        client,
+        headers: { Authorization: `` },
+        path: { employment_id: employmentId },
+        query: {
+          contract_details_json_schema_version:
+            jsonSchemaVersion ?? defaultVersion,
+        },
+        body: { contract_details: contractDetails },
+      }),
+    ),
+});
+
+export const updateGPAdministrativeDetailsMutationWithVersion = (
+  client: Client,
+  defaultVersion?: GPAdminSchemaVersion,
+) => ({
+  mutationFn: ({
+    employmentId,
+    administrativeDetails,
+    jsonSchemaVersion,
+  }: {
+    employmentId: string;
+    administrativeDetails: Values;
+  } & SchemaVersionInput) =>
+    unwrapOrThrow(
+      putV2EmploymentsEmploymentIdAdministrativeDetails({
+        client,
+        headers: { Authorization: `` },
+        path: { employment_id: employmentId },
+        query: {
+          administrative_details_json_schema_version:
+            jsonSchemaVersion ?? defaultVersion,
+        },
         body: { administrative_details: administrativeDetails },
       }),
     ),
