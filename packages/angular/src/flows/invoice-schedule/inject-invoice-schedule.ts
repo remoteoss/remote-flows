@@ -97,6 +97,7 @@ export function injectInvoiceSchedule({
   const store = createFormStore({
     fieldComponents: inject(FIELD_COMPONENTS, { optional: true }) ?? undefined,
     schema,
+    key: employmentId,
     defaultValues: {
       currency: '',
       periodicity: '',

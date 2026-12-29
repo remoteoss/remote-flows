@@ -2,6 +2,7 @@ import '@angular/compiler';
 import {
   Component,
   Input,
+  isSignal,
   Output,
   provideZonelessChangeDetection,
   signal,
@@ -14,6 +15,7 @@ import {
 } from '@angular/platform-browser/testing';
 import {
   focusManager,
+  injectQuery,
   provideTanStackQuery,
   type Query,
   QueryClient,
@@ -228,6 +230,7 @@ describe('Global Payroll company switching', () => {
       legalEntityId: signal('entity-override-a'),
     });
     await ready(bag);
+    expect(isSignal(bag.fields)).toBe(true);
     const previousControl = nameControl(bag);
     fillName(bag, 'Company A draft');
     expect(bag.legalEntityId()).toBe('entity-override-a');
@@ -2035,8 +2038,9 @@ describe('Global Payroll legal entity', () => {
     ]);
   });
 
-  it('does not fetch the list again when the window regains focus', async () => {
+  it('does not fetch the list or schema again when the window regains focus', async () => {
     let listRequests = 0;
+    let schemaRequests = 0;
     server.use(
       http.get(
         'https://gateway.test/v1/companies/:companyId/legal-entities',
@@ -2045,30 +2049,41 @@ describe('Global Payroll legal entity', () => {
           return HttpResponse.json({ data: { legal_entities: [] } });
         },
       ),
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_basic_information',
+        () => {
+          schemaRequests += 1;
+          return HttpResponse.json({ data: basicInformationSchema });
+        },
+      ),
     );
     const bag = createGPFlow();
+    let sentinelFetches = 0;
+    TestBed.runInInjectionContext(() =>
+      injectQuery(() => ({
+        queryKey: ['focus-sentinel'],
+        queryFn: async () => ++sentinelFetches,
+        refetchOnWindowFocus: 'always',
+      })),
+    );
     await ready(bag);
+    await vi.waitFor(() => expect(sentinelFetches).toBe(1));
     const client = TestBed.inject(REMOTE_CLIENT);
     const fetchedQueries: Query[] = [];
-    const focus: { handled?: () => void } = {};
-    const focusHandled = new Promise<void>((resolve) => {
-      focus.handled = resolve;
-    });
     const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
       if (event.type === 'updated' && event.action.type === 'fetch') {
         fetchedQueries.push(event.query);
-        focus.handled?.();
       }
     });
 
     focusManager.setFocused(false);
     focusManager.setFocused(true);
-    await focusHandled;
+    await vi.waitFor(() => expect(sentinelFetches).toBe(2));
     unsubscribe();
     await Promise.all(fetchedQueries.map((query) => query.promise));
 
     const fetchedKeys = fetchedQueries.map((query) => query.queryKey);
-    expect(fetchedKeys).toContainEqual(
+    expect(fetchedKeys).not.toContainEqual(
       queryKey(
         gpFormSchemaOptions(client, 'PRI', 'global_payroll_basic_information')
           .queryKey,
@@ -2078,6 +2093,7 @@ describe('Global Payroll legal entity', () => {
       queryKey(gpLegalEntitiesOptions(client, 'company-1').queryKey),
     );
     expect(listRequests).toBe(1);
+    expect(schemaRequests).toBe(1);
   });
 });
 
@@ -2426,7 +2442,7 @@ describe('Global Payroll back navigation', () => {
     expect(nameControl(bag).value).toBe('Skipped draft');
   });
 
-  it('keeps the active control, unsaved edits and server error when a window-focus refetch returns an unchanged schema', async () => {
+  it('keeps the active control, unsaved edits and server error when a schema refetch returns an unchanged schema', async () => {
     const basicWithEmailSchema = {
       type: 'object',
       'x-rmt-meta': { jsfVersion: '1' },
@@ -2472,23 +2488,13 @@ describe('Global Payroll back navigation', () => {
 
     name.setValue('Unsaved draft');
 
-    const fetchedQueries: Query[] = [];
-    const focus: { handled?: () => void } = {};
-    const focusHandled = new Promise<void>((resolve) => {
-      focus.handled = resolve;
+    const client = TestBed.inject(REMOTE_CLIENT);
+    await queryClient.refetchQueries({
+      queryKey: queryKey(
+        gpFormSchemaOptions(client, 'PRI', 'global_payroll_basic_information')
+          .queryKey,
+      ),
     });
-    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
-      if (event.type === 'updated' && event.action.type === 'fetch') {
-        fetchedQueries.push(event.query);
-        focus.handled?.();
-      }
-    });
-
-    focusManager.setFocused(false);
-    focusManager.setFocused(true);
-    await focusHandled;
-    unsubscribe();
-    await Promise.all(fetchedQueries.map((query) => query.promise));
     TestBed.tick();
 
     expect(schemaFetches).toBe(2);

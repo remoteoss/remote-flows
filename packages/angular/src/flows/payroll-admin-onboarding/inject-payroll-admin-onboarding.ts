@@ -215,7 +215,6 @@ export function injectPayrollAdminOnboarding({
     return {
       ...strictEmploymentOptions(client, id ?? ''),
       enabled: Boolean(id),
-      refetchOnWindowFocus: false,
       select: selectEmployment,
     };
   });
@@ -297,7 +296,6 @@ export function injectPayrollAdminOnboarding({
     return {
       ...gpLegalEntitiesOptions(client, requestedCompanyId),
       enabled: Boolean(requestedCompanyId),
-      refetchOnWindowFocus: false,
       select: (response: Parameters<typeof selectGPLegalEntities>[0]) => ({
         companyId: requestedCompanyId,
         entities: selectGPLegalEntities(response),
@@ -378,7 +376,7 @@ export function injectPayrollAdminOnboarding({
         gpFormSchemaOptions(client, '', 'global_payroll_basic_information')),
       enabled: options !== null,
       ...(step() === 'select_country' && employmentId()
-        ? { staleTime: Infinity, refetchOnWindowFocus: 'always' as const }
+        ? { staleTime: Infinity }
         : {}),
       select: selectGPFormSchema,
     };

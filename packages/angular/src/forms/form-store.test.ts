@@ -1,7 +1,9 @@
 import '@angular/compiler';
 import {
+  ChangeDetectionStrategy,
   Component,
   computed,
+  ErrorHandler,
   Input,
   provideZonelessChangeDetection,
   signal,
@@ -328,7 +330,7 @@ function signalInputForJit(required: boolean) {
   ];
 }
 
-function withFieldOutletJitMetadata(run: () => void) {
+function withFieldOutletJitMetadata<T>(run: () => T): T {
   const entries: Array<[unknown, Record<string, unknown>]> = [
     [FieldOutlet, { view: signalInputForJit(true) }],
     [
@@ -374,7 +376,7 @@ function withFieldOutletJitMetadata(run: () => void) {
     setClassMetadata(target as Type<unknown>, null, null, propDecorators);
   }
   try {
-    run();
+    return run();
   } finally {
     for (const { clazz, hasOwn, value } of previous) {
       if (hasOwn) {
@@ -384,6 +386,50 @@ function withFieldOutletJitMetadata(run: () => void) {
       }
     }
   }
+}
+
+function createOnPushForm(
+  args: Parameters<typeof createFormStore>[0],
+  detectChanges = true,
+) {
+  @Component({
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    template: `
+      <span [attr.data-value-for]="key()">{{ formControl().value }}</span>
+      @if (visibleError(); as error) {
+        <p role="alert" [attr.data-error-for]="key()">{{ error }}</p>
+      }
+    `,
+  })
+  class TestField extends LeafFieldComponent {}
+
+  @Component({
+    imports: [FieldOutlet],
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    template: `
+      @for (view of store.fields(); track view.key) {
+        <rf-field [view]="view" />
+      }
+    `,
+  })
+  class TestHost {
+    readonly store = createFormStore(args);
+  }
+
+  return withFieldOutletJitMetadata(() => {
+    TestBed.overrideProvider(FIELD_COMPONENTS, {
+      useValue: { text: TestField, number: TestField },
+    });
+    const fixture = TestBed.createComponent(TestHost);
+    if (detectChanges) {
+      fixture.detectChanges();
+    }
+    return {
+      fixture,
+      store: fixture.componentInstance.store,
+      element: fixture.nativeElement as HTMLElement,
+    };
+  });
 }
 
 beforeAll(() => {
@@ -401,6 +447,241 @@ afterEach(() => TestBed.resetTestingModule());
 afterAll(() => TestBed.resetTestEnvironment());
 
 describe('createFormStore', () => {
+  it('calls the change handler synchronously before the first effect and only for the current form', () => {
+    withFieldOutletJitMetadata(() => {
+      const key = signal('first');
+      const onValuesChange = vi.fn((_values: Record<string, unknown>) =>
+        key.set('second'),
+      );
+      const { fixture, store } = createOnPushForm(
+        { schema: signal(nameSchema), key, onValuesChange },
+        false,
+      );
+      const previousName = leafControl(store.fields()[0]);
+
+      previousName.setValue('Ada');
+      expect(onValuesChange.mock.calls).toEqual([[{ name: 'Ada' }]]);
+      fixture.detectChanges();
+      expect(store.rawValues()).toEqual({ name: '' });
+
+      previousName.setValue('Grace');
+      expect(onValuesChange).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('keeps the active controls and unsaved edits when the schema emits an identical copy', async () => {
+    const nickname = { type: 'string', title: 'Nickname' };
+    const initialSchema = {
+      ...nameAndRoleSchema,
+      properties: { ...nameAndRoleSchema.properties, nickname },
+    };
+    const schema = signal<Record<string, unknown>>(initialSchema);
+    let startingValues = { name: 'Ada', role: 'Old default', nickname: '' };
+    const { fixture, store, element } = createOnPushForm({
+      schema,
+      defaultValues: () => startingValues,
+    });
+    const name = leafControl(store.fields()[0]);
+    const role = leafControl(store.fields()[1]);
+    const nicknameControl = leafControl(store.fields()[2]);
+    name.setValue('Grace');
+    nicknameControl.markAsDirty();
+    nicknameControl.setValue('A');
+    nicknameControl.setValue('');
+    startingValues = {
+      name: 'New default',
+      role: 'New role',
+      nickname: 'New nickname',
+    };
+
+    schema.set(structuredClone(initialSchema));
+    await fixture.whenStable();
+
+    expect(leafControl(store.fields()[0])).toBe(name);
+    expect(leafControl(store.fields()[1])).toBe(role);
+    expect(element.querySelector('[data-value-for="name"]')?.textContent).toBe(
+      'Grace',
+    );
+    expect(store.rawValues()).toEqual({
+      name: 'Grace',
+      role: 'Old default',
+      nickname: '',
+    });
+
+    schema.set({
+      ...nameSchema,
+      properties: {
+        ...nameSchema.properties,
+        role: { type: 'integer', title: 'Role' },
+      },
+    });
+    startingValues = { name: 'New default', role: '2', nickname: '' };
+    await fixture.whenStable();
+
+    expect(leafControl(store.fields()[0])).not.toBe(name);
+    expect(store.rawValues()).toEqual({
+      name: 'New default',
+      role: '2',
+    });
+  });
+
+  it('reports a rejected background validation and validates again on the next edit', async () => {
+    const failure = new Error('Validation failed');
+    const handleError = vi.fn();
+    TestBed.overrideProvider(ErrorHandler, { useValue: { handleError } });
+    let shouldThrow = false;
+    const { store } = createOnPushForm({
+      schema: signal(nameSchema),
+      options: {
+        jsfModify: {
+          fields: {
+            name: {
+              presentation: {
+                calculateDynamicProperties: () => {
+                  if (shouldThrow) {
+                    throw failure;
+                  }
+                  return {};
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const name = leafControl(store.fields()[0]);
+    await store.validate();
+
+    shouldThrow = true;
+    name.setValue('Ada');
+    await vi.waitFor(() =>
+      expect(handleError).toHaveBeenCalledExactlyOnceWith(failure),
+    );
+
+    shouldThrow = false;
+    name.setValue('Grace');
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: { name: 'Grace' },
+    });
+  });
+
+  it('keeps an edit to a field unlocked by another edit during refresh', async () => {
+    const schema = signal(nameAndRoleSchema);
+    const { store } = createOnPushForm({
+      schema,
+      defaultValues: { role: 'locked', name: 'Default name' },
+      options: {
+        jsfModify: {
+          fields: {
+            name: {
+              presentation: {
+                calculateDynamicProperties: (
+                  values: Record<string, unknown>,
+                ) => ({ readOnly: values.role === 'locked' }),
+              },
+            },
+          },
+        },
+      },
+    });
+    leafControl(store.fields()[1]).setValue('unlocked');
+    await store.validate();
+    const name = leafControl(store.fields()[0]);
+    expect(name.enabled).toBe(true);
+    name.markAsDirty();
+    name.markAsTouched();
+    name.setValue('Edited name');
+    schema.set({ ...nameAndRoleSchema });
+    const refreshed = leafControl(store.fields()[0]);
+    expect(refreshed.value).toBe('Edited name');
+    expect(refreshed.dirty).toBe(true);
+    expect(refreshed.touched).toBe(true);
+  });
+
+  it('does not apply validation errors to a form destroyed while validation is pending', async () => {
+    const { fixture, store } = createOnPushForm(
+      { schema: signal({ ...nameSchema, required: ['name'] }) },
+      false,
+    );
+    const name = leafControl(store.fields()[0]);
+    const validation = store.validate();
+
+    fixture.destroy();
+
+    expect(await validation).toBeNull();
+    expect(await store.validate()).toBeNull();
+    expect(await store.submit()).toEqual({ hasErrors: true, values: {} });
+    expect(name.errors).toBeNull();
+    expect(store.fields()).toEqual([]);
+    expect(store.fields()).toBe(store.fields());
+  });
+
+  it('returns an invalid submission when the form is destroyed during file parsing', async () => {
+    const attachment = new File(['abc'], 'new.txt');
+    const { fixture, store } = createOnPushForm({
+      schema: signal(fileSchema),
+      defaultValues: { details: { name: 'Ada', attachment } },
+    });
+    const readAsDataURL = FileReader.prototype.readAsDataURL;
+    const read = vi
+      .spyOn(FileReader.prototype, 'readAsDataURL')
+      .mockImplementation(function (this: FileReader, file) {
+        readAsDataURL.call(this, file);
+        fixture.destroy();
+      });
+    try {
+      expect(await store.submit()).toEqual({ hasErrors: true, values: {} });
+      expect(read).toHaveBeenCalledExactlyOnceWith(attachment);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('updates a touched error when its control is disabled and enabled without group value events', async () => {
+    const { fixture, store, element } = createOnPushForm({
+      schema: signal({ ...nameAndRoleSchema, required: ['name'] }),
+      options: {
+        jsfModify: {
+          fields: {
+            name: {
+              presentation: {
+                calculateDynamicProperties: (
+                  values: Record<string, unknown>,
+                ) => ({ readOnly: values.role === 'locked' }),
+              },
+            },
+          },
+        },
+      },
+    });
+    const name = leafControl(store.fields()[0]);
+    const role = leafControl(store.fields()[1]);
+    const onGroupValue = vi.fn();
+    const subscription = name.root.valueChanges.subscribe(onGroupValue);
+    const error = () =>
+      element.querySelector('[data-error-for="name"]')?.textContent;
+
+    expect(await store.submit()).toEqual({ hasErrors: true, values: {} });
+    await fixture.whenStable();
+    const message = error();
+    expect(message).toBeTruthy();
+
+    role.setValue('locked', { emitEvent: false });
+    await store.validate();
+    await fixture.whenStable();
+    expect(name.disabled).toBe(true);
+    expect(error()).toBeUndefined();
+
+    role.setValue('unlocked', { emitEvent: false });
+    await store.validate();
+    await fixture.whenStable();
+    expect(name.enabled).toBe(true);
+    expect(error()).toBe(message);
+    expect(onGroupValue).not.toHaveBeenCalled();
+    subscription.unsubscribe();
+  });
+
   it('reads only the submitted file when validation is superseded and projects the uploaded reference', async () => {
     const uploaded = { name: ' saved.txt ', id: 'saved', sub_type: 'contract' };
     const store = TestBed.runInInjectionContext(() =>
@@ -1936,7 +2217,7 @@ describe('createFormStore', () => {
     });
   });
 
-  it('emits control.valueChanges once and marks a forced control dirty without marking it touched', async () => {
+  it('emits control.valueChanges once without marking a forced control dirty or touched', async () => {
     const store = TestBed.runInInjectionContext(() =>
       createFormStore({
         schema: signal(currencySchema),
@@ -1967,7 +2248,7 @@ describe('createFormStore', () => {
     sub?.unsubscribe();
 
     expect(emitted).toEqual(['EUR']);
-    expect(currencyControl?.dirty).toBe(true);
+    expect(currencyControl?.dirty).toBe(false);
     expect(currencyControl?.touched).toBe(false);
     expect(currencyControl?.disabled).toBe(true);
   });
@@ -2954,41 +3235,40 @@ it('keeps a nullable locked country picker array-valued after validation and res
   expect(control.value).toEqual([]);
 });
 
-it('omits untouched row pickers but submits an explicitly cleared selection', async () => {
-  const store = TestBed.runInInjectionContext(() =>
-    createFormStore({
-      schema: signal({
-        type: 'object',
-        'x-rmt-meta': { jsfVersion: '1' },
-        properties: {
-          items: {
-            title: 'Items',
-            type: 'array',
-            minItems: 1,
-            'x-jsf-presentation': { inputType: 'group-array' },
-            items: {
-              type: 'object',
-              properties: {
-                colors: {
-                  title: 'Colors',
-                  type: 'array',
-                  uniqueItems: true,
-                  items: {
-                    type: 'string',
-                    oneOf: [
-                      { const: 'red', title: 'Red' },
-                      { const: 'blue', title: 'Blue' },
-                    ],
-                  },
-                  'x-jsf-presentation': { inputType: 'select', multiple: true },
-                },
-                name: { title: 'Name', type: 'string' },
+it('keeps new rows and explicit picker clears after a schema refresh without submitting untouched pickers', async () => {
+  const schema = signal({
+    type: 'object',
+    'x-rmt-meta': { jsfVersion: '1' },
+    properties: {
+      items: {
+        title: 'Items',
+        type: 'array',
+        minItems: 1,
+        'x-jsf-presentation': { inputType: 'group-array' },
+        items: {
+          type: 'object',
+          properties: {
+            colors: {
+              title: 'Colors',
+              type: 'array',
+              uniqueItems: true,
+              items: {
+                type: 'string',
+                oneOf: [
+                  { const: 'red', title: 'Red' },
+                  { const: 'blue', title: 'Blue' },
+                ],
               },
+              'x-jsf-presentation': { inputType: 'select', multiple: true },
             },
+            name: { title: 'Name', type: 'string', default: '' },
           },
         },
-      }),
-    }),
+      },
+    },
+  });
+  const store = TestBed.runInInjectionContext(() =>
+    createFormStore({ schema }),
   );
   TestBed.tick();
   const items = () => {
@@ -3001,17 +3281,20 @@ it('omits untouched row pickers but submits an explicitly cleared selection', as
 
   items().add();
 
-  const picker = leafControl(
-    items().rows[1].fields.find((field) => field.meta.name === 'colors'),
-  );
-  expect(picker.value).toEqual([]);
+  const picker = () =>
+    leafControl(
+      items().rows[1].fields.find((field) => field.meta.name === 'colors'),
+    );
+  expect(picker().value).toEqual([]);
+  schema.update((current) => ({ ...current }));
   expect(await store.submit()).toEqual({
     hasErrors: false,
     values: { items: [{}, {}] },
   });
 
-  picker.setValue(['blue']);
-  picker.setValue([]);
+  picker().setValue(['blue']);
+  picker().setValue([]);
+  schema.update((current) => ({ ...current }));
   expect(await store.submit()).toEqual({
     hasErrors: false,
     values: { items: [{}, { colors: [] }] },
