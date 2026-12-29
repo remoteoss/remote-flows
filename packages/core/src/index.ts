@@ -186,6 +186,12 @@ export {
   GP_ADMIN_FORM_BY_STEP,
   shouldSkipGPCountrySelection,
 } from './domains/gp-admin-onboarding/steps';
+export {
+  createGPAdminStepState,
+  getGPAdminDraft,
+  getGPAdminSchemaRequest,
+  reduceGPAdminStep,
+} from './domains/gp-admin-onboarding/stepReducer';
 export { buildGPSelectCountrySchema } from './domains/gp-admin-onboarding/selectCountrySchema';
 export {
   buildCreateInvoiceSchedulePayload,

@@ -23,6 +23,7 @@ import {
   buildGPAdminSteps,
   gpFormSchemaOptions,
   gpLegalEntitiesOptions,
+  RequestError,
 } from '@remoteoss/remote-flows-core';
 import * as stepState from '@/packages/core/src/steps/stepState';
 import { server } from '@/src/tests/server';
@@ -327,7 +328,7 @@ describe('Global Payroll company switching', () => {
 });
 
 describe('Global Payroll resume employment', () => {
-  it('starts on contract_details with the employment schema and cannot go back to country selection', async () => {
+  it('starts on contract_details with the employment schema and cannot navigate to country selection', async () => {
     const creates = acceptEmployment();
     const schemas: { form: string; employmentId: string | null }[] = [];
     server.use(
@@ -360,6 +361,12 @@ describe('Global Payroll resume employment', () => {
     TestBed.tick();
 
     expect(bag.step()).toBe('contract_details');
+    bag.goToStep('select_country');
+    TestBed.tick();
+    expect(bag.step()).toBe('contract_details');
+    expect(schemas.map(({ form }) => form)).toEqual([
+      'global_payroll_contract_details',
+    ]);
     expect(creates).toEqual([]);
   });
 
@@ -744,22 +751,35 @@ describe('Global Payroll resume employment', () => {
 });
 
 describe('Global Payroll submit', () => {
-  it.each(['contract_details', 'administrative_details', 'invite'] as const)(
-    'skips submit on %s without an employment',
-    async (step) => {
-      const bag = createGPFlow();
-      await ready(bag);
-      bag.goToStep(step);
+  it('does not move to employment forms before the employment is created', async () => {
+    const bag = createGPFlow();
+    await ready(bag);
 
-      await expect(bag.submit()).resolves.toEqual({
-        status: 'skipped',
-        reason: 'missing-employment',
-        action: 'submit',
-        step,
-        employmentId: null,
-      });
-    },
-  );
+    for (const navigate of [
+      bag.next,
+      () => bag.goToStep('contract_details'),
+      () => bag.goToStep('administrative_details'),
+    ]) {
+      navigate();
+      TestBed.tick();
+      expect(bag.step()).toBe('select_country');
+      expect(bag.isLoading()).toBe(false);
+    }
+  });
+
+  it('skips submit on invite without an employment', async () => {
+    const bag = createGPFlow();
+    await ready(bag);
+    bag.goToStep('invite');
+
+    await expect(bag.submit()).resolves.toEqual({
+      status: 'skipped',
+      reason: 'missing-employment',
+      action: 'submit',
+      step: 'invite',
+      employmentId: null,
+    });
+  });
 
   it('returns invalid and sends nothing when a required field is missing', async () => {
     const requests = acceptEmployment();
@@ -1205,6 +1225,10 @@ describe('Global Payroll submit', () => {
 
     const submitting = bag.submit();
     amount.setValue(999.99);
+    snapshot.mockClear();
+    bag.next();
+    expect(bag.step()).toBe('invite');
+    expect(snapshot).not.toHaveBeenCalled();
     bag.goToStep('select_country');
     TestBed.tick();
     await vi.waitFor(() => expect(pending.respond).toBeDefined());
@@ -2060,6 +2084,16 @@ describe('Global Payroll legal entity', () => {
 describe('Global Payroll back navigation', () => {
   it('restores the typed name on select_country when going back from contract_details', async () => {
     acceptEmployment();
+    const basicSchemaRequests: string[] = [];
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_basic_information',
+        ({ request }) => {
+          basicSchemaRequests.push(request.url);
+          return HttpResponse.json({ data: basicInformationSchema });
+        },
+      ),
+    );
     const bag = createGPFlow();
     await ready(bag);
     fillName(bag, 'Ada Lovelace');
@@ -2072,6 +2106,19 @@ describe('Global Payroll back navigation', () => {
     await ready(bag);
 
     expect(nameControl(bag).value).toBe('Ada Lovelace');
+    expect(basicSchemaRequests).toEqual([
+      'https://gateway.test/v1/countries/PRI/global_payroll_basic_information',
+    ]);
+    expect(
+      queryClient.getQueryState(
+        queryKey([
+          'gp-form-schema',
+          'PRI',
+          'global_payroll_basic_information',
+          undefined,
+        ]),
+      ),
+    ).toMatchObject({ status: 'success', fetchStatus: 'idle' });
   });
 
   it('updates basic information with PUT instead of creating a second employment when resubmitting select_country after back', async () => {
@@ -2487,21 +2534,17 @@ describe('Global Payroll back navigation', () => {
     expect(nameControl(bag).value).toBe('Ada Lovelace');
   });
 
-  it('clears loadError when moving to invite after select_country schema fails to load', async () => {
+  it('clears loadError when moving to invite after receiving a null basic information schema', async () => {
     server.use(
       http.get(
         'https://gateway.test/v1/countries/:countryCode/global_payroll_basic_information',
-        () =>
-          HttpResponse.json(
-            { message: 'Basic schema unavailable' },
-            { status: 500 },
-          ),
+        () => HttpResponse.json(null),
       ),
     );
     const bag = createGPFlow();
     await vi.waitFor(() => {
       TestBed.tick();
-      expect(bag.loadError()).not.toBeNull();
+      expect(bag.loadError()).toBeInstanceOf(RequestError);
       expect(bag.isLoading()).toBe(false);
     });
 
@@ -2803,6 +2846,7 @@ describe('Global Payroll country picker', () => {
     expect(picker.value).toBe('');
     picker.setValue('PRT');
     await ready(bag);
+    await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(bag.countryCode()).toBe('PRT');
     expect(fieldControl(bag, 'tax_identification_number').value).toBe('');
   });
@@ -2813,7 +2857,7 @@ describe('Global Payroll country picker', () => {
     await ready(bag);
     fieldControl(bag, 'country_code').setValue('PRT');
     await ready(bag);
-    expect(basicSchemaEmployments).toContain('employment-a');
+    expect(basicSchemaEmployments).toEqual([null]);
 
     employmentId.set('employment-b');
     await ready(bag);
@@ -2822,7 +2866,7 @@ describe('Global Payroll country picker', () => {
     expect(bag.countryCode()).toBeUndefined();
     expect(bag.fields().map((field) => field.key)).toEqual(['country_code']);
     expect(fieldControl(bag, 'country_code').value).toBe('');
-    expect(basicSchemaEmployments).not.toContain('employment-b');
+    expect(basicSchemaEmployments).toEqual([null]);
   });
 
   it('resumes on contract details with a prefilled country', async () => {
@@ -2841,7 +2885,85 @@ describe('Global Payroll country picker', () => {
     expect(bag.step()).toBe('contract_details');
   });
 
-  it('hides Back to country selection after saving a resumed flow', async () => {
+  it('keeps the resumed form when clearing an explicit country with a different prefilled country', async () => {
+    const countries: string[] = [];
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_contract_details',
+        ({ params }) => {
+          countries.push(String(params.countryCode));
+          return HttpResponse.json({ data: basicInformationSchema });
+        },
+      ),
+    );
+    const countryCode = signal<string | undefined>('PRT');
+    const employmentId = signal('employment-existing');
+    const bag = createGPFlow({
+      countryCode,
+      employmentId,
+      initialValues: signal({ basic_information: { country_code: 'ESP' } }),
+    });
+    await ready(bag);
+    const name = nameControl(bag);
+    const form = name.root;
+    name.setValue('Unsaved contract');
+
+    countryCode.set(undefined);
+    TestBed.tick();
+    expect(bag.countryCode()).toBe('PRT');
+    expect(bag.step()).toBe('contract_details');
+    expect(bag.isLoading()).toBe(false);
+    expect(nameControl(bag).root).toBe(form);
+    expect(nameControl(bag)).toBe(name);
+    expect(name.value).toBe('Unsaved contract');
+    expect(countries).toEqual(['PRT']);
+
+    employmentId.set('employment-next');
+    await ready(bag);
+    expect(bag.countryCode()).toBe('ESP');
+    expect(countries).toEqual(['PRT', 'ESP']);
+  });
+
+  it('resumes the contract step when the partner country arrives after the employment ID', async () => {
+    const countryCode = signal<string | undefined>(undefined);
+    const bag = createGPFlow({
+      countryCode,
+      employmentId: signal('employment-existing'),
+    });
+    await ready(bag);
+    expect(bag.step()).toBe('select_country');
+
+    countryCode.set('PRT');
+    await ready(bag);
+    expect(bag.step()).toBe('contract_details');
+    expect(basicSchemaRequests).toEqual([]);
+    const name = nameControl(bag);
+    name.setValue('Unsaved contract');
+
+    countryCode.set(undefined);
+    TestBed.tick();
+    expect(bag.step()).toBe('contract_details');
+    expect(bag.countryCode()).toBe('PRT');
+    expect(bag.isLoading()).toBe(false);
+    expect(bag.loadError()).toBeNull();
+    expect(nameControl(bag)).toBe(name);
+    expect(name.value).toBe('Unsaved contract');
+    expect(
+      queryClient
+        .getQueryCache()
+        .find({
+          queryKey: queryKey([
+            'gp-form-schema',
+            'PRT',
+            'global_payroll_contract_details',
+            'employment-existing',
+          ]),
+        })
+        ?.isActive(),
+    ).toBe(true);
+  });
+
+  it('can return to a picked country on a resumed flow until basic information is saved', async () => {
     const creates = acceptEmployment();
     const updates: { id: string; body: unknown }[] = [];
     server.use(
@@ -2866,6 +2988,12 @@ describe('Global Payroll country picker', () => {
     expect(bag.step()).toBe('select_country');
     fillName(bag);
     fieldControl(bag, 'tax_identification_number').setValue('1234');
+
+    bag.goToStep('invite');
+    expect(bag.step()).toBe('invite');
+    bag.goToStep('select_country');
+    await ready(bag);
+    expect(nameControl(bag).value).toBe('Example');
 
     await bag.submit();
     await ready(bag);
