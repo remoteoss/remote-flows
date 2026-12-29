@@ -26,6 +26,7 @@ const getInitialStep = <T extends string>(steps: Record<T, Step<T>>) => {
 export const useStepState = <T extends string, Fields = FieldValues>(
   getSteps: () => Record<T, Step<T>>,
   onStepChange?: (step: Step<T>) => void,
+  { preserveDraftOnJump = false } = {},
 ) => {
   const steps = useMemo(getSteps, [getSteps]);
   const stepKeys = Object.keys(steps) as Array<keyof typeof steps>;
@@ -60,6 +61,32 @@ export const useStepState = <T extends string, Fields = FieldValues>(
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  function moveToStep(step: Step<T>) {
+    // Captured before setFieldValues({}) below clears it: both updates
+    // land in the same render, and fieldValuesRef.current would already
+    // reflect the cleared value by the time the setStepState updater runs.
+    const capturedFieldValues = fieldValuesRef.current;
+    setStepState((previousState) => {
+      const currentStepName = previousState.currentStep.name;
+      const previousValues = previousState.values?.[currentStepName];
+      const hasCapturedValues =
+        Object.keys(capturedFieldValues as object).length > 0;
+
+      return {
+        ...previousState,
+        currentStep: step,
+        values: {
+          ...previousState.values,
+          [currentStepName]: hasCapturedValues
+            ? { ...previousValues, ...capturedFieldValues }
+            : previousValues,
+        } as { [key in T]: Fields },
+      };
+    });
+    onStepChange?.(step);
+    setFieldValues({} as Fields);
+  }
+
   function nextStep() {
     const { index } = stepState.currentStep;
     const stepValues = Object.values<Step<T>>(resolveSteps());
@@ -68,29 +95,7 @@ export const useStepState = <T extends string, Fields = FieldValues>(
     );
 
     if (nextStep) {
-      // Captured before setFieldValues({}) below clears it: both updates
-      // land in the same render, and fieldValuesRef.current would already
-      // reflect the cleared value by the time the setStepState updater runs.
-      const capturedFieldValues = fieldValuesRef.current;
-      setStepState((previousState) => {
-        const currentStepName = previousState.currentStep.name;
-        const previousValues = previousState.values?.[currentStepName as T];
-        const hasCapturedValues =
-          Object.keys(capturedFieldValues as object).length > 0;
-
-        return {
-          ...previousState,
-          currentStep: nextStep,
-          values: {
-            ...previousState.values,
-            [currentStepName]: hasCapturedValues
-              ? { ...previousValues, ...capturedFieldValues }
-              : previousValues,
-          } as { [key in T]: Fields },
-        };
-      });
-      onStepChange?.(nextStep);
-      setFieldValues({} as Fields);
+      moveToStep(nextStep);
     }
   }
 
@@ -102,30 +107,16 @@ export const useStepState = <T extends string, Fields = FieldValues>(
       .find((step) => step.index < index && step.visible !== false);
 
     if (previousStep) {
-      const capturedFieldValues = fieldValuesRef.current;
-      setStepState((previousState) => {
-        const currentStepName = previousState.currentStep.name;
-        const previousValues = previousState.values?.[currentStepName as T];
-        const hasCapturedValues =
-          Object.keys(capturedFieldValues as object).length > 0;
-
-        return {
-          ...previousState,
-          currentStep: previousStep,
-          values: {
-            ...previousState.values,
-            [currentStepName]: hasCapturedValues
-              ? { ...previousValues, ...capturedFieldValues }
-              : previousValues,
-          } as { [key in T]: Fields },
-        };
-      });
-      onStepChange?.(previousStep);
-      setFieldValues({} as Fields);
+      moveToStep(previousStep);
     }
   }
 
   function goToStep(step: T) {
+    if (preserveDraftOnJump && step !== stepState.currentStep.name) {
+      moveToStep(resolveSteps()[step]);
+      return;
+    }
+
     setStepState((previousState) => ({
       ...previousState,
       currentStep: resolveSteps()[step],

@@ -23,7 +23,11 @@ type UseHeadlessFormArgs = {
   schema: Schema | undefined;
   options?: HeadlessFormOptions;
 } & (
-  | { strategy: 'buildOnce'; initialValues?: FieldValues }
+  | {
+      strategy: 'buildOnce';
+      initialValues?: FieldValues;
+      allowInvalidSchema?: boolean;
+    }
   | { strategy: 'rebuild'; values: FieldValues }
 );
 
@@ -62,14 +66,6 @@ export function useHeadlessForm(args: UseHeadlessFormArgs): HeadlessForm {
     return buildHeadlessForm(schema, 'rebuild', rebuildValues, rebuildOptions);
   }, [isBuildOnce, schema, rebuildValues, rebuildOptions]);
 
-  const form = isBuildOnce
-    ? controller.sync({
-        schema,
-        options,
-        initialValues: args.initialValues,
-      })
-    : rebuildForm;
-
   const rebuildHandleValidation = useCallback(
     async (nextValues: FieldValues) => {
       if (!rebuildForm || !schema) {
@@ -94,6 +90,20 @@ export function useHeadlessForm(args: UseHeadlessFormArgs): HeadlessForm {
   );
 
   if (isBuildOnce) {
+    let form: HeadlessForm['form'];
+    try {
+      form = controller.sync({
+        schema,
+        options,
+        initialValues: args.initialValues,
+      });
+    } catch (error) {
+      if (!args.allowInvalidSchema) {
+        throw error;
+      }
+      form = controller.sync({ schema: undefined });
+    }
+
     return {
       form,
       handleValidation: controller.handleValidation,

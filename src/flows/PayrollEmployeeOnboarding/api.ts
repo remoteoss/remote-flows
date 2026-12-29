@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { FieldValues } from 'react-hook-form';
 import {
   getV1CountriesCountryCodeForm,
   getV1EmployeeAddress,
@@ -20,12 +19,6 @@ import type {
 } from '@/src/client';
 import { Client } from '@/src/client/client';
 import { useClient } from '@/src/context';
-// oxlint-disable-next-line no-restricted-imports -- TODO: move onto useHeadlessForm, see docs/USE_HEADLESS_FORM_ROLLOUT.md
-import { createHeadlessForm } from '@/src/common/createHeadlessForm';
-import type {
-  JSONSchemaFormResultWithFieldsets,
-  JSFModify,
-} from '@/src/flows/types';
 
 export type GPEmployeeSchemaType =
   | 'global_payroll_personal_details'
@@ -37,14 +30,12 @@ export type GPEmployeeSchemaType =
 export const useGPEmployeeFormSchema = (
   countryCode: string | undefined,
   schemaType: GPEmployeeSchemaType,
-  fieldValues: FieldValues,
   queryOptions?: {
     enabled?: boolean;
     employmentId?: string;
     jurisdiction?: string;
   },
-  jsfModify?: JSFModify,
-): ReturnType<typeof useQuery<JSONSchemaFormResultWithFieldsets>> => {
+) => {
   const { client } = useClient();
   const employmentId = queryOptions?.employmentId;
   const jurisdiction = queryOptions?.jurisdiction;
@@ -80,12 +71,7 @@ export const useGPEmployeeFormSchema = (
       }
       return response;
     },
-    select: ({ data }) =>
-      createHeadlessForm(
-        (data?.data as Record<string, unknown>) || {},
-        fieldValues,
-        jsfModify ? { jsfModify } : undefined,
-      ),
+    select: ({ data }) => (data?.data as Record<string, unknown>) || {},
   });
 };
 

@@ -2,6 +2,8 @@ import { useMemo, useCallback, useState, useEffect } from 'react';
 import type { FieldValues } from 'react-hook-form';
 import { useGPOnboardingSteps } from '@/src/common/api/gpOnboarding';
 import { useEmploymentQuery } from '@/src/common/api/employment';
+import { useDeepStable } from '@/src/common/hooks';
+import { useHeadlessForm } from '@/src/common/useHeadlessForm';
 import { useStepState } from '@/src/flows/useStepState';
 import type { Step } from '@/src/flows/useStepState';
 import type {
@@ -10,7 +12,6 @@ import type {
 } from '@/src/flows/PayrollEmployeeOnboarding/types';
 import { useErrorReporting } from '@/src/components/error-handling/useErrorReporting';
 import { isMutationError, mutationToPromise } from '@/src/lib/mutations';
-import { parseJSFToValidate } from '@/src/components/form/utils';
 import {
   useGPEmployeeBankAccount,
   useGPEmployeeFederalTaxes,
@@ -89,6 +90,43 @@ const buildEmployeeSteps = ({
 
 const TAX_STEPS = ['federal_taxes', 'state_taxes'] as const;
 type TaxStepKey = (typeof TAX_STEPS)[number];
+
+type SavedStepValues = {
+  data: Record<string, unknown> | undefined;
+  isLoading: boolean;
+};
+
+function useEmployeeStepForm(
+  schema: Record<string, unknown> | undefined,
+  saved: SavedStepValues,
+  jsfModify?: JSFModify,
+) {
+  return useHeadlessForm({
+    schema: saved.isLoading ? undefined : schema,
+    initialValues: saved.data,
+    options: jsfModify ? { jsfModify } : undefined,
+    strategy: 'buildOnce',
+    allowInvalidSchema: true,
+  });
+}
+
+function useEmployeeTaxForm(
+  schemaQuery: { data: Record<string, unknown> | undefined; isError: boolean },
+  saved: SavedStepValues,
+) {
+  const schema = saved.isLoading ? undefined : schemaQuery.data;
+  const headlessForm = useHeadlessForm({
+    schema,
+    initialValues: saved.data,
+    strategy: 'buildOnce',
+    allowInvalidSchema: true,
+  });
+  return {
+    ...headlessForm,
+    isUnavailable:
+      schemaQuery.isError || (schema !== undefined && !headlessForm.form),
+  };
+}
 
 export const usePayrollEmployeeOnboarding = ({
   employmentId,
@@ -180,7 +218,9 @@ export const usePayrollEmployeeOnboarding = ({
     setStepValues,
     fieldValues,
     setFieldValues,
-  } = useStepState<EmployeeStepKey>(getSteps, onStepChange);
+  } = useStepState<EmployeeStepKey>(getSteps, onStepChange, {
+    preserveDraftOnJump: true,
+  });
 
   const currentStep = stepState.currentStep.name;
 
@@ -230,22 +270,18 @@ export const usePayrollEmployeeOnboarding = ({
   const personalDetailsSchema = useGPEmployeeFormSchema(
     countryCode,
     'global_payroll_personal_details',
-    fieldValues,
     { enabled: currentStep === 'personal_details', employmentId },
-    getPersonalDetailsJsfModify(countryCode),
   );
 
   const homeAddressSchema = useGPEmployeeFormSchema(
     countryCode,
     'address_details',
-    fieldValues,
     { enabled: currentStep === 'home_address', employmentId },
   );
 
   const bankAccountSchema = useGPEmployeeFormSchema(
     countryCode,
     'global_payroll_bank_account_details',
-    fieldValues,
     { enabled: currentStep === 'bank_account', employmentId },
   );
 
@@ -258,7 +294,6 @@ export const usePayrollEmployeeOnboarding = ({
   const federalTaxesSchema = useGPEmployeeFormSchema(
     countryCode,
     'global_payroll_federal_taxes',
-    fieldValues,
     {
       enabled: isUSA && isPostEnrollment && currentStep === 'federal_taxes',
       employmentId,
@@ -268,7 +303,6 @@ export const usePayrollEmployeeOnboarding = ({
   const stateTaxesSchema = useGPEmployeeFormSchema(
     countryCode,
     'global_payroll_state_taxes',
-    fieldValues,
     {
       enabled:
         isUSA &&
@@ -280,25 +314,40 @@ export const usePayrollEmployeeOnboarding = ({
     },
   );
 
-  const currentSchema = useMemo(() => {
-    const schemaByStep: Partial<
-      Record<EmployeeStepKey, typeof personalDetailsSchema.data>
-    > = {
-      personal_details: personalDetailsSchema.data,
-      home_address: homeAddressSchema.data,
-      bank_account: bankAccountSchema.data,
-      federal_taxes: federalTaxesSchema.data,
-      state_taxes: stateTaxesSchema.data,
-    };
-    return schemaByStep[currentStep];
-  }, [
-    currentStep,
+  const personalDetailsForm = useEmployeeStepForm(
     personalDetailsSchema.data,
+    savedPersonalDetails,
+    getPersonalDetailsJsfModify(countryCode),
+  );
+  const homeAddressForm = useEmployeeStepForm(
     homeAddressSchema.data,
+    savedHomeAddress,
+  );
+  const bankAccountForm = useEmployeeStepForm(
     bankAccountSchema.data,
-    federalTaxesSchema.data,
-    stateTaxesSchema.data,
-  ]);
+    savedBankAccount,
+  );
+  const federalTaxesForm = useEmployeeTaxForm(
+    federalTaxesSchema,
+    savedFederalTaxes,
+  );
+  const stateTaxesForm = useEmployeeTaxForm(stateTaxesSchema, savedStateTaxes);
+  const federalTaxSchemaUnavailable = federalTaxesForm.isUnavailable;
+  const stateTaxSchemaUnavailable = stateTaxesForm.isUnavailable;
+  const {
+    form,
+    handleValidation,
+    onValuesChange,
+    parseFormValues: parseStepValues,
+  } = {
+    personal_details: personalDetailsForm,
+    home_address: homeAddressForm,
+    bank_account: bankAccountForm,
+    federal_taxes: federalTaxesForm,
+    state_taxes: stateTaxesForm,
+  }[currentStep];
+  const federalTaxFields = federalTaxesForm.form?.fields;
+  const stateTaxFields = stateTaxesForm.form?.fields;
 
   // Saved tax answers come back in API units (money in cents), so they can
   // only become form defaults once the step's schema says which fields are money.
@@ -311,12 +360,9 @@ export const usePayrollEmployeeOnboarding = ({
       bank_account: savedBankAccount.data,
       federal_taxes: toEmployeeFormValues(
         savedFederalTaxes.data,
-        federalTaxesSchema.data?.fields,
+        federalTaxFields,
       ),
-      state_taxes: toEmployeeFormValues(
-        savedStateTaxes.data,
-        stateTaxesSchema.data?.fields,
-      ),
+      state_taxes: toEmployeeFormValues(savedStateTaxes.data, stateTaxFields),
     }),
     [
       savedPersonalDetails.data,
@@ -324,10 +370,34 @@ export const usePayrollEmployeeOnboarding = ({
       savedBankAccount.data,
       savedFederalTaxes.data,
       savedStateTaxes.data,
-      federalTaxesSchema.data?.fields,
-      stateTaxesSchema.data?.fields,
+      federalTaxFields,
+      stateTaxFields,
     ],
   );
+
+  const partnerValues = useDeepStable(
+    initialValues?.[currentStep] as FieldValues | undefined,
+  );
+  const savedStepValues = savedValues[currentStep];
+  const draftValues = stepState.values?.[currentStep];
+
+  useEffect(() => {
+    if (form) {
+      void onValuesChange({
+        ...partnerValues,
+        ...savedStepValues,
+        ...draftValues,
+        ...fieldValues,
+      });
+    }
+  }, [
+    form,
+    onValuesChange,
+    partnerValues,
+    savedStepValues,
+    draftValues,
+    fieldValues,
+  ]);
 
   const savedValuesQueryByStep: Partial<
     Record<EmployeeStepKey, { isLoading: boolean }>
@@ -360,7 +430,7 @@ export const usePayrollEmployeeOnboarding = ({
       if (!isPostEnrollment) {
         return 'pending_enrollment';
       }
-      if (federalTaxesSchema.isError) {
+      if (federalTaxSchemaUnavailable) {
         return 'schema_unavailable';
       }
       return null;
@@ -379,7 +449,7 @@ export const usePayrollEmployeeOnboarding = ({
       if (!isPostEnrollment) {
         return 'pending_enrollment';
       }
-      if (stateTaxesSchema.isError) {
+      if (stateTaxSchemaUnavailable) {
         return 'schema_unavailable';
       }
       return null;
@@ -400,8 +470,8 @@ export const usePayrollEmployeeOnboarding = ({
     isPostEnrollment,
     jurisdiction,
     taxSubmitFailures,
-    federalTaxesSchema.isError,
-    stateTaxesSchema.isError,
+    federalTaxSchemaUnavailable,
+    stateTaxSchemaUnavailable,
   ]);
 
   const isLoadingSchema =
@@ -448,31 +518,10 @@ export const usePayrollEmployeeOnboarding = ({
 
   // ── Form helpers ────────────────────────────────────────────────────────────
 
-  const handleValidation = useCallback(
-    async (values: FieldValues) => {
-      if (!currentSchema) {
-        return null;
-      }
-      const parsedValues = await parseJSFToValidate(
-        values,
-        currentSchema.fields,
-        { isPartialValidation: false },
-      );
-      return currentSchema.handleValidation(parsedValues);
-    },
-    [currentSchema],
-  );
-
   const parseFormValues = useCallback(
-    async (values: FieldValues): Promise<Record<string, unknown>> => {
-      if (!currentSchema) {
-        return values;
-      }
-      return parseJSFToValidate(values, currentSchema.fields, {
-        isPartialValidation: false,
-      });
-    },
-    [currentSchema],
+    async (values: FieldValues): Promise<Record<string, unknown>> =>
+      form ? parseStepValues(values) : values,
+    [form, parseStepValues],
   );
 
   /**
@@ -588,9 +637,8 @@ export const usePayrollEmployeeOnboarding = ({
     selfOnboardingSubsteps,
     taxStepsAvailability,
     refetchSteps,
-    fields: currentSchema?.fields ?? [],
-    meta: (currentSchema?.meta ??
-      {}) as JSONSchemaFormResultWithFieldsets['meta'],
+    fields: form?.fields ?? [],
+    meta: (form?.meta ?? {}) as JSONSchemaFormResultWithFieldsets['meta'],
     fieldValues,
     setFieldValues,
     handleValidation,

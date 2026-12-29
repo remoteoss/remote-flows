@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { server } from '@/src/tests/server';
@@ -310,6 +316,36 @@ describe('PayrollEmployeeOnboardingFlow saved values', () => {
     await waitForStep('home_address');
     expect(putBodies.personal_details).toEqual({
       personal_details: savedPersonalDetails,
+    });
+  });
+
+  it('omits empty saved answers and keeps edits after a background read', async () => {
+    let saved = { given_name: 'Jane', surname: '', birthdate: null };
+    const { putBodies } = mockApi();
+    server.use(
+      http.get('*/v1/employee/personal-details', () =>
+        HttpResponse.json(employmentResponse({ personal_details: saved })),
+      ),
+    );
+    renderFlow();
+
+    const givenName = await screen.findByLabelText('Given name');
+    expect(givenName).toHaveValue('Jane');
+    expect(screen.getByLabelText('Surname')).toHaveValue('');
+    await userEvent.clear(givenName);
+    await userEvent.type(givenName, 'Janet');
+
+    saved = { ...saved, given_name: 'Refreshed name' };
+    await act(async () => {
+      await queryClient.refetchQueries();
+    });
+    expect(screen.getByLabelText('Given name')).toBe(givenName);
+    expect(givenName).toHaveValue('Janet');
+
+    await clickNext();
+    await waitForStep('home_address');
+    expect(putBodies.personal_details).toEqual({
+      personal_details: { given_name: 'Janet' },
     });
   });
 
