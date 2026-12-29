@@ -24,6 +24,7 @@ import {
   gpLegalEntitiesOptions,
   gpOnboardingStepsOptions,
   inviteGPEmployeeMutation,
+  type NormalizedFieldError,
   omitUnsetSavedValues,
   selectDefaultGPLegalEntityId,
   selectEmployment,
@@ -56,8 +57,6 @@ import type {
   PayrollAdminOnboardingResult,
   PayrollAdminStep,
 } from './types';
-
-type FormSchema = ReturnType<typeof selectGPFormSchema>;
 
 type WriteTarget = {
   companyId: string;
@@ -397,7 +396,11 @@ export function injectPayrollAdminOnboarding({
       countryCode: string | undefined;
       employmentId: string | null;
     },
-    { error: unknown; form?: GPAdminForm; schema?: FormSchema } | null
+    {
+      error: unknown;
+      form?: GPAdminForm;
+      isShownOnField?: (fieldError: NormalizedFieldError) => boolean;
+    } | null
   >({
     source: () => ({
       sessionKey: sessionKey(),
@@ -411,13 +414,7 @@ export function injectPayrollAdminOnboarding({
   const submitError = computed<SubmitError | null>(() => {
     const current = failure();
     return current
-      ? toGPSubmitError(
-          current.error,
-          current.form,
-          current.schema && current.schema === schema()
-            ? store.isShownOnField
-            : undefined,
-        )
+      ? toGPSubmitError(current.error, current.form, current.isShownOnField)
       : null;
   });
 
@@ -565,6 +562,9 @@ export function injectPayrollAdminOnboarding({
     pendingSessionKey.set(target.sessionKey);
     try {
       let response: PayrollAdminOnboardingResult;
+      let showServerErrors: Awaited<
+        ReturnType<typeof store.submit>
+      >['showServerErrors'];
       try {
         if (submittedStep === 'select_country') {
           const rawCountry = countryFromValues(submittedValues);
@@ -573,7 +573,8 @@ export function injectPayrollAdminOnboarding({
             return { ...context, status: 'skipped', reason: 'form-changed' };
           }
         }
-        const { hasErrors, values } = await store.submit();
+        const submission = await store.submit({ trackServerErrors: true });
+        const { hasErrors, values } = submission;
         if (!isCurrentTarget(target)) {
           return {
             ...context,
@@ -600,6 +601,7 @@ export function injectPayrollAdminOnboarding({
           }
           savingCountry.set(submittedCountry);
         }
+        showServerErrors = submission.showServerErrors;
         response = await saveStep(
           submittedStep,
           values,
@@ -636,12 +638,13 @@ export function injectPayrollAdminOnboarding({
           savingCountry() && submittedInputCountry !== inputCountryCode()
             ? undefined
             : submittedSchema;
-        failure.set({ error, form: submittedForm, schema: errorSchema });
-        if (errorSchema && errorSchema === schema()) {
-          store.showServerErrors(
-            toGPSubmitError(error, submittedForm).fieldErrors,
-          );
-        }
+        const isShownOnField =
+          errorSchema && errorSchema === schema()
+            ? showServerErrors?.(
+                toGPSubmitError(error, submittedForm).fieldErrors,
+              )
+            : undefined;
+        failure.set({ error, form: submittedForm, isShownOnField });
         const result: PayrollAdminCommandFailure = {
           ...context,
           status: 'failed',

@@ -44,6 +44,10 @@ import { createServerErrors, setControlError } from './server-errors';
 
 type Values = Record<string, unknown>;
 type Schema = Record<string, unknown>;
+type IsShownOnField = (fieldError: NormalizedFieldError) => boolean;
+type ShowServerErrors = (
+  fieldErrors: readonly NormalizedFieldError[],
+) => IsShownOnField | undefined;
 
 type CreateFormStoreArgs = {
   schema: Signal<Schema | undefined>;
@@ -711,20 +715,40 @@ export function createFormStore({
     untracked(() => void validate());
   });
 
-  async function submit(): Promise<{ hasErrors: boolean; values: Values }> {
+  async function submit({ trackServerErrors = false } = {}): Promise<{
+    hasErrors: boolean;
+    values: Values;
+    showServerErrors?: ShowServerErrors;
+  }> {
     const current = form();
     if (!current) {
       return { hasErrors: false, values: {} };
     }
     current.group.markAllAsTouched();
+    const captureTargets = trackServerErrors
+      ? current.serverErrors.captureTargets()
+      : undefined;
     const settled = await settleValues(current, current.group.getRawValue());
     if (!settled) {
       return { hasErrors: true, values: {} };
     }
     const hasErrors = Object.keys(settled.errors).length > 0;
+    const apply = hasErrors ? undefined : captureTargets?.(settled);
+    const showServerErrors: ShowServerErrors | undefined =
+      apply &&
+      ((fieldErrors) => {
+        if (current !== form()) {
+          return;
+        }
+        const isShown = apply(fieldErrors, () =>
+          toFormEngineValues(current.nodes, current.group.getRawValue()),
+        );
+        return (fieldError) => current === form() && isShown(fieldError);
+      });
     return {
       hasErrors,
       values: hasErrors ? {} : await settled.parse(settled.values),
+      ...(showServerErrors && { showServerErrors }),
     };
   }
 
@@ -741,14 +765,6 @@ export function createFormStore({
     return form()?.group.getRawValue() ?? {};
   }
 
-  function isShownOnField(fieldError: NormalizedFieldError) {
-    return form()?.serverErrors.isShownOnField(fieldError) ?? false;
-  }
-
-  function showServerErrors(fieldErrors: readonly NormalizedFieldError[]) {
-    form()?.serverErrors.apply(fieldErrors);
-  }
-
   function clearServerErrors() {
     form()?.serverErrors.clear();
   }
@@ -759,8 +775,6 @@ export function createFormStore({
     submit,
     parse,
     rawValues,
-    isShownOnField,
-    showServerErrors,
     clearServerErrors,
   };
 }
