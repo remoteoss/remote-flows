@@ -9,6 +9,7 @@ import {
   toStepError,
   toSubmitError,
   unwrapOrThrow,
+  unwrapQueryOrThrow,
 } from './errors';
 
 describe('RequestError', () => {
@@ -68,6 +69,27 @@ describe('RequestError', () => {
       'Request failed with status 503',
     );
   });
+});
+
+describe('unwrapQueryOrThrow', () => {
+  it.each([
+    { data: { id: 'emp-1' }, response: { status: 503 } },
+    { error: '', response: { status: 404 } },
+    { data: null, response: { status: 200 } },
+    { data: '', response: { status: 200 } },
+    { data: {}, response: { status: 200 } },
+    { data: { id: 'emp-1' }, response: { status: 204 } },
+  ])(
+    'rejects a failure or missing result regardless of the error body',
+    async (result) => {
+      const request = unwrapQueryOrThrow(Promise.resolve(result));
+      await expect(request).rejects.toBeInstanceOf(RequestError);
+      await expect(request).rejects.toHaveProperty(
+        'status',
+        result.response.status,
+      );
+    },
+  );
 });
 
 describe('unwrapOrThrow', () => {
