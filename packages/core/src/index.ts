@@ -161,11 +161,19 @@ export {
 } from './api/onboardingCompletion';
 export {
   createGPEmploymentMutation,
+  /** @public */
+  createGPEmploymentMutationWithVersion,
   createGPEmploymentResponseMutation,
+  /** @public */
+  createGPEmploymentResponseMutationWithVersion,
   gpFormSchemaOptions,
+  /** @public */
+  gpFormSchemaOptionsWithVersion,
   gpLegalEntitiesOptions,
   gpOnboardingStepsOptions,
   inviteGPEmployeeMutation,
+  /** @public */
+  resolveGPAdminJsonSchemaVersion,
   selectDefaultGPLegalEntityId,
   selectGPCountryOptions,
   selectGPFormSchema,
@@ -175,10 +183,22 @@ export {
   toGPStepError,
   toGPSubmitError,
   updateGPAdministrativeDetailsMutation,
+  /** @public */
+  updateGPAdministrativeDetailsMutationWithVersion,
   updateGPBasicInformationMutation,
+  /** @public */
+  updateGPBasicInformationMutationWithVersion,
   updateGPContractDetailsMutation,
+  /** @public */
+  updateGPContractDetailsMutationWithVersion,
 } from './api/gpAdminOnboarding';
-export type { GPAdminForm, GPStepError } from './api/gpAdminOnboarding';
+export type {
+  GPAdminForm,
+  GPAdminJsonSchemaVersion,
+  GPAdminJsonSchemaVersionByCountry,
+  GPAdminSchemaVersion,
+  GPStepError,
+} from './api/gpAdminOnboarding';
 export type { GPOnboardingStep } from './api/gpAdminOnboarding';
 export type { GPAdminStepName } from './domains/gp-admin-onboarding/steps';
 export {

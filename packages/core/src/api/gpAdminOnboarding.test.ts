@@ -5,10 +5,15 @@ import { countriesOptions } from './countries';
 import { employmentOptions, strictEmploymentOptions } from './employment';
 import {
   createGPEmploymentMutation,
+  createGPEmploymentMutationWithVersion,
   createGPEmploymentResponseMutation,
+  createGPEmploymentResponseMutationWithVersion,
+  type GPAdminJsonSchemaVersion,
   gpFormSchemaOptions,
+  gpFormSchemaOptionsWithVersion,
   gpOnboardingStepsOptions,
   gpLegalEntitiesOptions,
+  resolveGPAdminJsonSchemaVersion,
   selectDefaultGPLegalEntityId,
   selectGPCountryOptions,
   selectGPFormSchema,
@@ -17,7 +22,10 @@ import {
   selectIsGPOnboardingComplete,
   toGPStepError,
   toGPSubmitError,
+  updateGPAdministrativeDetailsMutationWithVersion,
   updateGPBasicInformationMutation,
+  updateGPBasicInformationMutationWithVersion,
+  updateGPContractDetailsMutationWithVersion,
 } from './gpAdminOnboarding';
 
 type Recorded = { url: URL; method: string; body: unknown };
@@ -259,33 +267,126 @@ describe('selectGPFormSchema', () => {
   });
 });
 
-describe('gpFormSchemaOptions', () => {
-  it('asks for the schema without an employment before one exists', async () => {
-    const { client, requests } = fakeClient(200, { data: {} });
+describe('resolveGPAdminJsonSchemaVersion', () => {
+  const byCountry: Partial<Record<'PRI' | 'DEU', GPAdminJsonSchemaVersion>> = {
+    PRI: { global_payroll_basic_information: 'latest' },
+  };
+  const options = {
+    jsonSchemaVersion: {
+      global_payroll_basic_information: 2,
+      global_payroll_contract_details: 3,
+    },
+    jsonSchemaVersionByCountry: byCountry,
+  };
 
-    await gpFormSchemaOptions(
-      client,
-      'PRI',
-      'global_payroll_basic_information',
-    ).queryFn();
-
-    expect(requests[0].url.pathname).toBe(
-      '/v1/countries/PRI/global_payroll_basic_information',
+  it.each([
+    ['PRI', 'global_payroll_basic_information', 'latest'],
+    ['PRI', 'global_payroll_contract_details', 3],
+    ['DEU', 'global_payroll_basic_information', 2],
+    ['PRI', 'global_payroll_administrative_details', 'latest'],
+    [undefined, 'global_payroll_basic_information', 2],
+    [undefined, 'global_payroll_administrative_details', 'latest'],
+  ] as const)('resolves %s %s to %s', (countryCode, form, version) => {
+    expect(resolveGPAdminJsonSchemaVersion(options, countryCode, form)).toBe(
+      version,
     );
-    expect(requests[0].url.searchParams.has('employment_id')).toBe(false);
   });
 
-  it('passes the employment once there is one', async () => {
-    const { client, requests } = fakeClient(200, { data: {} });
+  it('defaults to latest without options', () => {
+    expect(
+      resolveGPAdminJsonSchemaVersion(
+        undefined,
+        'PRI',
+        'global_payroll_basic_information',
+      ),
+    ).toBe('latest');
+  });
+});
 
-    await gpFormSchemaOptions(
+describe('gpFormSchemaOptions', () => {
+  it.each([undefined, 'emp-1'])(
+    'keeps the legacy key and parameters without a version for employment %s',
+    async (employmentId) => {
+      const { client, requests } = fakeClient(200, { data: {} });
+      const args = [
+        client,
+        'PRI',
+        'global_payroll_basic_information',
+        employmentId,
+      ] as const;
+      const legacy = gpFormSchemaOptions(...args);
+      const options = gpFormSchemaOptionsWithVersion(...args);
+
+      await legacy.queryFn();
+      await options.queryFn();
+
+      expect(options.queryKey).toEqual(legacy.queryKey);
+      expect(requests[0].url.pathname).toBe(
+        '/v1/countries/PRI/global_payroll_basic_information',
+      );
+      expect(requests[1].url.pathname).toBe(
+        '/v1/countries/PRI/global_payroll_basic_information',
+      );
+      expect(requests[0].url.searchParams.get('employment_id')).toBe(
+        employmentId ?? null,
+      );
+      expect(requests[1].url.search).toBe(requests[0].url.search);
+    },
+  );
+
+  it('isolates explicit schema versions from each other and the legacy cache', () => {
+    const client = createClient();
+    const args = [
       client,
       'PRI',
       'global_payroll_contract_details',
       'emp-1',
-    ).queryFn();
+    ] as const;
+    const legacy = gpFormSchemaOptions(...args);
+    const pinned = gpFormSchemaOptionsWithVersion(...args, 2);
+    const latest = gpFormSchemaOptionsWithVersion(...args, 'latest');
 
-    expect(requests[0].url.searchParams.get('employment_id')).toBe('emp-1');
+    expect(pinned.queryKey).not.toEqual(latest.queryKey);
+    expect(pinned.queryKey).not.toEqual(legacy.queryKey);
+    expect(latest.queryKey).not.toEqual(legacy.queryKey);
+  });
+
+  it.each([2, 'latest'] as const)(
+    'requests version %s alongside the employment',
+    async (version) => {
+      const { client, requests } = fakeClient(200, { data: {} });
+      const options = gpFormSchemaOptionsWithVersion(
+        client,
+        'PRI',
+        'global_payroll_contract_details',
+        'emp-1',
+        version,
+      );
+
+      await options.queryFn();
+
+      expect(Object.fromEntries(requests[0].url.searchParams)).toEqual({
+        employment_id: 'emp-1',
+        json_schema_version: String(version),
+      });
+    },
+  );
+
+  it('can fetch a pinned schema before an employment exists', async () => {
+    const { client, requests } = fakeClient(200, { data: {} });
+    const options = gpFormSchemaOptionsWithVersion(
+      client,
+      'PRI',
+      'global_payroll_basic_information',
+      undefined,
+      2,
+    );
+
+    await options.queryFn();
+
+    expect(Object.fromEntries(requests[0].url.searchParams)).toEqual({
+      json_schema_version: '2',
+    });
   });
 
   it('rejects empty 2xx payloads on gpFormSchemaOptions', async () => {
@@ -365,6 +466,7 @@ describe('createGPEmploymentResponseMutation', () => {
     expect(response.data).toEqual({ data: { employment: { id: 'emp-1' } } });
     expect(requests[0].method).toBe('POST');
     expect(requests[0].url.pathname).toBe('/v1/employments');
+    expect(requests[0].url.search).toBe('');
     expect(requests[0].body).toEqual({
       type: 'global_payroll_employee',
       country_code: 'PRI',
@@ -487,6 +589,7 @@ describe('updateGPBasicInformationMutation', () => {
     expect(requests[0].url.pathname).toBe(
       '/v2/employments/emp-1/basic-information',
     );
+    expect(requests[0].url.search).toBe('');
     expect(requests[0].body).toEqual({ basic_information: { name: 'Ana' } });
   });
 
@@ -504,6 +607,90 @@ describe('updateGPBasicInformationMutation', () => {
     expect(error).toBeInstanceOf(RequestError);
     expect(error).toMatchObject({ status: 422, body });
   });
+});
+
+it('uses the submitted version before the create fallback and omits unconfigured versions', async () => {
+  const body = { data: { employment: { id: 'emp-1' } } };
+  const { client, requests } = fakeClient(201, body);
+  const input = {
+    countryCode: 'PRI',
+    legalEntityId: 'entity-1',
+    basicInformation: {},
+  };
+  const createEmployment = createGPEmploymentMutationWithVersion(client, 2);
+
+  await expect(
+    createEmployment.mutationFn({ ...input, jsonSchemaVersion: 'latest' }),
+  ).resolves.toEqual({ employmentId: 'emp-1', data: body });
+  await createEmployment.mutationFn(input);
+  await createGPEmploymentResponseMutationWithVersion(client).mutationFn(input);
+
+  expect(
+    requests.map(({ url }) => Object.fromEntries(url.searchParams)),
+  ).toEqual([
+    { json_schema_version: 'latest' },
+    { json_schema_version: '2' },
+    {},
+  ]);
+});
+
+it('uses the submitted version, then the fallback, and omits unconfigured versions on each update endpoint', async () => {
+  const { client, requests } = fakeClient(200, { data: {} });
+  const employmentId = 'emp-1';
+
+  const updateBasic = updateGPBasicInformationMutationWithVersion(client, 1);
+  const updateContract = updateGPContractDetailsMutationWithVersion(client, 1);
+  const updateAdmin = updateGPAdministrativeDetailsMutationWithVersion(
+    client,
+    1,
+  );
+
+  await updateBasic.mutationFn({
+    employmentId,
+    basicInformation: {},
+    jsonSchemaVersion: 2,
+  });
+  await updateBasic.mutationFn({ employmentId, basicInformation: {} });
+  await updateGPBasicInformationMutationWithVersion(client).mutationFn({
+    employmentId,
+    basicInformation: {},
+  });
+
+  await updateContract.mutationFn({
+    employmentId,
+    contractDetails: {},
+    jsonSchemaVersion: 3,
+  });
+  await updateContract.mutationFn({ employmentId, contractDetails: {} });
+  await updateGPContractDetailsMutationWithVersion(client).mutationFn({
+    employmentId,
+    contractDetails: {},
+  });
+
+  await updateAdmin.mutationFn({
+    employmentId,
+    administrativeDetails: {},
+    jsonSchemaVersion: 'latest',
+  });
+  await updateAdmin.mutationFn({ employmentId, administrativeDetails: {} });
+  await updateGPAdministrativeDetailsMutationWithVersion(client).mutationFn({
+    employmentId,
+    administrativeDetails: {},
+  });
+
+  expect(
+    requests.map(({ url }) => Object.fromEntries(url.searchParams)),
+  ).toEqual([
+    { employment_basic_information_json_schema_version: '2' },
+    { employment_basic_information_json_schema_version: '1' },
+    {},
+    { contract_details_json_schema_version: '3' },
+    { contract_details_json_schema_version: '1' },
+    {},
+    { administrative_details_json_schema_version: 'latest' },
+    { administrative_details_json_schema_version: '1' },
+    {},
+  ]);
 });
 
 describe('a response that is not JSON', () => {
