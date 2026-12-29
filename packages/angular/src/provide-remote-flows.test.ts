@@ -272,3 +272,14 @@ it('keeps SDK configurations separate on one host client without putting proxy d
     /proxy\.test|another-account/,
   );
 });
+
+it('disables refetchOnWindowFocus on the isolated QueryClient by default', () => {
+  TestBed.configureTestingModule({
+    providers: [
+      provideZonelessChangeDetection(),
+      provideRemoteFlows({ fields: {}, proxy: { url: proxyUrl } }),
+    ],
+  });
+  const { client } = TestBed.inject(REMOTE_QUERY);
+  expect(client.getDefaultOptions().queries?.refetchOnWindowFocus).toBe(false);
+});

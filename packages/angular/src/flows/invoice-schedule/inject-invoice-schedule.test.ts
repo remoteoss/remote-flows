@@ -1,5 +1,10 @@
 import '@angular/compiler';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  isSignal,
+  provideZonelessChangeDetection,
+  signal,
+} from '@angular/core';
+import { toObservable } from '@angular/core/rxjs-interop';
 import { TestBed } from '@angular/core/testing';
 import {
   BrowserTestingModule,
@@ -114,6 +119,7 @@ describe('invoice schedule defaults', () => {
       expect(createStore).toHaveBeenCalledWith({
         fieldComponents: {},
         schema: expect.any(Function),
+        key: employmentId,
         defaultValues: { ...invoiceDefaults, ...defaultValues },
       });
       expect(bag.fields()).toEqual([]);
@@ -139,4 +145,65 @@ describe('invoice schedule defaults', () => {
       });
     },
   );
+
+  it('starts with clean fields on every switch between cached employments', async () => {
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Infinity },
+    });
+    const currencies = vi.fn((employmentId: string) =>
+      HttpResponse.json({
+        data: [{ code: employmentId === 'emp-1' ? 'USD' : 'EUR' }],
+      }),
+    );
+    server.use(
+      http.get(
+        'https://gateway.test/v1/contractors/employments/:employmentId/contractor-currencies',
+        ({ params }) => currencies(String(params.employmentId)),
+      ),
+    );
+    const employmentId = signal('emp-1');
+    const [bag, warmBag, fields$] = TestBed.runInInjectionContext(() => {
+      const bag = injectInvoiceSchedule({ employmentId });
+      const warmBag = injectInvoiceSchedule({ employmentId: signal('emp-2') });
+      return [bag, warmBag, toObservable(bag.fields)] as const;
+    });
+    const seen = vi.fn();
+    const subscription = fields$.subscribe(seen);
+    try {
+      const note = () => {
+        const field = bag.fields().find((field) => field.key === 'note');
+        if (field?.kind !== 'leaf') {
+          throw new Error('The note field is not shown');
+        }
+        return field.control;
+      };
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(invoiceValues(bag)).toEqual(invoiceDefaults);
+        expect(invoiceValues(warmBag)).toEqual(invoiceDefaults);
+      });
+      expect(isSignal(bag.fields)).toBe(true);
+      expect(seen).toHaveBeenLastCalledWith(bag.fields());
+      const first = note();
+      first.setValue('First employment edit');
+      employmentId.set('emp-2');
+      TestBed.tick();
+      expect(bag.isLoading()).toBe(false);
+      const second = note();
+      expect(second).not.toBe(first);
+      expect(second.value).toBe('');
+      second.setValue('Second employment edit');
+      employmentId.set('emp-1');
+      TestBed.tick();
+      expect(bag.isLoading()).toBe(false);
+      expect(note()).not.toBe(first);
+      expect(note().value).toBe('');
+      expect(currencies.mock.calls.map(([id]) => id).sort()).toEqual([
+        'emp-1',
+        'emp-2',
+      ]);
+    } finally {
+      subscription.unsubscribe();
+    }
+  });
 });

@@ -44,7 +44,13 @@ export function provideRemoteFlows(
           };
         }
 
-        const client = new QueryClient();
+        const client = new QueryClient({
+          defaultOptions: {
+            queries: {
+              refetchOnWindowFocus: false,
+            },
+          },
+        });
         client.mount();
         inject(DestroyRef).onDestroy(() => {
           client.unmount();

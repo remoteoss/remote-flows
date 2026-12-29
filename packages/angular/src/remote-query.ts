@@ -60,7 +60,11 @@ export function injectRemoteQueries() {
       queryKey: queryKey(options.queryKey),
       queryFn: options.queryFn,
     });
-    return { ...options, queryKey: scoped.queryKey };
+    return {
+      refetchOnWindowFocus: false,
+      ...options,
+      queryKey: scoped.queryKey,
+    };
   }
 
   return {

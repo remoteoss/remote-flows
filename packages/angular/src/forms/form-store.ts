@@ -2,11 +2,13 @@ import {
   computed,
   DestroyRef,
   effect,
+  ErrorHandler,
   inject,
   isDevMode,
   Signal,
   signal,
   untracked,
+  type WritableSignal,
 } from '@angular/core';
 import {
   AbstractControl,
@@ -22,6 +24,7 @@ import {
   getIn,
   initialFormControlValues,
   initialPickerControlValue,
+  snapshotFormValue,
   syncInitialDisplayValues,
   toFormEngineValues,
   type FieldNode,
@@ -32,7 +35,11 @@ import {
   type SettledFieldState,
   type SettledForm,
 } from '@remoteoss/remote-flows-core';
-import { ENGINE_ERROR, SERVER_ERROR } from './control-state';
+import {
+  ENGINE_ERROR,
+  publishControlSnapshot,
+  SERVER_ERROR,
+} from './control-state';
 import {
   ArrayView,
   createRowId,
@@ -50,6 +57,7 @@ type IsShownOnField = (fieldError: NormalizedFieldError) => boolean;
 type ShowServerErrors = (
   fieldErrors: readonly NormalizedFieldError[],
 ) => IsShownOnField | undefined;
+const EMPTY_FIELDS: readonly FieldView[] = [];
 
 const convertFiles = createFileConverter(
   (value): value is File =>
@@ -323,7 +331,6 @@ function applyForcedValues(
     const selected = meta && initialPickerControlValue(meta, value);
     clearServerError(control);
     control.setValue(selected ?? value, { onlySelf: true });
-    control.markAsDirty();
     updateAncestorsSilently(control, clearServerError);
   }
 }
@@ -462,6 +469,22 @@ function isGroupArray(
   );
 }
 
+type FormSession = {
+  schema: Schema;
+  matchesSchema: (candidate: unknown) => boolean;
+  key: unknown;
+  engine: ReturnType<typeof createFormEngine>;
+  nodes: FieldNode[];
+  group: FormGroup;
+  parse: (values: Values) => Promise<Values>;
+  settledFields: Pick<SettledForm, 'fields' | 'flatFieldsets'> | null;
+  revision: WritableSignal<number>;
+  fields: Signal<readonly FieldView[]>;
+  serverErrors: ReturnType<typeof createServerErrors>;
+  generation: number;
+  dispose: () => void;
+};
+
 export function createFormStore({
   schema,
   key,
@@ -472,16 +495,11 @@ export function createFormStore({
   onValuesChange,
   options,
 }: CreateFormStoreArgs) {
-  const engine = createFormEngine({
-    ...options,
-    convertFiles,
-    isDevMode: isDevMode(),
-  });
-
-  // Bumped after each settlement (which follows every value change) and after a row is added or removed.
-  // fields() reads the raw form values, which are not a signal, so this is what makes it recompute.
-  const revision = signal(0);
+  const destroyRef = inject(DestroyRef);
+  const destroyed = signal(false);
+  const errorHandler = inject(ErrorHandler);
   const rowIds = new WeakMap<FormGroup, RowId>();
+  let session: FormSession | null = null;
 
   function rowId(row: FormGroup): RowId {
     const id = rowIds.get(row) ?? createRowId();
@@ -489,69 +507,118 @@ export function createFormStore({
     return id;
   }
 
-  let lastKey: unknown;
-  let hasKey = false;
-  let unsubscribeValues: (() => void) | undefined;
-  inject(DestroyRef).onDestroy(() => unsubscribeValues?.());
+  function isActive(current: FormSession) {
+    return (
+      !destroyRef.destroyed &&
+      session === current &&
+      untracked(() => {
+        const latestSchema = schema();
+        return (
+          Object.is(current.key, key?.()) &&
+          (current.schema === latestSchema ||
+            current.matchesSchema(latestSchema))
+        );
+      })
+    );
+  }
 
-  const form = computed(() => {
-    const current = schema();
-    const currentKey = key?.();
-    unsubscribeValues?.();
-    unsubscribeValues = undefined;
-    const keyChanged = hasKey && !Object.is(currentKey, lastKey);
-    lastKey = currentKey;
-    hasKey = true;
-    if (keyChanged) {
-      engine.sync(undefined);
-    }
-    const startingValues = current
-      ? untracked(() =>
-          typeof defaultValues === 'function' ? defaultValues() : defaultValues,
-        )
-      : {};
-    const partner = current ? untracked(() => partnerValues?.()) : undefined;
-    const draft = current ? untracked(() => draftValues?.()) : undefined;
+  function createSession(
+    current: Schema,
+    currentKey: unknown,
+  ): FormSession | null {
+    const engine = createFormEngine({
+      ...options,
+      convertFiles,
+      isDevMode: isDevMode(),
+    });
+    const startingValues =
+      typeof defaultValues === 'function' ? defaultValues() : defaultValues;
+    const partner = partnerValues?.() ?? {};
+    const draft = draftValues?.() ?? {};
     const synced = syncInitialDisplayValues(engine, current, startingValues, {
       partner,
       draft,
     });
-    if (!synced || !current) {
+    if (!synced) {
       return null;
     }
-    const values = initialFormControlValues(
+    const group = buildGroup(
       synced.nodes,
-      synced.values,
-      suppliedValues(synced.nodes, startingValues, partner ?? {}, draft ?? {}),
+      initialFormControlValues(
+        synced.nodes,
+        synced.values,
+        suppliedValues(synced.nodes, startingValues, partner, draft),
+      ),
     );
-    const group = buildGroup(synced.nodes, values);
-    const built = {
+    const revision = signal(0);
+    const views = computed(() => {
+      revision();
+      return toViews(built.nodes, group, '', group.getRawValue(), built);
+    });
+    const serverErrors = createServerErrors(
+      group,
+      () => renderedFieldControls(views(), fieldComponents),
+      () => fieldControls(views()),
+    );
+    const built: FormSession = {
+      schema: current,
+      matchesSchema: snapshotFormValue(current),
+      key: currentKey,
+      engine,
       nodes: synced.nodes,
       group,
       parse: synced.parse,
-      settledFields: null as Pick<
-        SettledForm,
-        'fields' | 'flatFieldsets'
-      > | null,
-      serverErrors: createServerErrors(
-        group,
-        () => renderedFieldControls(fields(), fieldComponents),
-        () => fieldControls(fields()),
-      ),
+      settledFields: null,
+      revision,
+      fields: views,
+      serverErrors,
+      generation: 0,
+      dispose: () => {
+        subscription.unsubscribe();
+        serverErrors.clear();
+      },
     };
     const subscription = group.valueChanges.subscribe(() => {
       untracked(() => {
-        if (form() !== built) {
+        if (!isActive(built)) {
           return;
         }
         onValuesChange?.(group.getRawValue());
-        if (form() === built) {
-          void validate();
+        if (isActive(built)) {
+          validateInBackground(built);
         }
       });
     });
-    unsubscribeValues = () => subscription.unsubscribe();
     return built;
+  }
+
+  function getSession() {
+    if (destroyRef.destroyed) {
+      return null;
+    }
+    const current = schema();
+    const currentKey = key?.();
+    return untracked(() => {
+      const previous = session;
+      const sameKey = previous !== null && Object.is(previous.key, currentKey);
+      if (sameKey && previous.schema === current) {
+        return previous;
+      }
+      if (sameKey && current && previous.matchesSchema(current)) {
+        previous.schema = current;
+        return previous;
+      }
+      session = current ? createSession(current, currentKey) : null;
+      previous?.dispose();
+      return session;
+    });
+  }
+
+  destroyRef.onDestroy(() => {
+    destroyed.set(true);
+    const previous = session;
+    session = null;
+    previous?.dispose();
   });
 
   function toViews(
@@ -559,7 +626,7 @@ export function createFormStore({
     group: FormGroup,
     base: string,
     values: Values,
-    current: NonNullable<ReturnType<typeof form>>,
+    current: FormSession,
     isParentArrayLocked?: () => boolean,
   ): FieldView[] {
     const arrayLocked = isParentArrayLocked?.() ?? false;
@@ -637,28 +704,30 @@ export function createFormStore({
           addFieldText: config.addFieldText,
           canAdd: canAdd(meta.disabled),
           add: () => {
-            if (!canAdd(isLocked())) {
+            if (!isActive(current) || !canAdd(isLocked())) {
               return;
             }
             current.settledFields = null;
-            control.push(
-              buildGroup(config.itemFields, blankRowControlValues(config)),
+            const row = buildGroup(
+              config.itemFields,
+              blankRowControlValues(config),
             );
+            control.push(row);
             control.markAsDirty();
-            revision.update((count) => count + 1);
+            current.revision.update((count) => count + 1);
           },
           rows: rows.map((row, index) => ({
             id: rowId(row),
             canRemove: canRemove(meta.disabled),
             remove: () => {
               const index = control.controls.indexOf(row);
-              if (index < 0 || !canRemove(isLocked())) {
+              if (index < 0 || !isActive(current) || !canRemove(isLocked())) {
                 return;
               }
               current.settledFields = null;
               control.removeAt(index);
               control.markAsDirty();
-              revision.update((count) => count + 1);
+              current.revision.update((count) => count + 1);
             },
             fields: toViews(
               config.itemFields,
@@ -682,28 +751,23 @@ export function createFormStore({
     });
   }
 
-  const fields: Signal<readonly FieldView[]> = computed(() => {
-    revision();
-    const current = form();
-    return current
-      ? toViews(
-          current.nodes,
-          current.group,
-          '',
-          current.group.getRawValue(),
-          current,
-        )
-      : [];
-  });
+  const fields = computed(() =>
+    destroyed() ? EMPTY_FIELDS : (getSession()?.fields() ?? EMPTY_FIELDS),
+  );
 
   async function settleValues(
-    current: NonNullable<ReturnType<typeof form>>,
+    current: FormSession,
+    generation: number,
     submittedValues: Values,
   ) {
-    const settled = await engine.settle(
+    const settled = await current.engine.settle(
       toFormEngineValues(current.nodes, submittedValues),
     );
-    if (!settled?.isCurrent || current !== form()) {
+    if (
+      !settled?.isCurrent ||
+      !isActive(current) ||
+      current.generation !== generation
+    ) {
       return settled;
     }
     const dirtyArrays: FormArray[] = [];
@@ -727,28 +791,51 @@ export function createFormStore({
       fields: settled.fields,
       flatFieldsets: settled.flatFieldsets,
     };
-    revision.update((count) => count + 1);
+    current.revision.update((count) => count + 1);
+    publishControlSnapshot(current.group);
     return settled;
   }
 
-  async function validate() {
-    const current = form();
-    if (!current) {
-      return {};
+  async function validateSession(current: FormSession, generation: number) {
+    const isLatest = () =>
+      isActive(current) && current.generation === generation;
+    try {
+      const settled = await settleValues(
+        current,
+        generation,
+        current.group.getRawValue(),
+      );
+      return settled?.isCurrent && isLatest() ? settled.errors : null;
+    } catch (error) {
+      if (isLatest()) {
+        throw error;
+      }
+      return null;
     }
-    const settled = await settleValues(current, current.group.getRawValue());
-    return settled?.isCurrent ? settled.errors : null;
   }
 
-  effect((onCleanup) => {
-    const current = form();
-    if (!current) {
-      return;
-    }
-    onCleanup(() => {
-      current.serverErrors.clear();
+  function validateInBackground(current: FormSession) {
+    const generation = ++current.generation;
+    void validateSession(current, generation).catch((error: unknown) => {
+      if (isActive(current) && current.generation === generation) {
+        errorHandler.handleError(error);
+      }
     });
-    untracked(() => void validate());
+  }
+
+  async function validate() {
+    if (destroyRef.destroyed) {
+      return null;
+    }
+    const current = getSession();
+    return current ? validateSession(current, ++current.generation) : {};
+  }
+
+  effect(() => {
+    const current = getSession();
+    if (current && current.generation === 0) {
+      untracked(() => validateInBackground(current));
+    }
   });
 
   async function submit({ trackServerErrors = false } = {}): Promise<{
@@ -756,7 +843,11 @@ export function createFormStore({
     values: Values;
     showServerErrors?: ShowServerErrors;
   }> {
-    const current = form();
+    const invalid = { hasErrors: true, values: {} };
+    if (destroyRef.destroyed) {
+      return invalid;
+    }
+    const current = getSession();
     if (!current) {
       return { hasErrors: false, values: {} };
     }
@@ -764,45 +855,65 @@ export function createFormStore({
     const captureTargets = trackServerErrors
       ? current.serverErrors.captureTargets()
       : undefined;
-    const settled = await settleValues(current, current.group.getRawValue());
-    if (!settled) {
-      return { hasErrors: true, values: {} };
+    try {
+      const settled = await settleValues(
+        current,
+        ++current.generation,
+        current.group.getRawValue(),
+      );
+      if (
+        !settled ||
+        destroyRef.destroyed ||
+        Object.keys(settled.errors).length > 0
+      ) {
+        return invalid;
+      }
+      const apply = captureTargets?.(settled);
+      const showServerErrors: ShowServerErrors | undefined =
+        apply &&
+        ((fieldErrors) => {
+          if (current !== getSession()) {
+            return;
+          }
+          const isShown = apply(fieldErrors, () =>
+            toFormEngineValues(current.nodes, current.group.getRawValue()),
+          );
+          return (fieldError) =>
+            current === getSession() && isShown(fieldError);
+        });
+      const values = await settled.parse(settled.values);
+      return destroyRef.destroyed
+        ? invalid
+        : {
+            hasErrors: false,
+            values,
+            ...(showServerErrors && { showServerErrors }),
+          };
+    } catch (error) {
+      if (destroyRef.destroyed) {
+        return invalid;
+      }
+      throw error;
     }
-    const hasErrors = Object.keys(settled.errors).length > 0;
-    const apply = hasErrors ? undefined : captureTargets?.(settled);
-    const showServerErrors: ShowServerErrors | undefined =
-      apply &&
-      ((fieldErrors) => {
-        if (current !== form()) {
-          return;
-        }
-        const isShown = apply(fieldErrors, () =>
-          toFormEngineValues(current.nodes, current.group.getRawValue()),
-        );
-        return (fieldError) => current === form() && isShown(fieldError);
-      });
-    return {
-      hasErrors,
-      values: hasErrors ? {} : await settled.parse(settled.values),
-      ...(showServerErrors && { showServerErrors }),
-    };
   }
 
   async function parse() {
-    const current = form();
-    return current
-      ? current.parse(
-          toFormEngineValues(current.nodes, current.group.getRawValue()),
-        )
-      : {};
+    const current = getSession();
+    if (!current) {
+      return {};
+    }
+    const values = await current.parse(
+      toFormEngineValues(current.nodes, current.group.getRawValue()),
+    );
+    return destroyRef.destroyed ? {} : values;
   }
 
   function rawValues(): Values {
-    return form()?.group.getRawValue() ?? {};
+    return getSession()?.group.getRawValue() ?? {};
   }
 
   function clearServerErrors() {
-    form()?.serverErrors.clear();
+    getSession()?.serverErrors.clear();
   }
 
   return {
