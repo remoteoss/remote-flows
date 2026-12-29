@@ -17,6 +17,7 @@ import {
 import userEvent from '@testing-library/user-event';
 // oxlint-disable-next-line no-restricted-imports -- Angular tests build real engine descriptors directly; this package has no useHeadlessForm wrapper.
 import { createHeadlessForm } from '@remoteoss/remote-flows-core';
+import type { NormalizedFieldError } from '../flows/errors';
 import { controlState, SERVER_ERROR } from './control-state';
 import {
   ArrayFieldComponent,
@@ -28,6 +29,14 @@ import {
 } from './field-contract';
 import { FieldOutlet } from './field-outlet';
 import { createFormStore } from './form-store';
+
+async function applyServerError(
+  store: ReturnType<typeof createFormStore>,
+  error: NormalizedFieldError,
+) {
+  const submission = await store.submit({ trackServerErrors: true });
+  return submission.showServerErrors?.([error]);
+}
 
 function leafControl(field: FieldView | undefined) {
   if (field?.kind !== 'leaf') {
@@ -1347,8 +1356,8 @@ describe('createFormStore', () => {
       messages: ['is invalid'],
       userFriendlyLabel: 'Phone number',
     };
-    store.showServerErrors([phoneError]);
-    expect(store.isShownOnField(phoneError)).toBe(true);
+    const isShown = await applyServerError(store, phoneError);
+    expect(isShown?.(phoneError)).toBe(true);
     expect(phone.errors?.server).toBe('is invalid');
 
     country.set('USA');
@@ -1374,7 +1383,7 @@ describe('createFormStore', () => {
     expect(phone.errors).toBeNull();
   });
 
-  it('keeps the server error of a field shown as text for the form message', () => {
+  it('keeps the server error of a field shown as text for the form message', async () => {
     const store = TestBed.runInInjectionContext(() =>
       createFormStore({ schema: signal(fixedCurrencySchema) }),
     );
@@ -1385,13 +1394,12 @@ describe('createFormStore', () => {
       userFriendlyLabel: 'currency',
     };
 
-    store.showServerErrors([fieldError]);
-
-    expect(store.isShownOnField(fieldError)).toBe(false);
+    const isShown = await applyServerError(store, fieldError);
+    expect(isShown?.(fieldError)).toBe(false);
     expect(store.fields()[0]?.control?.errors).toBeNull();
   });
 
-  it('keeps an error for a field without a registered component in the form summary', () => {
+  it('keeps an error for a field without a registered component in the form summary', async () => {
     const store = TestBed.runInInjectionContext(() =>
       createFormStore({ schema: signal(nameSchema), fieldComponents: {} }),
     );
@@ -1402,9 +1410,8 @@ describe('createFormStore', () => {
       userFriendlyLabel: 'name',
     };
 
-    store.showServerErrors([fieldError]);
-
-    expect(store.isShownOnField(fieldError)).toBe(false);
+    const isShown = await applyServerError(store, fieldError);
+    expect(isShown?.(fieldError)).toBe(false);
   });
 
   it('locks a field whose dynamic properties read the value a locked field was forced to on the last pass', async () => {
@@ -2142,22 +2149,24 @@ describe('createFormStore', () => {
       messages: ['Too few items'],
       userFriendlyLabel: 'Items',
     };
-    store.showServerErrors([serverError]);
+    const isShown = await applyServerError(store, serverError);
     TestBed.tick();
 
     const itemsView = () => store.fields().find((view) => view.key === 'items');
     const currencyControl = () => {
       const view = itemsView();
-      return view?.kind === 'array'
-        ? view.array.rows[0]?.fields.find(
-            (field) => field.key === 'items.0.currency',
-          )?.control
-        : undefined;
+      const field =
+        view?.kind === 'array'
+          ? view.array.rows[0]?.fields.find(
+              (field) => field.key === 'items.0.currency',
+            )
+          : undefined;
+      return field?.kind === 'leaf' ? field.control : undefined;
     };
 
     expect(itemsView()?.control?.errors?.[SERVER_ERROR]).toBe('Too few items');
     expect(arrayState().error).toBe('Too few items');
-    expect(store.isShownOnField(serverError)).toBe(true);
+    expect(isShown?.(serverError)).toBe(true);
 
     leafControl(
       store.fields().find((view) => view.key === 'lock_currency'),
@@ -2171,7 +2180,7 @@ describe('createFormStore', () => {
 
     expect(itemsView()?.control?.errors?.[SERVER_ERROR]).toBe('Too few items');
     expect(arrayState().error).toBe('Too few items');
-    expect(store.isShownOnField(serverError)).toBe(true);
+    expect(isShown?.(serverError)).toBe(true);
 
     leafControl(
       store.fields().find((view) => view.key === 'lock_currency'),
@@ -2184,7 +2193,21 @@ describe('createFormStore', () => {
 
     expect(itemsView()?.control?.errors?.[SERVER_ERROR]).toBe('Too few items');
     expect(arrayState().error).toBe('Too few items');
-    expect(store.isShownOnField(serverError)).toBe(true);
+    expect(isShown?.(serverError)).toBe(true);
+
+    leafControl(
+      store.fields().find((view) => view.key === 'lock_currency'),
+    ).setValue('yes', { emitEvent: false });
+    currencyControl()?.setValue('USD', { emitEvent: false });
+
+    const submission = await store.submit({ trackServerErrors: true });
+    expect(submission.values.items).toEqual([
+      { label: 'Bonus', currency: 'EUR' },
+    ]);
+    expect(submission.showServerErrors?.([serverError])?.(serverError)).toBe(
+      true,
+    );
+    expect(itemsView()?.control?.errors?.[SERVER_ERROR]).toBe('Too few items');
   });
 
   it('groups flat fieldset fields visually while keeping FormGroup controls and submitted values flat', async () => {
@@ -2360,8 +2383,8 @@ describe('createFormStore', () => {
       messages: ['Must be above minimum'],
       userFriendlyLabel: 'Annual gross salary',
     };
-    expect(store.isShownOnField(salaryError)).toBe(true);
-    store.showServerErrors([salaryError]);
+    const isShown = await applyServerError(store, salaryError);
+    expect(isShown?.(salaryError)).toBe(true);
     expect(salary()?.control?.errors?.server).toBe('Must be above minimum');
 
     leafControl(salary()).setValue('');

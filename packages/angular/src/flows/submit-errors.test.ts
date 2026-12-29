@@ -125,7 +125,7 @@ function deferInviteRejection() {
   return pending;
 }
 
-function deferAdministrativeDetailsSave() {
+function deferAdministrativeDetailsSave(errors?: Record<string, unknown>) {
   const pending: { respond?: () => void; body?: unknown } = {};
   server.use(
     http.put(
@@ -135,7 +135,9 @@ function deferAdministrativeDetailsSave() {
         await new Promise<void>((resolve) => {
           pending.respond = resolve;
         });
-        return HttpResponse.json({ data: {} });
+        return errors
+          ? HttpResponse.json({ errors }, { status: 422 })
+          : HttpResponse.json({ data: {} });
       },
     ),
   );
@@ -194,8 +196,13 @@ function createGPFlow({
 
 async function reachAdministrativeDetails(
   bag: ReturnType<typeof createGPFlow>,
+  schema: Record<string, unknown> = basicInformationSchema,
 ) {
   server.use(
+    http.get(
+      'https://gateway.test/v1/countries/:countryCode/global_payroll_administrative_details',
+      () => HttpResponse.json({ data: schema }),
+    ),
     http.get('https://gateway.test/v1/countries/:countryCode/:form', () =>
       HttpResponse.json({ data: basicInformationSchema }),
     ),
@@ -344,6 +351,129 @@ describe('Global Payroll submit errors', () => {
 
     expect(controlOf(bag, 'name').errors).toBeNull();
     expect(controlOf(bag, 'email').errors).toEqual({ server: 'is taken' });
+  });
+
+  it.each(['during validation', 'while saving'])(
+    'lists an error for a field edited %s without hiding unchanged field errors',
+    async (timing) => {
+      const bag = createGPFlow();
+      await reachAdministrativeDetails(bag);
+      const pending = deferAdministrativeDetailsSave({
+        administrative_details: { name: ['is invalid'], email: ['is taken'] },
+      });
+      const name = controlOf(bag, 'name');
+      const submitting = bag.submit();
+      if (timing === 'while saving') {
+        await vi.waitFor(() => expect(pending.respond).toBeDefined());
+      }
+      name.setValue('Another name');
+      await vi.waitFor(() => expect(pending.respond).toBeDefined());
+      pending.respond?.();
+      await expect(submitting).resolves.toMatchObject({ status: 'failed' });
+
+      expect(pending.body).toMatchObject({
+        administrative_details: { name: 'Example' },
+      });
+      expect(name.errors).toBeNull();
+      expect(controlOf(bag, 'email').errors).toEqual({ server: 'is taken' });
+      expect(bag.submitError()?.message).toBe('name: is invalid');
+    },
+  );
+
+  it('lists an error for an unsubmitted field revealed while saving', async () => {
+    const bag = createGPFlow();
+    await reachAdministrativeDetails(bag);
+    const showNote = controlOf(bag, 'show_note');
+    showNote.setValue('no');
+    await vi.waitFor(() =>
+      expect(bag.fields().some((field) => field.key === 'note')).toBe(false),
+    );
+
+    const pending = deferAdministrativeDetailsSave({
+      administrative_details: { note: ['is invalid'] },
+    });
+    const submitting = bag.submit();
+    try {
+      await vi.waitFor(() => expect(pending.respond).toBeDefined());
+      expect(pending.body).toEqual({
+        administrative_details: {
+          name: 'Example',
+          email: 'person@example.test',
+          lock_name: 'no',
+          show_note: 'no',
+        },
+      });
+
+      showNote.setValue('yes');
+      await vi.waitFor(() =>
+        expect(controlOf(bag, 'note').value).toBe('A note'),
+      );
+    } finally {
+      pending.respond?.();
+      await submitting;
+    }
+
+    expect(controlOf(bag, 'note').errors).toBeNull();
+    expect(bag.submitError()?.message).toBe('note: is invalid');
+  });
+
+  it('lists errors for a removed row and a reindexed row even when their values match', async () => {
+    const bag = createGPFlow();
+    await reachAdministrativeDetails(bag, {
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        items: {
+          type: 'array',
+          'x-jsf-presentation': { inputType: 'group-array' },
+          items: {
+            type: 'object',
+            properties: { label: { type: 'string' } },
+          },
+        },
+      },
+    });
+    const items = () => {
+      const field = bag.fields().find((view) => view.key === 'items');
+      if (field?.kind !== 'array') {
+        throw new Error('The items are not shown');
+      }
+      return field.array;
+    };
+    items().add();
+    items().add();
+    const [first, second] = items().rows;
+    const firstLabel = controlOf(
+      { fields: () => first.fields },
+      'items.0.label',
+    );
+    const secondLabel = controlOf(
+      { fields: () => second.fields },
+      'items.1.label',
+    );
+    firstLabel.setValue('Same name');
+    secondLabel.setValue('Same name');
+
+    const pending = deferAdministrativeDetailsSave({
+      'administrative_details.items.0.label': ['is invalid'],
+      'administrative_details.items.1.label': ['is already used'],
+    });
+    const submitting = bag.submit();
+    await vi.waitFor(() => expect(pending.respond).toBeDefined());
+    first.remove();
+    pending.respond?.();
+    await expect(submitting).resolves.toMatchObject({ status: 'failed' });
+
+    expect(pending.body).toEqual({
+      administrative_details: {
+        items: [{ label: 'Same name' }, { label: 'Same name' }],
+      },
+    });
+    expect(items().rows.map((row) => row.id)).toEqual([second.id]);
+    expect(secondLabel.errors).toBeNull();
+    expect(bag.submitError()?.message).toBe(
+      'items.0.label: is invalid; items.1.label: is already used',
+    );
   });
 
   it('clears the message and the field errors when the country changes', async () => {
