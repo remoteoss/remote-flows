@@ -195,6 +195,15 @@ export {
 export { buildGPSelectCountrySchema } from './domains/gp-admin-onboarding/selectCountrySchema';
 export { toGPEmployeeSubmitError } from './domains/gp-employee-onboarding/submitErrors';
 export type { GPEmployeeForm } from './domains/gp-employee-onboarding/submitErrors';
+export { createGPEmployeeJsfModify } from './domains/gp-employee-onboarding/jsfModify';
+export {
+  GP_EMPLOYEE_STEP_METADATA,
+  GP_EMPLOYEE_STEPS,
+} from './domains/gp-employee-onboarding/steps';
+export type {
+  GPEmployeeFormName,
+  GPEmployeeStepName,
+} from './domains/gp-employee-onboarding/steps';
 export {
   buildCreateInvoiceSchedulePayload,
   createInvoiceScheduleMutation,
