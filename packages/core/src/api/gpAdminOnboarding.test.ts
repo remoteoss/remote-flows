@@ -1,6 +1,8 @@
 import { createClient } from '../client/client';
+import { getV1CountriesCountryCodeForm } from '../client/sdk.gen';
 import { RequestError } from '../errors';
 import { countriesOptions } from './countries';
+import { employmentOptions, strictEmploymentOptions } from './employment';
 import {
   createGPEmploymentMutation,
   createGPEmploymentResponseMutation,
@@ -40,6 +42,75 @@ function fakeClient(status: number, body: unknown) {
   });
   return { client, requests };
 }
+
+describe('strict employment and hardened countries queries', () => {
+  it.each([404, 503])(
+    'rejects HTTP %i with RequestError while keeping legacy employmentOptions non-throwing',
+    async (status) => {
+      const body = { message: 'Could not load data' };
+      const { client } = fakeClient(status, body);
+      const employment = strictEmploymentOptions(client, 'emp-1');
+      const countries = countriesOptions(client, 'gp-admin');
+      const legacyEmployment = employmentOptions(client, 'emp-1');
+
+      for (const options of [employment, countries]) {
+        const error = await options
+          .queryFn()
+          .catch((thrown: unknown) => thrown);
+        expect(error).toBeInstanceOf(RequestError);
+        expect(error).toMatchObject({ status, body, response: { status } });
+      }
+      expect(employment.queryKey).toEqual(legacyEmployment.queryKey);
+      await expect(legacyEmployment.queryFn()).resolves.toMatchObject({
+        error: body,
+      });
+    },
+  );
+});
+
+it('rejects null GP reads for legal entities and onboarding steps queries', async () => {
+  const { client } = fakeClient(200, null);
+  const legalEntities = gpLegalEntitiesOptions(client, 'company-1');
+  const onboardingSteps = gpOnboardingStepsOptions(client, 'emp-1');
+
+  for (const options of [legalEntities, onboardingSteps]) {
+    await expect(options.queryFn()).rejects.toBeInstanceOf(RequestError);
+  }
+});
+
+it('keeps sibling field paths distinct when adapting an HTTP 422 for the form', async () => {
+  const body = {
+    errors: {
+      'basic_information[address]': { city: ['Address city is invalid'] },
+      '/basic_information/billing': { city: ['Billing city is invalid'] },
+    },
+  };
+  const { client } = fakeClient(422, body);
+  const error = await createGPEmploymentMutation(client)
+    .mutationFn({
+      countryCode: 'CAN',
+      legalEntityId: 'le-1',
+      basicInformation: {},
+    })
+    .catch((thrown: unknown) => thrown);
+
+  expect(error).toBeInstanceOf(RequestError);
+  expect(error).toMatchObject({ status: 422, errors: body.errors });
+  expect(
+    toGPSubmitError(error, 'global_payroll_basic_information').fieldErrors,
+  ).toEqual([
+    {
+      field: 'address.city',
+      messages: ['Address city is invalid'],
+      userFriendlyLabel: 'address.city',
+    },
+    {
+      field: 'billing.city',
+      messages: ['Billing city is invalid'],
+      userFriendlyLabel: 'billing.city',
+    },
+  ]);
+});
 
 describe('selectGPLegalEntities', () => {
   it('keeps only the legal entities with global payroll enabled', () => {
@@ -175,6 +246,17 @@ describe('selectGPFormSchema', () => {
 
     expect(selectGPFormSchema(response)).toEqual(schema);
   });
+
+  it('returns an empty schema for a raw error response', async () => {
+    const { client } = fakeClient(404, { message: 'Form not found' });
+    const response = await getV1CountriesCountryCodeForm({
+      client,
+      headers: { Authorization: '' },
+      path: { country_code: 'PRI', form: 'global_payroll_basic_information' },
+    });
+
+    expect(selectGPFormSchema(response)).toEqual({});
+  });
 });
 
 describe('gpFormSchemaOptions', () => {
@@ -204,6 +286,50 @@ describe('gpFormSchemaOptions', () => {
     ).queryFn();
 
     expect(requests[0].url.searchParams.get('employment_id')).toBe('emp-1');
+  });
+
+  it('rejects empty 2xx payloads on gpFormSchemaOptions', async () => {
+    const { client } = fakeClient(200, {});
+    await expect(
+      gpFormSchemaOptions(
+        client,
+        'PRI',
+        'global_payroll_basic_information',
+      ).queryFn(),
+    ).rejects.toBeInstanceOf(RequestError);
+  });
+
+  it('rejects HTTP 200 envelopes whose inner resource is null or missing across query factories', async () => {
+    const { client: nullDataClient } = fakeClient(200, { data: null });
+    const { client: nullEmploymentClient } = fakeClient(200, {
+      data: { employment: null },
+    });
+    const { client: nullEntitiesClient } = fakeClient(200, {
+      data: { legal_entities: null },
+    });
+    const { client: nullStepsClient } = fakeClient(200, {
+      data: { steps: null },
+    });
+
+    await expect(
+      countriesOptions(nullDataClient).queryFn(),
+    ).rejects.toBeInstanceOf(RequestError);
+    await expect(
+      strictEmploymentOptions(nullEmploymentClient, 'emp-1').queryFn(),
+    ).rejects.toBeInstanceOf(RequestError);
+    await expect(
+      gpLegalEntitiesOptions(nullEntitiesClient, 'comp-1').queryFn(),
+    ).rejects.toBeInstanceOf(RequestError);
+    await expect(
+      gpOnboardingStepsOptions(nullStepsClient, 'emp-1').queryFn(),
+    ).rejects.toBeInstanceOf(RequestError);
+    await expect(
+      gpFormSchemaOptions(
+        nullDataClient,
+        'PRI',
+        'global_payroll_basic_information',
+      ).queryFn(),
+    ).rejects.toBeInstanceOf(RequestError);
   });
 });
 

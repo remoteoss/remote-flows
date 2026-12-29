@@ -1,5 +1,9 @@
 import type { Client } from '../client/client';
 import { getV1Countries } from '../client/sdk.gen';
+import { unwrapQueryOrThrow } from '../errors';
+
+const fetchCountries = (client: Client) =>
+  getV1Countries({ client, headers: { Authorization: `` } });
 
 export const countriesOptions = (
   client: Client,
@@ -7,20 +11,10 @@ export const countriesOptions = (
 ) => ({
   queryKey: ['countries', queryKeySuffix] as const,
   retry: false as const,
-  queryFn: async () => {
-    const response = await getV1Countries({
-      client,
-      headers: {
-        Authorization: ``,
-      },
-    });
-
-    if (response.error || !response.data) {
-      throw new Error('Failed to fetch supported countries');
-    }
-
-    return response;
-  },
+  queryFn: () =>
+    unwrapQueryOrThrow(fetchCountries(client), (body) =>
+      Array.isArray(body.data),
+    ),
 });
 
 type CountriesResponse = Awaited<

@@ -12,16 +12,16 @@ import type { Client } from '../client/client';
 import type { Step } from '../client/types.gen';
 import {
   asRecord,
-  extractFieldErrors,
+  extractNormalizedFieldErrors,
   formatSubmitErrorMessage,
   GENERIC_MESSAGE,
   type NormalizedFieldError,
-  normalizeFieldErrors,
   readableErrorMessage,
   readableStepErrorMessage,
   RequestError,
   type SubmitError,
   unwrapOrThrow,
+  unwrapQueryOrThrow,
 } from '../errors';
 import { type countriesOptions, selectCountries } from './countries';
 
@@ -56,19 +56,17 @@ export function toGPSubmitError(
   isShownOnField?: (fieldError: NormalizedFieldError) => boolean,
 ): SubmitError {
   const prefix = submittedForm ? `${REQUEST_KEY_BY_FORM[submittedForm]}.` : '';
-  const fieldErrors = normalizeFieldErrors(extractFieldErrors(error)).map(
-    (fieldError) => {
-      const field =
-        prefix && fieldError.field.startsWith(prefix)
-          ? fieldError.field.slice(prefix.length)
-          : fieldError.field;
-      return {
-        ...fieldError,
-        field,
-        userFriendlyLabel: withoutRequestKeys(field),
-      };
-    },
-  );
+  const fieldErrors = extractNormalizedFieldErrors(error).map((fieldError) => {
+    const field =
+      prefix && fieldError.field.startsWith(prefix)
+        ? fieldError.field.slice(prefix.length)
+        : fieldError.field;
+    return {
+      ...fieldError,
+      field,
+      userFriendlyLabel: withoutRequestKeys(field),
+    };
+  });
   return {
     message: withoutRequestKeys(
       formatSubmitErrorMessage(
@@ -108,16 +106,19 @@ export function toGPStepError(
   };
 }
 
+const fetchGPLegalEntities = (client: Client, companyId: string) =>
+  getV1CompaniesCompanyIdLegalEntities({
+    client,
+    headers: { Authorization: `` },
+    path: { company_id: companyId },
+  });
+
 export const gpLegalEntitiesOptions = (client: Client, companyId: string) => ({
   queryKey: ['gp-admin', 'legal-entities', companyId] as const,
   retry: false as const,
   queryFn: () =>
-    unwrapOrThrow(
-      getV1CompaniesCompanyIdLegalEntities({
-        client,
-        headers: { Authorization: `` },
-        path: { company_id: companyId },
-      }),
+    unwrapQueryOrThrow(fetchGPLegalEntities(client, companyId), (body) =>
+      Array.isArray(body.data?.legal_entities),
     ),
 });
 
@@ -132,6 +133,13 @@ export const selectGPLegalEntities = (response: LegalEntitiesResponse) =>
 
 export type GPOnboardingStep = Step;
 
+const fetchGPOnboardingSteps = (client: Client, employmentId: string) =>
+  getV1EmploymentsEmploymentIdOnboardingSteps({
+    client,
+    headers: { Authorization: `` },
+    path: { employment_id: employmentId },
+  });
+
 export const gpOnboardingStepsOptions = (
   client: Client,
   employmentId: string,
@@ -139,12 +147,8 @@ export const gpOnboardingStepsOptions = (
   queryKey: ['gp-admin', 'onboarding-steps', employmentId] as const,
   retry: false as const,
   queryFn: () =>
-    unwrapOrThrow(
-      getV1EmploymentsEmploymentIdOnboardingSteps({
-        client,
-        headers: { Authorization: `` },
-        path: { employment_id: employmentId },
-      }),
+    unwrapQueryOrThrow(fetchGPOnboardingSteps(client, employmentId), (body) =>
+      Array.isArray(body.data?.steps),
     ),
 });
 
@@ -165,6 +169,20 @@ export const selectDefaultGPLegalEntityId = (
   providedLegalEntityId?: string,
 ) => providedLegalEntityId ?? legalEntities?.[0]?.id;
 
+const fetchGPFormSchema = (
+  client: Client,
+  countryCode: string,
+  form: GPAdminForm,
+  employmentId?: string,
+) =>
+  getV1CountriesCountryCodeForm({
+    client,
+    headers: { Authorization: `` },
+    path: { country_code: countryCode, form },
+    // contract details answers 400 without an employment, so pass it whenever there is one.
+    ...(employmentId ? { query: { employment_id: employmentId } } : {}),
+  });
+
 export const gpFormSchemaOptions = (
   client: Client,
   countryCode: string,
@@ -174,19 +192,19 @@ export const gpFormSchemaOptions = (
   queryKey: ['gp-form-schema', countryCode, form, employmentId] as const,
   retry: false as const,
   queryFn: () =>
-    unwrapOrThrow(
-      getV1CountriesCountryCodeForm({
-        client,
-        headers: { Authorization: `` },
-        path: { country_code: countryCode, form },
-        // contract details answers 400 without an employment, so pass it whenever there is one.
-        ...(employmentId ? { query: { employment_id: employmentId } } : {}),
-      }),
+    unwrapQueryOrThrow(
+      fetchGPFormSchema(client, countryCode, form, employmentId),
+      (body) => {
+        const schema = (body as { data?: unknown }).data;
+        return (
+          schema != null && typeof schema === 'object' && !Array.isArray(schema)
+        );
+      },
     ),
 });
 
 type FormSchemaResponse = Awaited<
-  ReturnType<ReturnType<typeof gpFormSchemaOptions>['queryFn']>
+  ReturnType<typeof getV1CountriesCountryCodeForm<false>>
 >;
 
 export const selectGPFormSchema = (response: FormSchemaResponse) =>

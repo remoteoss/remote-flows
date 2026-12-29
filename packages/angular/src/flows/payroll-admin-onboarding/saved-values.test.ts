@@ -12,10 +12,11 @@ import {
   QueryClient,
 } from '@tanstack/angular-query-experimental';
 import { http, HttpResponse } from 'msw';
-import { employmentOptions } from '@remoteoss/remote-flows-core';
+import { employmentOptions, RequestError } from '@remoteoss/remote-flows-core';
 import { server } from '@/src/tests/server';
 import { provideRemoteFlows, REMOTE_CLIENT } from '../../provide-remote-flows';
 import { injectRemoteQueries } from '../../remote-query';
+import { injectInvoiceSchedule } from '../invoice-schedule/inject-invoice-schedule';
 import { injectPayrollAdminOnboarding } from './inject-payroll-admin-onboarding';
 
 const EMPLOYMENT_ID = 'employment-1';
@@ -301,15 +302,55 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
     });
   });
 
-  it('opens with initialValues and still submits when the saved read fails', async () => {
-    const { putBodies } = mockApi({ employmentStatus: 404 });
+  it('warns and opens with initialValues on a 404 without caching a successful read for either flow', async () => {
+    let releaseEmployment!: () => void;
+    const { employmentReads, putBodies } = mockApi({
+      employmentStatus: 404,
+      waitForEmployment: new Promise<void>((resolve) => {
+        releaseEmployment = resolve;
+      }),
+    });
+    server.use(
+      http.get(
+        'https://gateway.test/v1/contractors/employments/:employmentId/contractor-currencies',
+        () => HttpResponse.json({ data: [] }),
+      ),
+    );
     const bag = createGPFlow({
       initialValues: signal({
         contract_details: { job_title: 'Partner title' },
       }),
     });
+    const invoice = TestBed.runInInjectionContext(() =>
+      injectInvoiceSchedule({ employmentId: signal(EMPLOYMENT_ID) }),
+    );
+    const key = queryKey(['employment', EMPLOYMENT_ID]);
+    try {
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(
+          queryClient
+            .getQueryCache()
+            .find({ queryKey: key })
+            ?.getObserversCount(),
+        ).toBe(2);
+        expect(employmentReads).toEqual([EMPLOYMENT_ID]);
+      });
+    } finally {
+      releaseEmployment();
+    }
     await ready(bag);
+    await vi.waitFor(() =>
+      expect(invoice.error()).toBeInstanceOf(RequestError),
+    );
 
+    expect(queryClient.getQueryState(key)?.status).toBe('error');
+    expect(queryClient.getQueryData(key)).toBeUndefined();
+    expect(invoice.error()).toHaveProperty('status', 404);
+    expect(bag.loadError()).toBeNull();
+    expect(bag.savedValuesWarning()).toBe(
+      'Saved employment details were not found. Review the form before continuing.',
+    );
     expect(control(bag, 'job_title').value).toBe('Partner title');
 
     await bag.submit();
@@ -319,6 +360,95 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
     expect(putBodies.contract_details).toEqual({
       contract_details: { job_title: 'Partner title' },
     });
+  });
+
+  it.each([
+    [503, () => HttpResponse.json({ message: 'Unavailable' }, { status: 503 })],
+    [undefined, () => HttpResponse.error()],
+  ] as const)(
+    'reports saved read failures (status %s) and does not open or submit the form',
+    async (status, response) => {
+      const { putBodies } = mockApi();
+      server.use(
+        http.get('https://gateway.test/v1/employments/:employmentId', response),
+      );
+      const bag = createGPFlow();
+      await ready(bag);
+
+      expect(bag.loadError()).toBeInstanceOf(RequestError);
+      expect(bag.loadError()).toHaveProperty('status', status);
+      expect(bag.savedValuesWarning()).toBeNull();
+      expect(bag.fields()).toHaveLength(0);
+      expect(
+        queryClient.getQueryData(queryKey(['employment', EMPLOYMENT_ID])),
+      ).toBeUndefined();
+      await bag.submit();
+      expect(putBodies).toEqual({});
+    },
+  );
+
+  it('keeps the form gated during a pending retry after a 503 failure and hydrates saved values once it succeeds', async () => {
+    const { putBodies } = mockApi();
+    let attempt = 0;
+    let releaseRetry!: () => void;
+    const retryStarted = new Promise<void>((resolve) => {
+      server.use(
+        http.get(
+          'https://gateway.test/v1/employments/:employmentId',
+          async () => {
+            attempt += 1;
+            if (attempt === 1) {
+              return HttpResponse.json(
+                { message: 'Unavailable' },
+                { status: 503 },
+              );
+            }
+            resolve();
+            await new Promise<void>((done) => {
+              releaseRetry = done;
+            });
+            return HttpResponse.json({
+              data: {
+                employment: {
+                  id: EMPLOYMENT_ID,
+                  contract_details: { job_title: 'Recovered title' },
+                  administrative_details: {},
+                },
+              },
+            });
+          },
+        ),
+      );
+    });
+
+    const bag = createGPFlow({
+      initialValues: signal({
+        contract_details: { job_title: 'Partner default' },
+      }),
+    });
+    await ready(bag);
+
+    expect(bag.loadError()).toBeInstanceOf(RequestError);
+    expect(bag.fields()).toHaveLength(0);
+
+    const retrying = queryClient.resetQueries({
+      queryKey: queryKey(['employment', EMPLOYMENT_ID]),
+      exact: true,
+    });
+    await retryStarted;
+    await flushQueryNotifications();
+
+    expect(bag.isLoading()).toBe(true);
+    expect(bag.fields()).toHaveLength(0);
+    await bag.submit();
+    expect(putBodies).toEqual({});
+
+    releaseRetry();
+    await retrying;
+    await ready(bag);
+
+    expect(bag.loadError()).toBeNull();
+    expect(control(bag, 'job_title').value).toBe('Recovered title');
   });
 
   it('shows what was last saved when the flow is reopened in the same session', async () => {
@@ -494,19 +624,14 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
     expect(control(bag, 'job_title').value).toBe('New employment title');
   });
 
-  it.each([
-    [
-      'an empty saved string',
-      () =>
+  it('keeps initialValues when a saved string is empty', async () => {
+    mockApi();
+    server.use(
+      http.get('https://gateway.test/v1/employments/:employmentId', () =>
         HttpResponse.json({
           data: { employment: { contract_details: { job_title: '' } } },
         }),
-    ],
-    ['a saved read network error', () => HttpResponse.error()],
-  ] as const)('keeps initialValues with %s', async (_scenario, response) => {
-    mockApi();
-    server.use(
-      http.get('https://gateway.test/v1/employments/:employmentId', response),
+      ),
     );
     const bag = createGPFlow({
       initialValues: signal({

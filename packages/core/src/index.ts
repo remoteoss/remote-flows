@@ -120,6 +120,7 @@ export {
   employmentOptions,
   isContractorOfRecord,
   selectEmployment,
+  strictEmploymentOptions,
 } from './api/employment';
 export { identityOptions, selectIdentity } from './api/identity';
 export { magicLinkMutation, selectMagicLinkUrl } from './api/magicLink';

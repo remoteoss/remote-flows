@@ -106,6 +106,7 @@ export interface PayrollAdminOnboardingBag {
   readonly fields: Signal<readonly FieldView[]>;
   readonly isLoading: Signal<boolean>;
   readonly loadError: Signal<Error | null>;
+  readonly savedValuesWarning: Signal<string | null>;
   readonly onboardingStatusError: Signal<Error | null>;
   readonly isFetchingOnboardingStatus: Signal<boolean>;
   readonly submitError: Signal<SubmitError | null>;

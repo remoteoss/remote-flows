@@ -162,6 +162,39 @@ export async function unwrapOrThrow<
   return result;
 }
 
+function isEmptyRecord(value: unknown): boolean {
+  const record = asRecord(value);
+  return record !== undefined && Object.keys(record).length === 0;
+}
+
+function hasQueryData<T extends { data?: unknown }>(
+  result: T,
+): result is T & { data: NonNullable<T['data']> } {
+  return (
+    result.data != null && result.data !== '' && !isEmptyRecord(result.data)
+  );
+}
+
+export async function unwrapQueryOrThrow<
+  T extends { data?: unknown; error?: unknown; response?: ResponseLike },
+>(
+  request: Promise<T>,
+  validate?: (data: NonNullable<T['data']>) => boolean,
+): Promise<T & { data: NonNullable<T['data']> }> {
+  const result = await request;
+  const status = result.response?.status;
+  if (
+    result.error != null ||
+    !hasQueryData(result) ||
+    status === 204 ||
+    (status !== undefined && (status < 200 || status >= 300)) ||
+    (validate != null && !validate(result.data))
+  ) {
+    throw new RequestError(status, result.error, undefined, result.response);
+  }
+  return result;
+}
+
 export function readableErrorMessage(error: unknown): string | undefined {
   if (error instanceof RequestError) {
     return apiMessage(error.body);
@@ -189,7 +222,8 @@ export function extractFieldErrors(error: unknown): FieldError[] {
 
   function add(path: string, messages: string[]) {
     if (messages.length) {
-      fields.set(path, [...(fields.get(path) ?? []), ...messages]);
+      const field = toFieldPath(path);
+      fields.set(field, [...(fields.get(field) ?? []), ...messages]);
     }
   }
 
@@ -214,14 +248,12 @@ export function extractFieldErrors(error: unknown): FieldError[] {
       !Object.keys(record).every((key) => DESCRIPTOR_KEYS.includes(key))
     ) {
       Object.entries(record).forEach(([key, nested]) =>
-        visit(nested, toFieldPath(`${path}.${key}`)),
+        visit(nested, `${path}.${key}`),
       );
     }
   }
 
-  Object.entries(errors).forEach(([key, value]) =>
-    visit(value, toFieldPath(key)),
-  );
+  Object.entries(errors).forEach(([key, value]) => visit(value, key));
   return Array.from(fields, ([field, messages]) => ({ field, messages }));
 }
 
@@ -232,6 +264,15 @@ export function normalizeFieldErrors(
     const path = toFieldPath(field);
     return { field: path, messages, userFriendlyLabel: path };
   });
+}
+
+export function extractNormalizedFieldErrors(
+  error: unknown,
+): NormalizedFieldError[] {
+  return extractFieldErrors(error).map((fieldError) => ({
+    ...fieldError,
+    userFriendlyLabel: fieldError.field,
+  }));
 }
 
 export function formatSubmitErrorMessage(
@@ -263,7 +304,7 @@ function readableSubmitMessage(error: unknown): string | undefined {
 }
 
 export function toSubmitError(error: unknown, fallback?: string): SubmitError {
-  const fieldErrors = normalizeFieldErrors(extractFieldErrors(error));
+  const fieldErrors = extractNormalizedFieldErrors(error);
   return {
     message: formatSubmitErrorMessage(
       readableSubmitMessage(error),
@@ -276,7 +317,7 @@ export function toSubmitError(error: unknown, fallback?: string): SubmitError {
 }
 
 export function toStepError(error: unknown): StepError {
-  const fieldErrors = normalizeFieldErrors(extractFieldErrors(error));
+  const fieldErrors = extractNormalizedFieldErrors(error);
   const stepError =
     error instanceof RequestError
       ? new RequestError(

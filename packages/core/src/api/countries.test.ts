@@ -1,4 +1,5 @@
 import { createClient } from '../client/client';
+import { RequestError } from '../errors';
 import {
   countriesOptions,
   selectCountries,
@@ -49,12 +50,15 @@ describe('countriesOptions', () => {
     ]);
   });
 
-  it('throws when the request fails', async () => {
+  it('throws a RequestError when the request fails', async () => {
     const { client } = fakeClient({ error: 'Boom' }, 500);
 
-    await expect(countriesOptions(client).queryFn()).rejects.toThrow(
-      'Failed to fetch supported countries',
-    );
+    const error = await countriesOptions(client)
+      .queryFn()
+      .catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(RequestError);
+    expect(error).toMatchObject({ status: 500, body: { error: 'Boom' } });
   });
 });
 

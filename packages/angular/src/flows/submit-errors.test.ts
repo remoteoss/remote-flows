@@ -142,8 +142,26 @@ function deferAdministrativeDetailsSave() {
   return pending;
 }
 
+function findField(
+  fields: readonly FieldView[],
+  key: string,
+): FieldView | undefined {
+  for (const field of fields) {
+    if (field.key === key) {
+      return field;
+    }
+    if (field.kind === 'fieldset' || field.kind === 'flat-fieldset') {
+      const nested = findField(field.children, key);
+      if (nested) {
+        return nested;
+      }
+    }
+  }
+  return undefined;
+}
+
 function controlOf(bag: { fields: () => readonly FieldView[] }, key: string) {
-  const field = bag.fields().find((field) => field.key === key);
+  const field = findField(bag.fields(), key);
   if (field?.kind !== 'leaf') {
     throw new Error(`The leaf field ${key} is not shown`);
   }
@@ -520,6 +538,74 @@ describe('Global Payroll nested API errors', () => {
       ),
     );
   }
+
+  it('attaches the 422 messages to the correct city controls in sibling fieldsets', async () => {
+    const cityFieldset = (title: string) => ({
+      title,
+      type: 'object',
+      properties: {
+        city: { type: 'string', title: 'City', default: 'Toronto' },
+      },
+      'x-jsf-presentation': { inputType: 'fieldset' },
+    });
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/:countryCode/global_payroll_basic_information',
+        () =>
+          HttpResponse.json({
+            data: {
+              ...basicInformationSchema,
+              properties: {
+                address: cityFieldset('Address'),
+                billing: cityFieldset('Billing'),
+              },
+              allOf: [],
+            },
+          }),
+      ),
+    );
+    rejectEmploymentWith({
+      errors: {
+        basic_information: {
+          address: { city: ['Invalid address city'] },
+          billing: { city: ['Invalid billing city'] },
+        },
+      },
+    });
+    const bag = createGPFlow();
+    await ready(bag);
+
+    await expect(bag.submit()).resolves.toMatchObject({
+      status: 'failed',
+      error: { error: { status: 422 } },
+    });
+
+    expect(controlOf(bag, 'address.city').errors).toEqual({
+      server: 'Invalid address city',
+    });
+    expect(controlOf(bag, 'billing.city').errors).toEqual({
+      server: 'Invalid billing city',
+    });
+    expect(bag.submitError()?.fieldErrors.map(({ field }) => field)).toEqual([
+      'address.city',
+      'billing.city',
+    ]);
+  });
+
+  it('reports a countries request failure as a RequestError before opening the picker', async () => {
+    server.use(
+      http.get('https://gateway.test/v1/countries', () =>
+        HttpResponse.json({ message: 'Unavailable' }, { status: 503 }),
+      ),
+    );
+    const bag = createGPFlow({ countryCode: signal(undefined) });
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(bag.loadError()).toBeInstanceOf(RequestError);
+    });
+    expect(bag.loadError()).toHaveProperty('status', 503);
+    expect(bag.fields()).toHaveLength(0);
+  });
 
   it('shows a nested message with a param under that field and reports it in fieldErrors', async () => {
     const body = {

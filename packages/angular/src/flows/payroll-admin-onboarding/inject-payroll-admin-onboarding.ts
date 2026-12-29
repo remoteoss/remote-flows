@@ -13,7 +13,6 @@ import {
   countriesOptions,
   createGPEmploymentMutation,
   createStepState,
-  employmentOptions,
   GP_ADMIN_FORM_BY_STEP,
   type GPAdminForm,
   getStepValues,
@@ -25,6 +24,7 @@ import {
   gpOnboardingStepsOptions,
   inviteGPEmployeeMutation,
   omitUnsetSavedValues,
+  RequestError,
   selectDefaultGPLegalEntityId,
   selectEmployment,
   selectGPCountryOptions,
@@ -35,6 +35,7 @@ import {
   setStepFieldValues,
   shouldSkipGPCountrySelection,
   type StepState,
+  strictEmploymentOptions,
   toGPStepError,
   toGPSubmitError,
   updateGPAdministrativeDetailsMutation,
@@ -195,18 +196,24 @@ export function injectPayrollAdminOnboarding({
   const employmentQuery = query(() => {
     const id = resumedEmploymentId();
     return {
-      ...employmentOptions(client, id ?? ''),
+      ...strictEmploymentOptions(client, id ?? ''),
       enabled: Boolean(id),
       refetchOnWindowFocus: false,
       select: selectEmployment,
     };
   });
 
+  const isFetchingUnsavedEmployment = computed(
+    () =>
+      employmentQuery.isPending() ||
+      (employmentQuery.isFetching() && employmentQuery.data() === undefined),
+  );
+
   const settledEmploymentId = signal<string | null>(null);
   effect(() => {
     const id = resumedEmploymentId();
-    if (id && employmentQuery.isPending()) {
-      settledEmploymentId.update((settledId) => (settledId === id ? id : null));
+    if (id && isFetchingUnsavedEmployment()) {
+      settledEmploymentId.set(null);
     } else {
       settledEmploymentId.set(id);
     }
@@ -219,7 +226,8 @@ export function injectPayrollAdminOnboarding({
   const hasSettledEmployment = computed(
     () =>
       resumedEmploymentId() !== null &&
-      settledEmploymentId() === resumedEmploymentId(),
+      settledEmploymentId() === resumedEmploymentId() &&
+      !isFetchingUnsavedEmployment(),
   );
   const isLoadingSavedValues = computed(
     () =>
@@ -228,8 +236,30 @@ export function injectPayrollAdminOnboarding({
       !hasSettledEmployment(),
   );
 
+  const savedEmploymentError = computed(() =>
+    isSavedValuesStep() && hasSettledEmployment()
+      ? employmentQuery.error()
+      : null,
+  );
+  const isSavedEmploymentNotFound = computed(() => {
+    const error = savedEmploymentError();
+    return error instanceof RequestError && error.status === 404;
+  });
+  const savedValuesWarning = computed(() =>
+    isSavedEmploymentNotFound()
+      ? 'Saved employment details were not found. Review the form before continuing.'
+      : null,
+  );
+  const savedValuesError = computed(() =>
+    isSavedEmploymentNotFound() ? null : savedEmploymentError(),
+  );
+
   const savedValuesForStep = computed<Record<string, unknown>>(() => {
-    if (!isSavedValuesStep() || !hasSettledEmployment()) {
+    if (
+      !isSavedValuesStep() ||
+      !hasSettledEmployment() ||
+      isSavedEmploymentNotFound()
+    ) {
       return {};
     }
     const employment = employmentQuery.data();
@@ -344,7 +374,8 @@ export function injectPayrollAdminOnboarding({
   const formSchema = computed(() =>
     isSelectCountryPhase()
       ? countryPickerSchema()
-      : isLoadingSavedValues()
+      : isLoadingSavedValues() ||
+          (savedValuesError() && !employmentQuery.data())
         ? undefined
         : schema(),
   );
@@ -443,9 +474,8 @@ export function injectPayrollAdminOnboarding({
   const loadError = computed(() =>
     isSelectCountryPhase()
       ? (countriesQuery.error() ?? null)
-      : hasSettledSchema()
-        ? (schemaQuery.error() ?? null)
-        : null,
+      : (savedValuesError() ??
+        (hasSettledSchema() ? (schemaQuery.error() ?? null) : null)),
   );
 
   const isLoading = computed(
@@ -547,7 +577,7 @@ export function injectPayrollAdminOnboarding({
     }
     const activeFormSchema = formSchema();
     const submittedForm = currentForm();
-    if (!activeFormSchema || !submittedForm) {
+    if (!activeFormSchema || !submittedForm || savedValuesError()) {
       return { ...context, status: 'skipped', reason: 'form-unavailable' };
     }
     const target: WriteTarget = {
@@ -687,7 +717,7 @@ export function injectPayrollAdminOnboarding({
 
   async function refetchSavedEmployment(target: WriteTarget, id: string) {
     const filters = {
-      queryKey: scopedOptions(employmentOptions(client, id)).queryKey,
+      queryKey: scopedOptions(strictEmploymentOptions(client, id)).queryKey,
       exact: true,
     };
     await queryClient.cancelQueries(filters);
@@ -850,6 +880,7 @@ export function injectPayrollAdminOnboarding({
     fields: store.fields,
     isLoading,
     loadError,
+    savedValuesWarning,
     onboardingStatusError: computed(() => onboardingSteps.error()),
     isFetchingOnboardingStatus: computed(() => onboardingSteps.isFetching()),
     submitError,

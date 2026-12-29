@@ -4,13 +4,13 @@ import {
   buildCreateInvoiceSchedulePayload,
   contractorCurrenciesOptions,
   createInvoiceScheduleMutation,
-  employmentOptions,
   isContractorOfRecord as isContractorOfRecordEmployment,
   previewContractorInvoiceMutation,
   selectContractorCurrencyCodes,
   selectContractorInvoicePreview,
   selectCreatedInvoiceSchedule,
   selectEmployment,
+  strictEmploymentOptions,
   toStepError,
   toSubmitError,
   unwrapOrThrow,
@@ -43,15 +43,11 @@ export function injectInvoiceSchedule({
   const client = inject(REMOTE_CLIENT);
   const { query, mutation } = injectRemoteQueries();
 
-  const employment = query(() => {
-    const options = employmentOptions(client, employmentId());
-    return {
-      ...options,
-      queryFn: () => unwrapOrThrow(options.queryFn()),
-      enabled: Boolean(employmentId()),
-      select: selectEmployment,
-    };
-  });
+  const employment = query(() => ({
+    ...strictEmploymentOptions(client, employmentId()),
+    enabled: Boolean(employmentId()),
+    select: selectEmployment,
+  }));
 
   const currencies = query(() => {
     const options = contractorCurrenciesOptions(client, employmentId());
