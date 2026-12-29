@@ -137,6 +137,195 @@ it('starts on personal details and loads its schema without a mounted form', asy
   expect(result.current.fieldValues).toEqual({});
 });
 
+it.each([
+  ['personal_details', 'global_payroll_personal_details'],
+  ['home_address', 'address_details'],
+  ['bank_account', 'global_payroll_bank_account_details'],
+] as const)(
+  'keeps navigation and other forms usable when the %s schema cannot be built',
+  async (step, schema) => {
+    server.use(
+      http.get(stepsPath, () =>
+        HttpResponse.json(onboardingSteps({ bankRequired: true })),
+      ),
+      http.get(bankAccountPath, () =>
+        HttpResponse.json(employmentResponse({ bank_account_details: [] })),
+      ),
+      http.get(`*/v1/countries/USA/${schema}`, () =>
+        HttpResponse.json({
+          data: { type: 'object', properties: { malformed: null } },
+        }),
+      ),
+    );
+    const { result } = renderEmployeeHook({ countryCode: 'USA' });
+    await waitFor(() => expect(result.current.isComplete).toBe(true));
+    if (step !== 'personal_details') {
+      act(() => result.current.goToStep(step));
+    }
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.stepState.currentStep.name).toBe(step);
+    expect(result.current.fields).toEqual([]);
+
+    act(() => result.current.goToStep('federal_taxes'));
+    await waitFor(() =>
+      expect(result.current.fields.map(({ name }) => name)).toEqual([
+        'filing_status',
+      ]),
+    );
+  },
+);
+
+it('keeps the personal details draft across direct step jumps without a mounted form', async () => {
+  const { result } = renderEmployeeHook({ countryCode: 'PRT' });
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+  const draft = { given_name: 'Edited name' };
+  await act(async () => result.current.setFieldValues(draft));
+  await act(async () => result.current.goToStep('home_address'));
+  await waitFor(() =>
+    expect(result.current.fields.map(({ name }) => name)).toEqual(['state']),
+  );
+  expect(result.current.fieldValues).toEqual({});
+
+  await act(async () => result.current.goToStep('personal_details'));
+  expect(result.current.stepState.currentStep.name).toBe('personal_details');
+  expect(result.current.stepState.values?.personal_details).toEqual(draft);
+});
+
+it.each([
+  ['personal_details', 'schema'],
+  ['personal_details', 'saved answers'],
+  ['federal_taxes', 'schema'],
+  ['federal_taxes', 'saved answers'],
+] as const)(
+  'hydrates %s without a mounted form when the first response is %s',
+  async (step, firstResponse) => {
+    const isTaxStep = step === 'federal_taxes';
+    const readPath = isTaxStep
+      ? federalTaxesPath
+      : '*/v1/employee/personal-details';
+    const schemaPath = `*/v1/countries/:country/global_payroll_${step}`;
+    const apiValues = {
+      name: 'Saved name',
+      show_detail: 'yes',
+      detail: 'Saved detail',
+      ...(isTaxStep ? { dependents_amount: 200000 } : {}),
+    };
+    const apiResponse = (values: Record<string, unknown>) =>
+      isTaxStep
+        ? { data: { federal_taxes: values } }
+        : employmentResponse({ personal_details: values });
+    const displayValues = {
+      ...apiValues,
+      ...(isTaxStep ? { dependents_amount: 2000 } : {}),
+    };
+    let releaseResponse = () => {};
+    const responseReady = new Promise<void>((resolve) => {
+      releaseResponse = resolve;
+    });
+    const schemaRequested = vi.fn();
+    const savedRequested = vi.fn();
+    const put = vi.fn();
+    server.use(
+      http.get(schemaPath, async () => {
+        schemaRequested();
+        if (firstResponse === 'saved answers') {
+          await responseReady;
+        }
+        return HttpResponse.json({
+          data: {
+            type: 'object',
+            'x-rmt-meta': { jsfVersion: '1' },
+            additionalProperties: false,
+            properties: {
+              name: { type: 'string' },
+              show_detail: { type: 'string' },
+              detail: { type: 'string' },
+              ...(isTaxStep
+                ? {
+                    dependents_amount: {
+                      type: 'integer',
+                      'x-jsf-presentation': {
+                        inputType: 'money',
+                        currency: 'USD',
+                      },
+                    },
+                  }
+                : {}),
+            },
+            allOf: [
+              {
+                if: {
+                  properties: { show_detail: { const: 'yes' } },
+                  required: ['show_detail'],
+                },
+                then: { required: ['detail'] },
+                else: { properties: { detail: false } },
+              },
+            ],
+          },
+        });
+      }),
+      http.get(readPath, async () => {
+        savedRequested();
+        if (firstResponse === 'schema') {
+          await responseReady;
+        }
+        return HttpResponse.json(
+          apiResponse({ ...apiValues, extra_api_key: 'ignore' }),
+        );
+      }),
+      http.put(readPath, async ({ request }) => {
+        put(await request.json());
+        return HttpResponse.json(
+          isTaxStep ? { status: 'ok' } : apiResponse(apiValues),
+        );
+      }),
+    );
+    const { result } = renderEmployeeHook({
+      countryCode: isTaxStep ? 'USA' : 'PRT',
+    });
+    if (isTaxStep) {
+      await waitFor(() => expect(result.current.isComplete).toBe(true));
+      act(() => result.current.goToStep(step));
+    }
+
+    const findField = (name: string) =>
+      result.current.fields.find((field) => field.name === name);
+    try {
+      await waitFor(() => {
+        expect(schemaRequested).toHaveBeenCalled();
+        expect(savedRequested).toHaveBeenCalled();
+        expect(queryClient.isFetching()).toBe(1);
+      });
+      expect(result.current.isLoading).toBe(true);
+      expect(result.current.fields).toEqual([]);
+    } finally {
+      releaseResponse();
+    }
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(findField('detail')?.isVisible).toBe(true);
+    if (isTaxStep) {
+      expect(result.current.savedValues.federal_taxes).toEqual(displayValues);
+    }
+
+    const fields = result.current.fields;
+    const draft = { ...displayValues, name: 'Edited name', show_detail: 'no' };
+    act(() => result.current.setFieldValues(draft));
+    await waitFor(() => expect(findField('detail')?.isVisible).toBe(false));
+    expect(result.current.fields).toBe(fields);
+
+    const { detail: _hidden, ...expectedBody } = apiValues;
+    await act(async () => {
+      await result.current.onSubmit({ ...draft, extra_api_key: 'ignore' });
+    });
+    expect(put).toHaveBeenCalledExactlyOnceWith({
+      [step]: { ...expectedBody, name: 'Edited name', show_detail: 'no' },
+    });
+  },
+);
+
 it('waits for the status refetch after saving bank details and advances once taxes are visible', async () => {
   let bankPut: unknown;
   let refetchStarted = false;
@@ -406,6 +595,33 @@ it.each([
         unavailableReason: 'schema_unavailable',
       }),
     );
+  },
+);
+
+it.each(['federal_taxes', 'state_taxes'] as const)(
+  'reports schema_unavailable for %s when a 200 schema cannot be built',
+  async (step) => {
+    server.use(
+      http.get(`*/v1/countries/USA/global_payroll_${step}`, () =>
+        HttpResponse.json({
+          data: { type: 'object', properties: { malformed: null } },
+        }),
+      ),
+    );
+    const { result } = renderEmployeeHook({
+      countryCode: 'USA',
+      jurisdiction: 'CA',
+    });
+    await waitFor(() => expect(result.current.isComplete).toBe(true));
+
+    act(() => result.current.goToStep(step));
+    await waitFor(() =>
+      expect(result.current.taxStepsAvailability[step]).toEqual({
+        isAvailable: false,
+        unavailableReason: 'schema_unavailable',
+      }),
+    );
+    expect(result.current.fields).toEqual([]);
   },
 );
 
