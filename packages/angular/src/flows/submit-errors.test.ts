@@ -610,19 +610,19 @@ describe('Global Payroll submit errors', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it('shows a rejection that lands right after the user moved to the next step', async () => {
+  it('shows a rejection that lands right after the user jumps to the invitation', async () => {
     const pending = deferEmploymentRejection();
     const bag = createGPFlow();
     await ready(bag);
     const submitting = bag.submit();
     await vi.waitFor(() => expect(pending.respond).toBeDefined());
 
-    bag.next();
+    bag.goToStep('invite');
     pending.respond?.();
     await expect(submitting).resolves.toMatchObject({ status: 'failed' });
     TestBed.tick();
 
-    expect(bag.step()).toBe('contract_details');
+    expect(bag.step()).toBe('invite');
     expect(bag.submitError()?.message).toBe('name: is invalid');
   });
 

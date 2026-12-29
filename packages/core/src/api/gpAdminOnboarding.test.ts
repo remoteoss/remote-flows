@@ -331,6 +331,20 @@ describe('gpFormSchemaOptions', () => {
       ).queryFn(),
     ).rejects.toBeInstanceOf(RequestError);
   });
+
+  it.each([null, {}, { data: null }, { data: [] }])(
+    'rejects a successful response without a schema object: %j',
+    async (body) => {
+      const { client } = fakeClient(200, body);
+      const options = gpFormSchemaOptions(
+        client,
+        'PRI',
+        'global_payroll_basic_information',
+      );
+
+      await expect(options.queryFn()).rejects.toBeInstanceOf(RequestError);
+    },
+  );
 });
 
 describe('createGPEmploymentResponseMutation', () => {

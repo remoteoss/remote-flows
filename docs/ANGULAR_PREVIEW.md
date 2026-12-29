@@ -132,6 +132,10 @@ Changing `companyId` starts a fresh session. Set a new `employmentId` and `legal
 
 ### Global Payroll steps
 
+`next()` and `goToStep()` leave the current step unchanged if the target is hidden or requires a country or employment ID that is missing. Submit basic information to create the employment before opening contract or administrative details. You can still jump directly to `invite`, but sending the invitation requires an employment. `back()` skips unavailable steps.
+
+When resuming with an employment ID, supplying a country opens contract details and hides `select_country`, even if the country arrives later. Once an employment exists, clearing the country input keeps the active country and form for that session.
+
 `flow.bag.next()` moves to the step after the current one, `flow.bag.back()` moves to the previous step, and `flow.bag.goToStep(step)` jumps to the given step, like `next`, `back` and `goToStep` in React's admin bag. None of them saves the current form to the API. The steps are `select_country`, `contract_details`, `administrative_details` and `invite`. `select_country` collects basic information once a country is known; the API form key remains `basic_information`. Submitting it again after going back or calling `goToStep('select_country')` updates the employment the flow created instead of creating a second one. `next()` does nothing on `invite`, and `back()` does nothing on `select_country` or while a submission is running. Values entered on a step are kept when you move away with `submit()`, `next()`, `back()` or `goToStep()` (when not submitting), and restored when you return to that step.
 
 `flow.bag.apiSteps()` exposes the employment's onboarding steps after a successful status response, or `[]` before an employment exists, while the first request is pending or after a status-query failure. Providing `employmentId` or creating the employment starts the first request. `flow.bag.isLoading()` includes this initial steps load, not background status refreshes.

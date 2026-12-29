@@ -3,7 +3,7 @@ import {
   buildGPAdminSteps,
   GP_ADMIN_FORM_BY_STEP,
   shouldSkipGPCountrySelection,
-} from './steps';
+} from '../../index';
 
 describe('buildGPAdminSteps', () => {
   it('lists the four steps in order with the country step visible', () => {
