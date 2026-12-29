@@ -204,6 +204,16 @@ export type {
   GPEmployeeFormName,
   GPEmployeeStepName,
 } from './domains/gp-employee-onboarding/steps';
+export type {
+  GPEmployeeTaxSchemaErrorKind,
+  GPEmployeeTaxStep,
+} from './domains/gp-employee-onboarding/taxErrors';
+export {
+  /** @public */
+  classifyGPEmployeeTaxSchemaError,
+  /** @public */
+  isGPEmployeeTaxSubmitPendingEnrollment,
+} from './domains/gp-employee-onboarding/taxErrors';
 export {
   buildCreateInvoiceSchedulePayload,
   createInvoiceScheduleMutation,
