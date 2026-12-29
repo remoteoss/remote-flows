@@ -126,7 +126,7 @@ The `countryCode` input is optional. If you omit it, the flow uses `initialValue
 </rf-payroll-admin-onboarding-flow>
 ```
 
-Changing `employmentId` resets the flow to the new employment's starting step and clears in-session values, errors and invitation acceptance. Without `employmentId`, or with an empty string, behavior is unchanged: the flow starts on `select_country`, and saving basic information creates the employment.
+Changing `employmentId` resets the flow to the new employment's starting step and clears in-session values and errors. Without `employmentId`, or with an empty string, behavior is unchanged: the flow starts on `select_country`, and saving basic information creates the employment.
 
 Changing `companyId` starts a fresh session. Set a new `employmentId` and `legalEntityId` with the company change if needed; unchanged IDs from the previous company aren't reused. Reflecting a newly created `employmentId` back to the flow for the same company doesn't reset the session.
 
@@ -146,7 +146,7 @@ Render `flow.bag.onboardingStatusError()` as a nonblocking alert and keep the cu
 
 When saved employment details are not found (HTTP 404), render `flow.bag.savedValuesWarning()` as a nonblocking alert. The contract and administrative details steps can still use partner and schema defaults. Other saved employment read failures block saving. `flow.bag.loadError()` reports these failures as well as country picker and form schema errors.
 
-`flow.bag.isInvitationAccepted()` is read-only and records that the invitation POST succeeded, not that onboarding is complete. It stays true across navigation, status errors and refreshes for the same employment. A failed invitation leaves it false and can be retried.
+`flow.bag.isInvitationAccepted()` is read-only and records that the invitation POST succeeded, not that onboarding is complete. The flow remembers acceptance for each employment until it is destroyed, even if you switch away and back. A failed invitation leaves it false and can be retried. The flow waits for the status refresh to finish before emitting invitation success. A refresh failure does not undo the invitation.
 
 On `invite`, show a waiting message and Refresh status when the invitation is accepted but `isComplete()` is false, including pending or missing completion status. For a status error, offer Retry status as the only status action. Never offer another invitation after acceptance. Disable refresh, retry and invitation actions when `flow.bag.isFetchingOnboardingStatus()` or `flow.bag.isSubmitting()` is true, even if the error has already cleared.
 
@@ -183,7 +183,7 @@ Pass `money` amounts in display units, just as in React — for example `5000` r
 
 - Global Payroll admin onboarding: changing `companyId` starts a fresh session and clears submit and field errors. Unchanged `employmentId` and `legalEntityId` inputs from the previous company aren't reused. A pending `submit()` from the old session resolves `{ status: 'skipped', reason: 'employment-changed' }` without emitting `success` or `error`.
 - Global Payroll admin onboarding: `initialValues` for `money` fields now expects display units (matching React) instead of API cents — for example pass `5000` to display `5000` and submit `500000`. Saved API values still convert from cents to display units.
-- Global Payroll admin onboarding additions: the optional `employmentId` input resumes an existing employment on `contract_details` when `countryCode` is provided. Country selection is hidden, saves update that employment and `back()` on `contract_details` does nothing. Changing `employmentId` resets the flow and clears in-session values, errors and invitation acceptance. Omitting `employmentId` keeps the existing behavior.
+- Global Payroll admin onboarding additions: the optional `employmentId` input resumes an existing employment on `contract_details` when `countryCode` is provided. Country selection is hidden, saves update that employment and `back()` on `contract_details` does nothing. Changing `employmentId` resets the flow and clears in-session values and errors. Omitting `employmentId` keeps the existing behavior.
 - Global Payroll admin onboarding additions: `apiSteps()` exposes onboarding status and `isComplete()` reads it. Use `refreshOnboardingStatus()` for a status-only refresh.
 - Global Payroll admin onboarding: `submitError()` was `string | null`. Replace `{{ error }}` with `{{ error.message }}`.
 - Create invoice schedule: `submitError()` was `Error | null`. `.message` still works, but it is no longer an `Error`, so `instanceof Error` and `.stack` don't.
