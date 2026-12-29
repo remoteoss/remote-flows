@@ -1,10 +1,13 @@
 import '@angular/compiler';
 import {
   Component,
+  createEnvironmentInjector,
+  EnvironmentInjector,
   Input,
   isSignal,
   Output,
   provideZonelessChangeDetection,
+  runInInjectionContext,
   signal,
   ɵsetClassMetadata as setClassMetadata,
 } from '@angular/core';
@@ -38,7 +41,10 @@ import {
 import { provideRemoteFlows, REMOTE_CLIENT } from '../../provide-remote-flows';
 import { injectRemoteQueries } from '../../remote-query';
 import { injectPayrollAdminOnboarding } from './inject-payroll-admin-onboarding';
-import type { PayrollAdminInitialValues } from './types';
+import type {
+  PayrollAdminCommandSuccess,
+  PayrollAdminInitialValues,
+} from './types';
 import { PayrollAdminOnboardingFlowComponent } from './payroll-admin-onboarding-flow';
 
 const basicInformationSchema = {
@@ -143,6 +149,24 @@ function acceptEmployment() {
     }),
   );
   return requests;
+}
+
+function deferInvitation(status = 200) {
+  const invitations: string[] = [];
+  const pending: { respond?: () => void } = {};
+  server.use(
+    http.post(
+      'https://gateway.test/v1/employments/:employmentId/invite',
+      async ({ params }) => {
+        invitations.push(String(params.employmentId));
+        await new Promise<void>((resolve) => {
+          pending.respond = resolve;
+        });
+        return HttpResponse.json({ status: 'invited' }, { status });
+      },
+    ),
+  );
+  return { invitations, pending };
 }
 
 beforeAll(() => {
@@ -700,6 +724,102 @@ describe('Global Payroll resume employment', () => {
     expect(bag.employmentId()).toBeNull();
   });
 
+  it('reconciles an accepted invitation without emitting it after switching away and back', async () => {
+    const { invitations, pending } = deferInvitation();
+    const employmentId = signal('employment-1');
+    const onSuccess = vi.fn();
+    const onError = vi.fn();
+    const bag = createGPFlow({ employmentId, onSuccess, onError });
+    await ready(bag);
+    bag.goToStep('invite');
+
+    const inviting = bag.sendInvite();
+    try {
+      await vi.waitFor(() => expect(pending.respond).toBeDefined());
+      employmentId.set('employment-b');
+      await ready(bag);
+      employmentId.set('employment-1');
+      await ready(bag);
+      bag.goToStep('invite');
+
+      expect(bag.isSubmitting()).toBe(false);
+      await expect(bag.sendInvite()).resolves.toEqual({
+        ...inviteContext,
+        status: 'skipped',
+        reason: 'busy',
+      });
+    } finally {
+      pending.respond?.();
+      await expect(inviting).resolves.toEqual({
+        ...inviteContext,
+        status: 'skipped',
+        reason: 'employment-changed',
+      });
+    }
+
+    expect(bag.isInvitationAccepted()).toBe(true);
+    await expect(bag.sendInvite()).resolves.toEqual({
+      ...inviteContext,
+      status: 'skipped',
+      reason: 'already-invited',
+    });
+    expect(invitations).toEqual(['employment-1']);
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it.each([200, 422])(
+    'does not emit an invitation response with HTTP %s after destroy',
+    async (status) => {
+      const { pending } = deferInvitation(status);
+      let statusRequests = 0;
+      server.use(
+        http.get(
+          'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+          () => {
+            statusRequests += 1;
+            return HttpResponse.json({ data: { steps: [] } });
+          },
+        ),
+      );
+      const injector = createEnvironmentInjector(
+        [],
+        TestBed.inject(EnvironmentInjector),
+      );
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+      const bag = runInInjectionContext(injector, () =>
+        injectPayrollAdminOnboarding({
+          companyId: signal('company-1'),
+          countryCode: signal('PRI'),
+          legalEntityId: signal('entity-1'),
+          employmentId: signal('employment-1'),
+          onSuccess,
+          onError,
+        }),
+      );
+      await ready(bag);
+      bag.goToStep('invite');
+
+      const inviting = bag.sendInvite();
+      try {
+        await vi.waitFor(() => expect(pending.respond).toBeDefined());
+      } finally {
+        injector.destroy();
+        pending.respond?.();
+      }
+      await expect(inviting).resolves.toEqual({
+        ...inviteContext,
+        status: 'skipped',
+        reason: 'employment-changed',
+      });
+
+      expect(statusRequests).toBe(1);
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+    },
+  );
+
   it('clears invitation acceptance and invites the newly provided employment', async () => {
     const invitations: string[] = [];
     server.use(
@@ -975,10 +1095,24 @@ describe('Global Payroll submit', () => {
     expect(bag.isComplete()).toBe(false);
   });
 
-  it.each([200, 503])(
-    'keeps invitation submission pending until the status refresh finishes with HTTP %s',
-    async (status) => {
+  it.each([
+    { status: 200, initiallyComplete: false },
+    { status: 200, initiallyComplete: true },
+    { status: 503, initiallyComplete: true },
+  ])(
+    'publishes HTTP $status status before invitation success (initially complete: $initiallyComplete)',
+    async ({ status, initiallyComplete }) => {
+      queryClient.setDefaultOptions({
+        queries: {
+          retry: false,
+          notifyOnChangeProps: ['data', 'error'],
+          throwOnError: true,
+        },
+      });
       const pending: { respond?: () => void } = {};
+      const completedSteps = [
+        { type: 'completion', sub_steps: [{ status: 'completed' }] },
+      ];
       let statusRequests = 0;
       let invitations = 0;
       acceptEmployment();
@@ -988,22 +1122,15 @@ describe('Global Payroll submit', () => {
           async () => {
             statusRequests += 1;
             if (statusRequests === 1) {
-              return HttpResponse.json({ data: { steps: [] } });
+              return HttpResponse.json({
+                data: { steps: initiallyComplete ? completedSteps : [] },
+              });
             }
             await new Promise<void>((resolve) => {
               pending.respond = resolve;
             });
             return status === 200
-              ? HttpResponse.json({
-                  data: {
-                    steps: [
-                      {
-                        type: 'completion',
-                        sub_steps: [{ status: 'completed' }],
-                      },
-                    ],
-                  },
-                })
+              ? HttpResponse.json({ data: { steps: completedSteps } })
               : HttpResponse.json(
                   { message: 'Onboarding status unavailable' },
                   { status },
@@ -1018,7 +1145,18 @@ describe('Global Payroll submit', () => {
           },
         ),
       );
-      const onSuccess = vi.fn();
+      const onSuccess = vi.fn((result: PayrollAdminCommandSuccess) => {
+        if (result.action !== 'sendInvite') {
+          return;
+        }
+        expect(bag.isComplete()).toBe(status === 200);
+        expect(bag.apiSteps()).toEqual(status === 200 ? completedSteps : []);
+        expect(bag.onboardingStatusError()?.message ?? null).toBe(
+          status === 200 ? null : 'Onboarding status unavailable',
+        );
+        expect(bag.isFetchingOnboardingStatus()).toBe(false);
+        expect(bag.isInvitationAccepted()).toBe(true);
+      });
       const onError = vi.fn();
       const bag = createGPFlow({ onSuccess, onError });
       await ready(bag);
@@ -1026,11 +1164,9 @@ describe('Global Payroll submit', () => {
       await bag.submit();
       await vi.waitFor(() => {
         TestBed.tick();
-        expect(
-          queryClient.getQueryState(
-            queryKey(['gp-admin', 'onboarding-steps', 'employment-1']),
-          )?.status,
-        ).toBe('success');
+        expect(bag.isFetchingOnboardingStatus()).toBe(false);
+        expect(statusRequests).toBe(1);
+        expect(bag.isComplete()).toBe(initiallyComplete);
       });
       bag.goToStep('invite');
       TestBed.tick();
@@ -1044,7 +1180,7 @@ describe('Global Payroll submit', () => {
           expect(bag.isFetchingOnboardingStatus()).toBe(true);
         });
         expect(bag.isSubmitting()).toBe(true);
-        expect(onSuccess).toHaveBeenLastCalledWith(invitedResult);
+        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(createdResult);
         expect(await bag.sendInvite()).toEqual({
           ...inviteContext,
           status: 'skipped',
@@ -1058,15 +1194,13 @@ describe('Global Payroll submit', () => {
       }
 
       expect(bag.isSubmitting()).toBe(false);
+      expect(onSuccess).toHaveBeenLastCalledWith(invitedResult);
       expect(onError).not.toHaveBeenCalled();
-      await vi.waitFor(() => {
-        TestBed.tick();
-        expect(bag.isComplete()).toBe(status === 200);
-        expect(bag.loadError()).toBeNull();
-        expect(bag.onboardingStatusError()?.message ?? null).toBe(
-          status === 200 ? null : 'Onboarding status unavailable',
-        );
-        expect(bag.isFetchingOnboardingStatus()).toBe(false);
+      expect(bag.loadError()).toBeNull();
+      await expect(bag.sendInvite()).resolves.toEqual({
+        ...inviteContext,
+        status: 'skipped',
+        reason: 'already-invited',
       });
     },
   );
@@ -3491,6 +3625,45 @@ describe('Global Payroll flow component inputs', () => {
   class ResumedHostComponent {
     readonly employmentId = signal<string | undefined>('employment-existing');
   }
+
+  it('settles contract and invitation refreshes with the host view detached', async () => {
+    let statusRequests = 0;
+    server.use(
+      http.get(
+        'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+        () => {
+          statusRequests += 1;
+          return HttpResponse.json({ data: { steps: [] } });
+        },
+      ),
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        () => HttpResponse.json({ data: {} }),
+      ),
+      http.post(
+        'https://gateway.test/v1/employments/:employmentId/invite',
+        () => HttpResponse.json({ status: 'invited' }),
+      ),
+    );
+    const fixture = TestBed.createComponent(ResumedHostComponent);
+    fixture.detectChanges();
+    const { bag } = fixture.debugElement.children[0]
+      .componentInstance as PayrollAdminOnboardingFlowComponent;
+    await ready(bag);
+    fillName(bag);
+    fixture.changeDetectorRef.detach();
+
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'succeeded' });
+    expect(statusRequests).toBe(2);
+    expect(bag.isSubmitting()).toBe(false);
+    bag.goToStep('invite');
+    await expect(bag.sendInvite()).resolves.toMatchObject({
+      status: 'succeeded',
+    });
+    expect(statusRequests).toBe(3);
+    expect(bag.isFetchingOnboardingStatus()).toBe(false);
+    expect(bag.isSubmitting()).toBe(false);
+  });
 
   it('forwards the bound employmentId and resets the starting step when it changes', async () => {
     const fixture = TestBed.createComponent(ResumedHostComponent);

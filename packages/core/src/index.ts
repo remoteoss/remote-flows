@@ -213,6 +213,7 @@ export {
   reduceGPAdminStep,
 } from './domains/gp-admin-onboarding/stepReducer';
 export { buildGPSelectCountrySchema } from './domains/gp-admin-onboarding/selectCountrySchema';
+export { createGPInvitationTracker } from './domains/gp-admin-onboarding/invitations';
 export { toGPEmployeeSubmitError } from './domains/gp-employee-onboarding/submitErrors';
 export type { GPEmployeeForm } from './domains/gp-employee-onboarding/submitErrors';
 export { createGPEmployeeJsfModify } from './domains/gp-employee-onboarding/jsfModify';
