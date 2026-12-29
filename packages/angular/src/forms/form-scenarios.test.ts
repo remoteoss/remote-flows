@@ -11,6 +11,7 @@ import {
   FORM_SCENARIOS,
 } from '../../../core/src/form/scenarios/formScenarios';
 import { createFormStore } from './form-store';
+import type { FieldView } from './field-contract';
 
 type FormStore = ReturnType<typeof createFormStore>;
 
@@ -48,8 +49,16 @@ const hiddenOnlySchema: Record<string, unknown> = {
   required: ['token'],
 };
 
+function flattenFieldsets(fields: readonly FieldView[]): FieldView[] {
+  return fields.flatMap((field) =>
+    field.kind === 'flat-fieldset' ? flattenFieldsets(field.children) : [field],
+  );
+}
+
 function controlOf(store: FormStore, name: string) {
-  const field = store.fields().find((field) => field.key === name);
+  const field = flattenFieldsets(store.fields()).find(
+    (field) => field.key === name,
+  );
   if (field?.kind !== 'leaf') {
     throw new Error(`The field ${name} is not shown`);
   }
@@ -105,9 +114,9 @@ describe.each(FORM_SCENARIO_ENGINES)(
           validation = await store.validate();
         }
 
-        expect(store.fields().map((field) => field.key)).toEqual(
-          expected.visibleFields,
-        );
+        expect(
+          flattenFieldsets(store.fields()).map((field) => field.key),
+        ).toEqual(expected.visibleFields);
         expect(fieldsWithErrors(store, validation)).toEqual(
           expected.errorFields,
         );

@@ -3,6 +3,7 @@ import { shouldForceLockedDefault } from './fieldHelpers';
 import { toFieldNodes } from './fieldTree';
 import type { FieldMeta, FieldNode } from './fieldTree';
 import { convertLockedFileDefaults, normalizeFileSelections } from './files';
+import { flatFieldsetKey } from './flatFieldsetPresentation';
 import { getInitialValues, parseJSFToValidate } from './form';
 import type { FileConverter } from './form';
 import {
@@ -47,11 +48,14 @@ export type SettledFieldState = {
 export type SettledForm = {
   values: Values;
   fields: Record<string, SettledFieldState>;
+  flatFieldsets?: Record<string, SettledFieldState>;
   errors: FormErrors;
   forcedPaths: Path[];
   isCurrent: boolean;
   parse: (values: Values) => Promise<Values>;
 };
+
+type FieldStates = Required<Pick<SettledForm, 'fields' | 'flatFieldsets'>>;
 
 export type FormEngine = {
   sync: (
@@ -151,44 +155,38 @@ function collectForcedValues(
 function collectFieldStates(
   nodes: FieldNode[],
   values: Values,
+  states: FieldStates,
   parentVisible = true,
   prefix: Path = [],
-  states: Record<string, SettledFieldState> = {},
-): Record<string, SettledFieldState> {
+) {
   for (const node of nodes) {
     const path = [...prefix, node.name];
     const meta = node.meta(values);
     const visible =
       parentVisible && node.isVisible(values) && meta.type !== 'hidden';
-    const stateKey =
-      node.kind === 'fieldset-flat'
-        ? `fieldset-flat:${pathKey(path)}`
-        : pathKey(path);
-    states[stateKey] = {
+    const isFlatFieldset = node.kind === 'fieldset-flat';
+    const byPath = isFlatFieldset ? states.flatFieldsets : states.fields;
+    byPath[pathKey(path)] = {
       visible,
       locked: meta.disabled,
       meta,
     };
-    if (node.kind === 'fieldset-flat') {
-      collectFieldStates(node.children, values, visible, prefix, states);
+    if (isFlatFieldset) {
+      collectFieldStates(node.children, values, states, visible, prefix);
     } else if (node.kind === 'fieldset') {
-      collectFieldStates(node.children, values, visible, path, states);
+      collectFieldStates(node.children, values, states, visible, path);
     } else if (node.kind === 'array' && node.array) {
       const rows = getIn(values, path);
       if (Array.isArray(rows)) {
         for (let index = 0; index < rows.length; index++) {
-          collectFieldStates(
-            node.array.itemFields,
-            values,
-            visible,
-            [...path, index],
-            states,
-          );
+          collectFieldStates(node.array.itemFields, values, states, visible, [
+            ...path,
+            index,
+          ]);
         }
       }
     }
   }
-  return states;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -341,17 +339,32 @@ export function createFormEngine(options?: FormEngineOptions): FormEngine {
       const buildSettled = (
         errors: FormErrors,
         parse: (values: Values) => Promise<Values>,
-      ): SettledForm => ({
-        values: currentValues,
-        fields: collectFieldStates(nodes, currentValues),
-        errors,
-        forcedPaths: [...forcedByKey.values()].filter(
-          (path) =>
-            !equal(getIn(initialSnapshot, path), getIn(currentValues, path)),
-        ),
-        isCurrent,
-        parse,
-      });
+      ): SettledForm => {
+        const states: FieldStates = {
+          fields: Object.create(null),
+          flatFieldsets: Object.create(null),
+        };
+        collectFieldStates(nodes, currentValues, states);
+        const { fields, flatFieldsets } = states;
+        const legacyWrapperStates = Object.fromEntries(
+          Object.entries(flatFieldsets).map(([path, state]) => [
+            flatFieldsetKey(path),
+            state,
+          ]),
+        );
+        return {
+          values: currentValues,
+          fields: { ...legacyWrapperStates, ...fields },
+          flatFieldsets,
+          errors,
+          forcedPaths: [...forcedByKey.values()].filter(
+            (path) =>
+              !equal(getIn(initialSnapshot, path), getIn(currentValues, path)),
+          ),
+          isCurrent,
+          parse,
+        };
+      };
 
       const runIsolatedPass = async () => {
         const seedForm = buildHeadlessForm(

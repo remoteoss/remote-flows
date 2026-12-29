@@ -1,6 +1,13 @@
 import { createFormEngine } from '../formEngine';
 import type { FormValidation } from '../formEngine';
+import type { FieldNode } from '../fieldTree';
 import { FORM_SCENARIO_ENGINES, FORM_SCENARIOS } from './formScenarios';
+
+function flattenFieldsets(nodes: FieldNode[]): FieldNode[] {
+  return nodes.flatMap((node) =>
+    node.kind === 'fieldset-flat' ? flattenFieldsets(node.children) : [node],
+  );
+}
 
 describe.each(FORM_SCENARIO_ENGINES)(
   'form scenarios on the core form engine with $engine',
@@ -24,8 +31,9 @@ describe.each(FORM_SCENARIO_ENGINES)(
           validation = await engine.validate(values);
         }
 
+        const fields = flattenFieldsets(form.nodes);
         expect(
-          form.nodes
+          fields
             .filter(
               (node) =>
                 node.isVisible(values) && node.meta(values).type !== 'hidden',
@@ -36,7 +44,7 @@ describe.each(FORM_SCENARIO_ENGINES)(
           expected.errorFields,
         );
         expect(await form.parse(values)).toEqual(expected.parsed);
-        const hiddenFields = form.nodes
+        const hiddenFields = fields
           .filter(
             (node) =>
               node.kind === 'control' && node.meta(values).type === 'hidden',

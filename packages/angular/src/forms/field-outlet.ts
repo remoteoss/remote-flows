@@ -62,22 +62,24 @@ export function resolveFieldComponent(
   template: `
     @if (component(); as fieldComponent) {
       <ng-container *ngComponentOutlet="fieldComponent; inputs: inputs()" />
-    } @else if (flatFieldsetChildren()) {
-      @for (child of flatFieldsetChildren(); track child.key) {
-        <rf-field [view]="child" />
-      }
     } @else {
-      <p
-        role="alert"
-        class="rf-field-unsupported"
-        data-diagnostic="unsupported-field-component"
-        [attr.data-field-type]="view().meta.type"
-        [attr.data-field-path]="view().key"
-      >
-        Field type "{{ view().meta.type }}" is not supported (field "{{
-          view().key
-        }}").
-      </p>
+      @if (flatFieldsetChildren(); as children) {
+        @for (child of children; track child.kind + ':' + child.key) {
+          <rf-field [view]="child" />
+        }
+      } @else {
+        <p
+          role="alert"
+          class="rf-field-unsupported"
+          data-diagnostic="unsupported-field-component"
+          [attr.data-field-type]="view().meta.type"
+          [attr.data-field-path]="view().key"
+        >
+          Field type "{{ view().meta.type }}" is not supported (field "{{
+            view().key
+          }}").
+        </p>
+      }
     }
   `,
 })

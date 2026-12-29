@@ -15,8 +15,17 @@ import {
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
 import userEvent from '@testing-library/user-event';
+import { toSubmitError } from '@remoteoss/remote-flows-core';
 // oxlint-disable-next-line no-restricted-imports -- Angular tests build real engine descriptors directly; this package has no useHeadlessForm wrapper.
 import { createHeadlessForm } from '@remoteoss/remote-flows-core';
+import {
+  flatFieldsetDescription,
+  flatFieldsetErrorMessage,
+  flatFieldsetExpectedPayload,
+  flatFieldsetInitialValues,
+  flatFieldsetRequestError,
+  flatFieldsetSchema,
+} from '../../../core/src/form/scenarios/flatFieldsetScenario';
 import type { NormalizedFieldError } from '../flows/errors';
 import { controlState, SERVER_ERROR } from './control-state';
 import {
@@ -2771,56 +2780,59 @@ describe('createFormStore', () => {
     });
   });
 
-  it('keeps a flat fieldset with its own description visible even when all its children are hidden', async () => {
-    const describedFlatFieldsetSchema = {
-      type: 'object',
-      'x-rmt-meta': { jsfVersion: '1' },
-      properties: {
-        show_bonus: yesNo('Include bonus?'),
-        bonus_amount: { title: 'Bonus amount', type: 'string' },
-      },
-      'x-jsf-order': ['show_bonus', 'bonus_amount'],
-      allOf: [
-        {
-          if: {
-            properties: { show_bonus: { const: 'no' } },
-            required: ['show_bonus'],
-          },
-          then: {
-            properties: { bonus_amount: false },
-          },
-        },
-      ],
-      'x-jsf-fieldsets': {
-        compensation: {
-          title: 'Compensation',
-          description: 'Managed according to local policy.',
-          propertiesByName: ['bonus_amount'],
-        },
-      },
-    };
+  it('presents each flat field once and keeps validation and server errors on its flat path', async () => {
     const store = TestBed.runInInjectionContext(() =>
       createFormStore({
-        schema: signal(describedFlatFieldsetSchema),
-        defaultValues: { show_bonus: 'no' },
+        schema: signal(flatFieldsetSchema),
+        defaultValues: flatFieldsetInitialValues,
       }),
     );
     TestBed.tick();
 
-    await vi.waitFor(() => {
-      TestBed.tick();
-      const compensation = fieldsetField(
-        store
-          .fields()
-          .find((view) => view.key === 'fieldset-flat:compensation'),
-      );
-      expect(compensation.meta).toMatchObject({
-        type: 'fieldset-flat',
-        label: 'Compensation',
-        description: 'Managed according to local policy.',
-      });
-      expect(compensation.children).toEqual([]);
+    await store.validate();
+    const details = () => fieldsetField(store.fields()[3]);
+    expect(fieldKeys(store)).toEqual([
+      'show_note',
+      'details',
+      'fieldset-flat:details',
+      'fieldset-flat:details',
+      'fieldset-flat:other_details',
+    ]);
+    expect(leafControl(store.fields()[1]).value).toBe('ABC');
+    expect(store.fields()[2].path).toBe('fieldset-flat:details');
+    expect(leafControl(store.fields()[2]).value).toBe('XYZ');
+    expect(details().meta.description).toBe(flatFieldsetDescription);
+    expect(details().children).toEqual([]);
+    expect(details().control).toBeNull();
+
+    leafControl(store.fields()[0]).setValue('yes');
+    expect(await store.submit()).toEqual({ hasErrors: true, values: {} });
+    expect(
+      details().children.map((child) => [child.key, child.meta.type]),
+    ).toEqual([
+      ['note', 'text'],
+      ['currency', 'forced-value'],
+    ]);
+    expect(
+      fieldsetField(store.fields()[4]).children.map((child) => child.key),
+    ).toEqual(['other']);
+    expect(
+      fieldsetField(store.fields()[5]).children.map((child) => child.key),
+    ).toEqual(['extra_note']);
+    const note = leafControl(details().children[0]);
+    expect(note.errors?.engine).toBeTruthy();
+
+    note.setValue(flatFieldsetExpectedPayload.note);
+    const submission = await store.submit({ trackServerErrors: true });
+    expect(submission).toMatchObject({
+      hasErrors: false,
+      values: flatFieldsetExpectedPayload,
     });
+
+    submission.showServerErrors?.(
+      toSubmitError(flatFieldsetRequestError).fieldErrors,
+    );
+    expect(note.errors?.server).toBe(flatFieldsetErrorMessage);
   });
 
   it('keeps a flat fieldset visible when its only child is a hidden field with a statement', () => {

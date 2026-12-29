@@ -18,6 +18,7 @@ import {
   blankRowControlValues,
   createFileConverter,
   createFormEngine,
+  flatFieldsetKey,
   getIn,
   initialFormControlValues,
   initialPickerControlValue,
@@ -528,7 +529,10 @@ export function createFormStore({
       nodes: synced.nodes,
       group,
       parse: synced.parse,
-      settledFields: null as Record<string, SettledFieldState> | null,
+      settledFields: null as Pick<
+        SettledForm,
+        'fields' | 'flatFieldsets'
+      > | null,
       serverErrors: createServerErrors(
         group,
         () => renderedFieldControls(fields(), fieldComponents),
@@ -562,8 +566,11 @@ export function createFormStore({
     return nodes.flatMap((node): FieldView[] => {
       const key = base ? `${base}.${node.name}` : node.name;
       const viewKey =
-        node.kind === 'fieldset-flat' ? `fieldset-flat:${key}` : key;
-      const settled = current.settledFields?.[viewKey];
+        node.kind === 'fieldset-flat' ? flatFieldsetKey(key) : key;
+      const settled =
+        node.kind === 'fieldset-flat'
+          ? current.settledFields?.flatFieldsets?.[key]
+          : current.settledFields?.fields[key];
       const ownMeta = toFieldMeta(settled?.meta ?? node.meta(values));
       const meta = arrayLocked ? { ...ownMeta, disabled: true } : ownMeta;
       const visible = settled ? settled.visible : node.isVisible(values);
@@ -619,7 +626,7 @@ export function createFormStore({
         const rows = control.controls;
         const isLocked = () =>
           (isParentArrayLocked?.() ?? false) ||
-          (current.settledFields?.[pathOf(control).join('.')]?.locked ??
+          (current.settledFields?.fields[pathOf(control).join('.')]?.locked ??
             node.meta(current.group.getRawValue()).disabled);
         const canAdd = (locked: boolean) =>
           !locked &&
@@ -716,7 +723,10 @@ export function createFormStore({
       current.serverErrors.clearControl,
     );
     applyErrors(current.group, settled.errors);
-    current.settledFields = settled.fields;
+    current.settledFields = {
+      fields: settled.fields,
+      flatFieldsets: settled.flatFieldsets,
+    };
     revision.update((count) => count + 1);
     return settled;
   }
