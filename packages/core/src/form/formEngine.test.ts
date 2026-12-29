@@ -132,6 +132,31 @@ describe('createFormEngine', () => {
     });
   });
 
+  it('rejects an unchecked acknowledgement without parsing it as checked', async () => {
+    const engine = createFormEngine();
+    const form = engine.sync({
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        accepted: {
+          type: 'boolean',
+          const: true,
+          default: true,
+          'x-jsf-presentation': { inputType: 'checkbox' },
+        },
+      },
+      required: ['accepted'],
+    });
+    const values = { accepted: false };
+
+    const validation = await engine.validate(values);
+
+    expect(validation?.errors).toEqual({
+      accepted: 'Please acknowledge this field',
+    });
+    expect(await form?.parse(values)).toEqual({ accepted: false });
+  });
+
   it('parses the values for the API', async () => {
     const form = createFormEngine().sync(schema);
 

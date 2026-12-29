@@ -152,6 +152,28 @@ describe('toFieldNodes', () => {
     expect(node.meta({}).type).toBe('text');
   });
 
+  it('exposes money currency unless the field defines an explicit currency prop', () => {
+    const money = { type: 'money', inputType: 'money' };
+    const fields = [
+      { ...money, name: 'salary', currency: 'USD' },
+      {
+        ...money,
+        name: 'bonus',
+        currency: 'USD',
+        additionalProps: { currency: 'EUR' },
+      },
+      { ...money, name: 'deduction' },
+    ];
+
+    const nodes = toFieldNodes(() => fields);
+
+    expect(nodes.map((node) => node.meta({}).additionalProps)).toEqual([
+      { currency: 'USD' },
+      { currency: 'EUR' },
+      {},
+    ]);
+  });
+
   it('gives the forced-value type and the forced value for a field whose value is fixed', () => {
     const fields = [{ ...textField('currency'), const: 'EUR', default: 'EUR' }];
 

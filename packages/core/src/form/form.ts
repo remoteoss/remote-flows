@@ -317,6 +317,9 @@ function getValueToAPITransformer(type: string, convertFiles: FileConverter) {
   return baseFieldTypesTransformations[type]?.transformValueToAPI;
 }
 
+const hasFormValue = (value: unknown) =>
+  value !== undefined && value !== null && value !== '';
+
 async function parseFormValuesToAPI(
   formValues: Record<string, $TSFixMe> = {},
   fields: $TSFixMe[],
@@ -324,7 +327,7 @@ async function parseFormValuesToAPI(
 ) {
   const filteredFields = fields.filter(
     (field) =>
-      formValues[field.name!] ||
+      hasFormValue(formValues[field.name!]) ||
       (field.type === supportedTypes.FIELDSET && field.valueGroupingDisabled),
   );
 
@@ -359,12 +362,7 @@ async function parseFormValuesToAPI(
               typeof fieldsetValue === 'object' &&
               !Array.isArray(fieldsetValue)
             ) {
-              const cleanedValue = Object.fromEntries(
-                Object.entries(fieldsetValue).filter(([, value]) => {
-                  // Keep the property if it has a meaningful value
-                  return value !== '' && value !== null && value !== undefined;
-                }),
-              );
+              const cleanedValue = removeEmptyValues(fieldsetValue);
 
               acc[field.name!] =
                 Object.keys(cleanedValue).length > 0
@@ -386,10 +384,13 @@ async function parseFormValuesToAPI(
         }
 
         case supportedTypes.TEXTAREA:
-        case supportedTypes.TEXT:
+        case supportedTypes.TEXT: {
+          const value = formValues[field.name];
           // Remove null bytes from text values: the API cannot store them.
-          acc[field.name] = formValues[field.name].replace(/\0/g, '');
+          acc[field.name] =
+            typeof value === 'string' ? value.replace(/\0/g, '') : value;
           break;
+        }
 
         case supportedTypes.GROUP_ARRAY: {
           const rowFields = resolveGroupArrayFields(field.fields);
@@ -445,7 +446,10 @@ async function parseFormValuesToAPI(
         }
       }
 
-      if (isForceValue(field)) {
+      const isUncheckedCheckbox =
+        field.type === supportedTypes.CHECKBOX &&
+        formValues[field.name] === false;
+      if (!isUncheckedCheckbox && isForceValue(field)) {
         acc[field.name!] = field.const;
       }
 
@@ -554,9 +558,7 @@ function removeEmptyValues<T extends Record<string, $TSFixMe>>(
   obj: T,
 ): Record<string, $TSFixMe> {
   return Object.fromEntries(
-    Object.entries(obj).filter(
-      ([, value]) => value !== undefined && value !== null && value !== '',
-    ),
+    Object.entries(obj).filter(([, value]) => hasFormValue(value)),
   );
 }
 
@@ -645,7 +647,10 @@ function getInitialDefaultValue(
     baseFieldTypesTransformations[field.type]?.transformValueFromAPI;
 
   if (fieldTransformValueFromAPI) {
-    return fieldTransformValueFromAPI(field)(defaultFieldValue);
+    const value = hasFormValue(defaultFieldValue)
+      ? defaultFieldValue
+      : field.default;
+    return hasFormValue(value) ? fieldTransformValueFromAPI(field)(value) : '';
   }
 
   // TODO: We need to get rid of value as fn for json-schema. Related !5560
