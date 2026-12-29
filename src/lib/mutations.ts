@@ -167,17 +167,13 @@ function buildMutationError(
 }
 
 /**
- * Converts a mutation to a promise-based API. We avoid using the
- * `mutateAsync` method from react-query for 2 reasons:
- * 1. We lose the isPending state of the mutation
- * 2. We want to return the data and error in a consistent way
- *    (either data or error is null)
+ * Converts a mutation to a promise-based API.
  * @param mutation
  * @returns
  */
 export function mutationToPromise<
   T extends UseMutationResult<$TSFixMe, $TSFixMe, $TSFixMe, $TSFixMe>,
->(mutation: T) {
+>(mutation: T, options?: { settleAfterReset?: boolean }) {
   type Data = MutationData<T>;
   type Variables = MutationVariables<T>;
   type Error = MutationError<T>;
@@ -185,7 +181,7 @@ export function mutationToPromise<
   return {
     mutateAsyncOrThrow: (values: Variables): Promise<UnwrapData<Data>> => {
       return new Promise((resolve, reject) => {
-        mutation.mutate(values, {
+        const callbacks = {
           onSuccess: (response) => {
             if (
               'data' in response &&
@@ -217,7 +213,15 @@ export function mutationToPromise<
               response: error?.response,
             } as MutationErrorStructure);
           },
-        });
+        } satisfies NonNullable<Parameters<typeof mutation.mutate>[1]>;
+
+        if (options?.settleAfterReset) {
+          void mutation
+            .mutateAsync(values)
+            .then(callbacks.onSuccess, callbacks.onError);
+        } else {
+          mutation.mutate(values, callbacks);
+        }
       });
     },
     /**

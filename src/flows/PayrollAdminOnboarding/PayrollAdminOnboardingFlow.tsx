@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { usePayrollAdminOnboarding } from '@/src/flows/PayrollAdminOnboarding/hooks';
+import { usePayrollAdminOnboardingSession } from '@/src/flows/PayrollAdminOnboarding/hooks';
 import { PayrollAdminOnboardingContext } from '@/src/flows/PayrollAdminOnboarding/context';
 import type { PayrollAdminOnboardingFlowProps } from '@/src/flows/PayrollAdminOnboarding/types';
 import { SelectCountryStep } from '@/src/flows/PayrollAdminOnboarding/components/SelectCountryStep';
@@ -19,7 +19,7 @@ export const PayrollAdminOnboardingFlow = ({
   render,
 }: PayrollAdminOnboardingFlowProps) => {
   const formId = useId();
-  const adminBag = usePayrollAdminOnboarding({
+  const { adminBag, isCurrentSession } = usePayrollAdminOnboardingSession({
     companyId,
     legalEntityId,
     countryCode,
@@ -29,7 +29,10 @@ export const PayrollAdminOnboardingFlow = ({
   });
 
   return (
-    <PayrollAdminOnboardingContext.Provider value={{ formId, adminBag }}>
+    <PayrollAdminOnboardingContext.Provider
+      key={companyId}
+      value={{ formId, adminBag, isCurrentSession }}
+    >
       {render({
         adminBag,
         components: {

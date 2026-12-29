@@ -1,7 +1,9 @@
+import { useEffect } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '@/src/tests/server';
 import { usePayrollAdminOnboarding } from '@/src/flows/PayrollAdminOnboarding/hooks';
+import type { PayrollAdminOnboardingFlowProps } from '@/src/flows/PayrollAdminOnboarding/types';
 import { isMutationError } from '@/src/lib/mutations';
 import { queryClient, TestProviders } from '@/src/tests/testHelpers';
 
@@ -121,6 +123,173 @@ describe('usePayrollAdminOnboarding — legal entities', () => {
 describe('usePayrollAdminOnboarding — creating the employment', () => {
   beforeEach(() => {
     queryClient.clear();
+  });
+
+  it('syncs unchanged headless values only once after the schema loads', async () => {
+    server.use(
+      http.get('*/v1/companies/*/legal-entities', () =>
+        HttpResponse.json(legalEntitiesResponse([gpEnabledLegalEntity])),
+      ),
+      http.get('*/v1/countries/*/global_payroll_basic_information', () =>
+        HttpResponse.json({ data: { type: 'object', properties: {} } }),
+      ),
+    );
+
+    const values = { country_code: 'GBR' };
+    let syncCount = 0;
+    const { result, rerender } = renderHook(
+      (watchedValues: typeof values) => {
+        const { isLoading, setFieldValues, fieldValues } =
+          usePayrollAdminOnboarding({
+            companyId: 'company-1',
+            countryCode: 'GBR',
+          });
+        useEffect(() => {
+          if (!isLoading) {
+            syncCount++;
+            if (syncCount === 1) {
+              setFieldValues(watchedValues);
+            }
+          }
+        }, [isLoading, setFieldValues, watchedValues]);
+        return fieldValues;
+      },
+      { initialProps: values, wrapper: TestProviders },
+    );
+
+    await waitFor(() => expect(result.current).toEqual(values));
+    rerender(values);
+    expect(syncCount).toBe(1);
+  });
+
+  it.each([
+    { employmentId: undefined, countryCode: undefined, step: 'select_country' },
+    {
+      employmentId: 'emp-2',
+      countryCode: 'FRA',
+      step: 'contract_details',
+    },
+  ])(
+    'starts at $step for the new company',
+    async ({ employmentId, countryCode, step }) => {
+      const schema = { data: { type: 'object', properties: {} } };
+      server.use(
+        http.get('*/v1/companies/:companyId/legal-entities', ({ params }) =>
+          HttpResponse.json(
+            legalEntitiesResponse([
+              {
+                ...gpEnabledLegalEntity,
+                id: `${String(params.companyId)}-entity`,
+              },
+            ]),
+          ),
+        ),
+        http.get('*/v1/countries/*/global_payroll_basic_information', () =>
+          HttpResponse.json(schema),
+        ),
+        http.get('*/v1/countries/*/global_payroll_contract_details', () =>
+          HttpResponse.json(schema),
+        ),
+        http.post('*/v1/employments', () =>
+          HttpResponse.json({ data: { employment: { id: 'emp-1' } } }),
+        ),
+        http.get('*/v1/employments/*/onboarding-steps', () =>
+          HttpResponse.json({ data: { steps: [] } }),
+        ),
+      );
+
+      const { result, rerender } = renderHook<
+        ReturnType<typeof usePayrollAdminOnboarding>,
+        Omit<PayrollAdminOnboardingFlowProps, 'render'>
+      >(usePayrollAdminOnboarding, {
+        initialProps: { companyId: 'company-1' },
+        wrapper: TestProviders,
+      });
+      await waitFor(() => {
+        expect(result.current.legalEntityId).toBe('company-1-entity');
+      });
+      act(() => result.current.setFieldValues({ country_code: 'PRT' }));
+      await act(() => result.current.onSubmit({ country_code: 'PRT' }));
+      act(() => result.current.next());
+      expect(result.current.employmentId).toBe('emp-1');
+      expect(result.current.stepState.currentStep.name).toBe(
+        'contract_details',
+      );
+      act(() => result.current.setFieldValues({ job_title: 'Analyst' }));
+
+      const previousSession = result.current;
+      rerender({ companyId: 'company-2', employmentId, countryCode });
+      act(() => {
+        previousSession.setInternalEmploymentId('emp-1');
+        previousSession.next();
+      });
+
+      expect(result.current.employmentId).toBe(employmentId);
+      expect(result.current.countryCode).toBe(countryCode);
+      expect(result.current.stepState.currentStep.name).toBe(step);
+      expect(result.current.stepState.values).toBeNull();
+      expect(result.current.fieldValues).toEqual({});
+      await waitFor(() => {
+        expect(result.current.legalEntityId).toBe('company-2-entity');
+      });
+    },
+  );
+
+  it('allows a new company to submit while the previous creation is pending', async () => {
+    let finishCreation = () => {};
+    const creationPending = new Promise<void>((resolve) => {
+      finishCreation = resolve;
+    });
+    server.use(
+      http.get('*/v1/companies/*/legal-entities', () =>
+        HttpResponse.json(legalEntitiesResponse([gpEnabledLegalEntity])),
+      ),
+      http.get('*/v1/countries/*/global_payroll_basic_information', () =>
+        HttpResponse.json({ data: { type: 'object', properties: {} } }),
+      ),
+      http.post('*/v1/employments', async ({ request }) => {
+        const body = (await request.json()) as {
+          engaged_by_entity_slug: string;
+        };
+        if (body.engaged_by_entity_slug === 'le-2') {
+          return HttpResponse.json({ data: { employment: { id: 'emp-2' } } });
+        }
+        await creationPending;
+        return HttpResponse.json({ data: { employment: { id: 'emp-1' } } });
+      }),
+      http.get('*/v1/employments/*/onboarding-steps', () =>
+        HttpResponse.json({ data: { steps: [] } }),
+      ),
+    );
+
+    const { result, rerender } = renderHook(usePayrollAdminOnboarding, {
+      initialProps: { companyId: 'company-1', legalEntityId: 'le-1' },
+      wrapper: TestProviders,
+    });
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    const submit = result.current.onSubmit({ country_code: 'PRT' });
+    try {
+      await waitFor(() => {
+        expect(result.current.isSubmitting).toBe(true);
+      });
+      rerender({ companyId: 'company-2', legalEntityId: 'le-2' });
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+        expect(result.current.isSubmitting).toBe(false);
+      });
+      await act(() => result.current.onSubmit({ country_code: 'PRT' }));
+      expect(result.current.employmentId).toBe('emp-2');
+    } finally {
+      await act(async () => {
+        finishCreation();
+        await submit;
+      });
+    }
+
+    expect(result.current.employmentId).toBe('emp-2');
   });
 
   it('fetches onboarding steps only with the created employment id', async () => {

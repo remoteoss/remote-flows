@@ -162,6 +162,52 @@ describe('PayrollAdminOnboardingFlow select country step', () => {
     expect(employmentReads).toBe(0);
   });
 
+  it.each([200, 422])(
+    'ignores a create response (%i) after unmount',
+    async (status) => {
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+      let finishCreation = () => {};
+      const creationPending = new Promise<void>((resolve) => {
+        finishCreation = resolve;
+      });
+      server.use(
+        http.post('*/v1/employments', async () => {
+          await creationPending;
+          return status === 200
+            ? HttpResponse.json({ data: { employment: { id: 'emp-1' } } })
+            : HttpResponse.json({ errors: {} }, { status });
+        }),
+      );
+      const { unmount } = render(
+        <PayrollAdminOnboardingFlow
+          companyId='company-1'
+          render={({ components: { SelectCountryStep, SubmitButton } }) => (
+            <>
+              <SelectCountryStep onSuccess={onSuccess} onError={onError} />
+              <SubmitButton>Continue</SubmitButton>
+            </>
+          )}
+        />,
+        { wrapper: TestProviders, reactStrictMode: true },
+      );
+
+      await screen.findByTestId('country_code');
+      await fillSelect('country_code', 'PRT');
+      fireEvent.change(await screen.findByLabelText('Full name'), {
+        target: { value: 'Ada Lovelace' },
+      });
+      fireEvent.click(screen.getByText('Continue'));
+      await waitFor(() => expect(queryClient.isMutating()).toBe(1));
+      unmount();
+      finishCreation();
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+    },
+  );
+
   it('shows the server field error under the field when create returns 422', async () => {
     const onError = vi.fn();
     const errorBody = {

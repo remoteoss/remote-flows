@@ -140,7 +140,17 @@ export const useStepState = <T extends string, Fields = FieldValues>(
     }));
   }
 
+  function resetSteps(nextSteps: Record<T, Step<T>>) {
+    setStepState({
+      currentStep: getInitialStep(nextSteps),
+      totalSteps: Object.keys(nextSteps).length,
+      values: null,
+    });
+    setFieldValues({} as Fields);
+  }
+
   return {
+    resetSteps,
     /**
      * Moves to the next step in the step state.
      * It updates the current step and resets the field values for the next step.
