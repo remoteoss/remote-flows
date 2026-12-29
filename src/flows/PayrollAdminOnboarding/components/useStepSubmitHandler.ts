@@ -9,18 +9,27 @@ export function useStepSubmitHandler({
   onSuccess,
   onError,
 }: GPStepCallbacks) {
-  const { adminBag } = usePayrollAdminOnboardingContext();
+  const { adminBag, isCurrentSession } = usePayrollAdminOnboardingContext();
 
   return async (
     values: Record<string, unknown>,
     form: UseFormReturn<$TSFixMe>,
   ) => {
     try {
+      if (!isCurrentSession()) {
+        return;
+      }
       await onSubmit?.(values);
       const data = await adminBag.onSubmit(values);
+      if (!isCurrentSession()) {
+        return;
+      }
       await onSuccess?.(data);
       adminBag.next();
     } catch (error: unknown) {
+      if (!isCurrentSession()) {
+        return;
+      }
       // Pass the form so server-side field errors are mapped back onto the
       // matching form fields, not only surfaced through the onError callback.
       onError?.(handleStepError(error, undefined, form));

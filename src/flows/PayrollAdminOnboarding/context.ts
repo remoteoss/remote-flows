@@ -4,9 +4,11 @@ import { createContext, useContext } from 'react';
 export const PayrollAdminOnboardingContext = createContext<{
   formId: string | undefined;
   adminBag: ReturnType<typeof usePayrollAdminOnboarding> | null;
+  isCurrentSession: () => boolean;
 }>({
   formId: undefined,
   adminBag: null,
+  isCurrentSession: () => false,
 });
 
 export const usePayrollAdminOnboardingContext = () => {
@@ -19,5 +21,6 @@ export const usePayrollAdminOnboardingContext = () => {
   return context as {
     formId: string;
     adminBag: ReturnType<typeof usePayrollAdminOnboarding>;
+    isCurrentSession: () => boolean;
   };
 };

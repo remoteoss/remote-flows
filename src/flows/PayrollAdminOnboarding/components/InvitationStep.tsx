@@ -15,7 +15,7 @@ export function InvitationStep({
   onError,
   children,
 }: PropsWithChildren<InvitationStepProps>) {
-  const { adminBag } = usePayrollAdminOnboardingContext();
+  const { adminBag, isCurrentSession } = usePayrollAdminOnboardingContext();
   const { components } = useFormFields();
   const inviteMutation = useGPInviteEmployee();
   const { mutateAsyncOrThrow: inviteAsync } = mutationToPromise(inviteMutation);
@@ -27,17 +27,28 @@ export function InvitationStep({
 
   const handleInvite = async () => {
     try {
+      if (!isCurrentSession()) {
+        return;
+      }
       if (!adminBag.employmentId) {
         throw new Error(
           'Employment ID is missing. Complete the previous steps first.',
         );
       }
       const data = await inviteAsync({ employmentId: adminBag.employmentId });
+      if (!isCurrentSession()) {
+        return;
+      }
       await adminBag.refetchSteps();
+      if (!isCurrentSession()) {
+        return;
+      }
       await onSuccess?.(data);
       adminBag.next();
     } catch (error: unknown) {
-      onError?.(handleStepError(error));
+      if (isCurrentSession()) {
+        onError?.(handleStepError(error));
+      }
     }
   };
 

@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { FieldValues } from 'react-hook-form';
 import {
   useGPOnboardingSteps,
@@ -48,7 +55,7 @@ const buildAdminSteps = (
   };
 };
 
-export const usePayrollAdminOnboarding = ({
+export const usePayrollAdminOnboardingSession = ({
   companyId,
   legalEntityId: providedLegalEntityId,
   countryCode: initialCountryCode,
@@ -87,6 +94,31 @@ export const usePayrollAdminOnboarding = ({
     countryCode: string;
     values: FieldValues;
   }>();
+  const [session, setSession] = useState({ companyId });
+  const activeSession = useRef(session);
+  const isMounted = useRef(true);
+
+  useLayoutEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
+
+  const isCurrentSession = useCallback(
+    () => isMounted.current && activeSession.current === session,
+    [session],
+  );
+
+  function forCurrentSession<Args extends unknown[]>(
+    action: (...args: Args) => void,
+  ) {
+    return (...args: Args) => {
+      if (isCurrentSession()) {
+        action(...args);
+      }
+    };
+  }
 
   // Only skip country selection when resuming an existing employment — both
   // country and employmentId must be known upfront. Providing only countryCode
@@ -105,15 +137,11 @@ export const usePayrollAdminOnboarding = ({
     flow: 'payroll_admin_onboarding',
   });
 
-  const onStepChange = useCallback(
-    (step: Step<AdminStepKey>) => {
-      updateErrorContext({ step: step.name });
-      setCountrySwitch((snapshot) =>
-        snapshot?.step === step.name ? snapshot : undefined,
-      );
-    },
-    [updateErrorContext],
-  );
+  const onStepChange = useCallback((step: Step<AdminStepKey>) => {
+    setCountrySwitch((snapshot) =>
+      snapshot?.step === step.name ? snapshot : undefined,
+    );
+  }, []);
 
   const {
     stepState,
@@ -123,9 +151,22 @@ export const usePayrollAdminOnboarding = ({
     setStepValues,
     fieldValues,
     setFieldValues,
+    resetSteps,
   } = useStepState<AdminStepKey>(getSteps, onStepChange);
 
+  if (session.companyId !== companyId) {
+    setSession({ companyId });
+    setInternalEmploymentId(initialEmploymentId);
+    setInternalCountryCode(startingCountryCode);
+    setCountrySwitch(undefined);
+    resetSteps(buildAdminSteps(!!startingCountryCode && !!initialEmploymentId));
+  }
+
   const currentStep = stepState.currentStep.name;
+
+  useEffect(() => {
+    updateErrorContext({ step: currentStep });
+  }, [currentStep, updateErrorContext]);
 
   const schemaTypeByStep: Partial<Record<AdminStepKey, GPAdminSchemaType>> = {
     select_country: 'global_payroll_basic_information',
@@ -207,6 +248,7 @@ export const usePayrollAdminOnboarding = ({
     schemaTypeByStep[currentStep],
     savedApiValues,
     {
+      companyId,
       employmentId:
         currentStep !== 'select_country' ? internalEmploymentId : undefined,
     },
@@ -287,17 +329,43 @@ export const usePayrollAdminOnboarding = ({
   const updateContractDetailsMutation = useGPUpdateContractDetails();
   const updateAdminDetailsMutation = useGPUpdateAdministrativeDetails();
 
+  const { reset: resetCreateEmployment } = createEmploymentMutation;
+  const { reset: resetBasicInformation } = updateBasicInformationMutation;
+  const { reset: resetContractDetails } = updateContractDetailsMutation;
+  const { reset: resetAdminDetails } = updateAdminDetailsMutation;
+
+  useLayoutEffect(() => {
+    if (activeSession.current === session) {
+      return;
+    }
+    activeSession.current = session;
+    resetCreateEmployment();
+    resetBasicInformation();
+    resetContractDetails();
+    resetAdminDetails();
+  }, [
+    session,
+    resetCreateEmployment,
+    resetBasicInformation,
+    resetContractDetails,
+    resetAdminDetails,
+  ]);
+
   const { mutateAsyncOrThrow: createEmploymentAsync } = mutationToPromise(
     createEmploymentMutation,
+    { settleAfterReset: true },
   );
   const { mutateAsyncOrThrow: updateBasicInformationAsync } = mutationToPromise(
     updateBasicInformationMutation,
+    { settleAfterReset: true },
   );
   const { mutateAsyncOrThrow: updateContractDetailsAsync } = mutationToPromise(
     updateContractDetailsMutation,
+    { settleAfterReset: true },
   );
   const { mutateAsyncOrThrow: updateAdminDetailsAsync } = mutationToPromise(
     updateAdminDetailsMutation,
+    { settleAfterReset: true },
   );
 
   const isSubmitting =
@@ -322,6 +390,9 @@ export const usePayrollAdminOnboarding = ({
   // field), so submission never uses a stale country code.
   const handleFieldValues = useCallback(
     (values: FieldValues) => {
+      if (!isCurrentSession()) {
+        return;
+      }
       setFieldValues(values);
       const countryCode = values.country_code as string | undefined;
       if (countryCode && countryCode !== internalCountryCode) {
@@ -338,6 +409,7 @@ export const usePayrollAdminOnboarding = ({
     [
       currentStep,
       internalCountryCode,
+      isCurrentSession,
       isSelectCountryPhase,
       onGPValuesChange,
       setFieldValues,
@@ -362,6 +434,9 @@ export const usePayrollAdminOnboarding = ({
   const onSubmit = useCallback(
     async (values: FieldValues) => {
       const parsedValues = await parseFormValues(values);
+      if (!isCurrentSession()) {
+        return;
+      }
 
       switch (currentStep) {
         case 'select_country': {
@@ -413,7 +488,9 @@ export const usePayrollAdminOnboarding = ({
               'Employment was created but no ID was returned. Cannot proceed.',
             );
           }
-          setInternalEmploymentId(empId);
+          if (isCurrentSession()) {
+            setInternalEmploymentId(empId);
+          }
           return data;
         }
 
@@ -452,6 +529,7 @@ export const usePayrollAdminOnboarding = ({
       }
     },
     [
+      isCurrentSession,
       currentStep,
       internalCountryCode,
       internalEmploymentId,
@@ -466,7 +544,7 @@ export const usePayrollAdminOnboarding = ({
     ],
   );
 
-  return {
+  const adminBag = {
     stepState,
     isLoading:
       isLoadingSteps ||
@@ -496,11 +574,17 @@ export const usePayrollAdminOnboarding = ({
     handleValidation,
     parseFormValues,
     onSubmit,
-    setInternalCountryCode,
-    setInternalEmploymentId,
-    next: nextStep,
-    back: previousStep,
-    goToStep,
-    setStepValues,
+    setInternalCountryCode: forCurrentSession(setInternalCountryCode),
+    setInternalEmploymentId: forCurrentSession(setInternalEmploymentId),
+    next: forCurrentSession(nextStep),
+    back: forCurrentSession(previousStep),
+    goToStep: forCurrentSession(goToStep),
+    setStepValues: forCurrentSession(setStepValues),
   };
+
+  return { adminBag, isCurrentSession };
 };
+
+export const usePayrollAdminOnboarding = (
+  props: Omit<PayrollAdminOnboardingFlowProps, 'render'>,
+) => usePayrollAdminOnboardingSession(props).adminBag;

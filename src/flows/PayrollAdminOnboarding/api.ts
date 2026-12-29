@@ -27,7 +27,11 @@ export const useGPFormSchema = (
   countryCode: string | undefined,
   schemaType: GPAdminSchemaType | undefined,
   initialValues?: FieldValues,
-  queryOptions?: { enabled?: boolean; employmentId?: string },
+  queryOptions?: {
+    enabled?: boolean;
+    employmentId?: string;
+    companyId?: string;
+  },
 ) => {
   const { client } = useClient();
   const options = gpFormSchemaOptions(
@@ -42,6 +46,7 @@ export const useGPFormSchema = (
     select: (response) => ({
       schema: selectGPFormSchema(response),
       queryKey: options.queryKey,
+      companyId: queryOptions?.companyId,
     }),
   });
 
