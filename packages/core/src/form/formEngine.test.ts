@@ -1,5 +1,6 @@
 import { createFileConverter } from './files';
 import { createFormEngine } from './formEngine';
+import * as headlessForm from './headlessForm';
 
 const schema = {
   type: 'object',
@@ -101,6 +102,45 @@ function fileSubmission() {
     },
   };
 }
+
+describe.each([
+  { version: 'JSF v0', meta: { jsfOldVersion: true } },
+  { version: 'JSF v1', meta: { jsfVersion: '1' } },
+])('createFormEngine with $version and file conversion', ({ meta }) => {
+  it('does not rebuild a file-free form during validation or settlement', async () => {
+    const buildSpy = vi.spyOn(headlessForm, 'buildHeadlessForm');
+    try {
+      const fileFreeSchema = {
+        type: 'object',
+        'x-rmt-meta': meta,
+        properties: {
+          name: {
+            title: 'Name',
+            type: 'string',
+            'x-jsf-presentation': { inputType: 'text' },
+          },
+        },
+      };
+      const engine = createFormEngine({
+        convertFiles: async (selection) => selection,
+      });
+      engine.sync(fileFreeSchema);
+
+      expect(buildSpy).toHaveBeenCalledTimes(1);
+      expect(await engine.validate({ name: 'Ada' })).toMatchObject({
+        errors: {},
+        isCurrent: true,
+      });
+      expect(await engine.settle({ name: 'Grace' })).toMatchObject({
+        errors: {},
+        isCurrent: true,
+      });
+      expect(buildSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      buildSpy.mockRestore();
+    }
+  });
+});
 
 describe('createFormEngine', () => {
   it('gives no form without a schema', () => {
@@ -466,13 +506,13 @@ describe('createFormEngine', () => {
     expect(readBase64).toHaveBeenCalledTimes(3);
   });
 
-  it('normalizes single-file and iterable selections when a conditional file field first appears', async () => {
+  it('normalizes a statically typed file field while conditional visibility and required state change', async () => {
     const conditionalFileSchema = {
       type: 'object',
       'x-rmt-meta': { jsfVersion: '1' },
       properties: {
-        show_details: {
-          title: 'Show details',
+        show_attachment: {
+          title: 'Show attachment',
           type: 'string',
           oneOf: [
             { const: 'yes', title: 'Yes' },
@@ -480,42 +520,41 @@ describe('createFormEngine', () => {
           ],
           'x-jsf-presentation': { inputType: 'radio' },
         },
-        details: {
-          title: 'Details',
-          type: 'object',
-          properties: {
-            attachment: {
-              title: 'Attachment',
-              type: 'array',
-            },
-          },
-          'x-jsf-presentation': { inputType: 'fieldset' },
+        attachment: {
+          title: 'Attachment',
+          type: 'array',
+          'x-jsf-presentation': { inputType: 'file' },
         },
       },
-      allOf: [
-        {
-          if: {
-            properties: { show_details: { const: 'yes' } },
-            required: ['show_details'],
-          },
-          then: {
-            properties: {
-              details: {
-                properties: {
-                  attachment: {
-                    'x-jsf-presentation': { inputType: 'file' },
-                  },
-                },
-                required: ['attachment'],
-              },
+    };
+    const { file, readBase64 } = fileSubmission();
+    const engine = createFormEngine({
+      convertFiles: createFileConverter(
+        (value): value is SelectedFile => value instanceof SelectedFile,
+        readBase64,
+      ),
+      jsfModify: {
+        fields: {
+          attachment: {
+            presentation: {
+              calculateDynamicProperties: (
+                values: Record<string, unknown>,
+              ) => ({
+                isVisible: values.show_attachment === 'yes',
+                required: values.show_attachment === 'yes',
+              }),
             },
           },
         },
-      ],
-    };
-    const { engine, file, readBase64 } = fileSubmission();
-    engine.sync(conditionalFileSchema, { show_details: 'no' });
+      },
+    });
+    engine.sync(conditionalFileSchema, { show_attachment: 'no' });
+    const hidden = await engine.settle({ show_attachment: 'no' });
 
+    const validation = await engine.validate({
+      show_attachment: 'yes',
+      attachment: file,
+    });
     const fileListLike = {
       0: file,
       length: 1,
@@ -523,31 +562,33 @@ describe('createFormEngine', () => {
         yield file;
       },
     };
-
-    const singleValidation = await engine.validate({
-      show_details: 'yes',
-      details: { attachment: file },
-    });
-    engine.sync(conditionalFileSchema, { show_details: 'no' });
-    const iterableSettled = await engine.settle({
-      show_details: 'yes',
-      details: { attachment: fileListLike },
+    const settled = await engine.settle({
+      show_attachment: 'yes',
+      attachment: fileListLike,
     });
 
-    expect(singleValidation?.errors).toEqual({});
-    expect(iterableSettled?.errors).toEqual({});
+    expect(hidden?.fields.attachment.visible).toBe(false);
+    expect(hidden?.fields.attachment.meta.required).toBe(false);
+    expect(validation?.errors).toEqual({});
+    expect(settled?.errors).toEqual({});
+    expect(settled?.fields.attachment.visible).toBe(true);
+    expect(settled?.fields.attachment.meta.required).toBe(true);
     expect(readBase64).not.toHaveBeenCalled();
-
+    const expected = {
+      show_attachment: 'yes',
+      attachment: [{ name: 'new.txt', content: 'YWJj' }],
+    };
     expect(
-      await iterableSettled?.parse({
-        show_details: 'yes',
-        details: { attachment: fileListLike },
+      await validation?.parse({ show_attachment: 'yes', attachment: file }),
+    ).toEqual(expected);
+    expect(
+      await settled?.parse({
+        show_attachment: 'yes',
+        attachment: fileListLike,
       }),
-    ).toEqual({
-      show_details: 'yes',
-      details: { attachment: [{ name: 'new.txt', content: 'YWJj' }] },
-    });
-    expect(readBase64).toHaveBeenCalledExactlyOnceWith(file);
+    ).toEqual(expected);
+    expect(readBase64).toHaveBeenCalledTimes(2);
+    expect(readBase64).toHaveBeenCalledWith(file);
   });
 
   it('detaches the validated snapshot so later caller mutations do not alter parse()', async () => {
