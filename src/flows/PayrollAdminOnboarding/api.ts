@@ -1,5 +1,10 @@
 import { useCallback, useMemo } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type QueryKey,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import type { FieldValues } from 'react-hook-form';
 import { Client } from '@/src/client/client';
 import { useClient } from '@/src/context';
@@ -7,21 +12,20 @@ import { useHeadlessForm } from '@/src/common/useHeadlessForm';
 import {
   buildGPSelectCountrySchema,
   countriesOptions,
-  createGPEmploymentResponseMutation,
+  createGPEmploymentResponseMutationWithVersion,
   employmentOptions,
-  gpFormSchemaOptions,
+  gpFormSchemaOptionsWithVersion,
+  type GPAdminForm,
+  type GPAdminSchemaVersion,
   inviteGPEmployeeMutation,
   selectGPCountryOptions,
   selectGPFormSchema,
-  updateGPAdministrativeDetailsMutation,
-  updateGPBasicInformationMutation,
-  updateGPContractDetailsMutation,
+  updateGPAdministrativeDetailsMutationWithVersion,
+  updateGPBasicInformationMutationWithVersion,
+  updateGPContractDetailsMutationWithVersion,
 } from '@remoteoss/remote-flows-core';
 
-export type GPAdminSchemaType =
-  | 'global_payroll_basic_information'
-  | 'global_payroll_contract_details'
-  | 'global_payroll_administrative_details';
+export type GPAdminSchemaType = GPAdminForm;
 
 export const useGPFormSchema = (
   countryCode: string | undefined,
@@ -31,21 +35,25 @@ export const useGPFormSchema = (
     enabled?: boolean;
     employmentId?: string;
     companyId?: string;
+    jsonSchemaVersion?: GPAdminSchemaVersion;
   },
 ) => {
   const { client } = useClient();
-  const options = gpFormSchemaOptions(
+  const options = gpFormSchemaOptionsWithVersion(
     client as Client,
     countryCode as string,
     schemaType as GPAdminSchemaType,
     queryOptions?.employmentId,
+    queryOptions?.jsonSchemaVersion,
   );
+  const queryKey: QueryKey = options.queryKey;
   const { data, isLoading } = useQuery({
     ...options,
+    queryKey,
     enabled: !!countryCode && !!schemaType && (queryOptions?.enabled ?? true),
     select: (response) => ({
       schema: selectGPFormSchema(response),
-      queryKey: options.queryKey,
+      queryKey,
       companyId: queryOptions?.companyId,
     }),
   });
@@ -80,22 +88,30 @@ export const useGPCountrySelectSchema = () => {
 
 export const useGPCreateEmployment = () => {
   const { client } = useClient();
-  return useMutation(createGPEmploymentResponseMutation(client as Client));
+  return useMutation(
+    createGPEmploymentResponseMutationWithVersion(client as Client),
+  );
 };
 
 export const useGPUpdateBasicInformation = () => {
   const { client } = useClient();
-  return useMutation(updateGPBasicInformationMutation(client as Client));
+  return useMutation(
+    updateGPBasicInformationMutationWithVersion(client as Client),
+  );
 };
 
 export const useGPUpdateContractDetails = () => {
   const { client } = useClient();
-  return useMutation(updateGPContractDetailsMutation(client as Client));
+  return useMutation(
+    updateGPContractDetailsMutationWithVersion(client as Client),
+  );
 };
 
 export const useGPUpdateAdministrativeDetails = () => {
   const { client } = useClient();
-  return useMutation(updateGPAdministrativeDetailsMutation(client as Client));
+  return useMutation(
+    updateGPAdministrativeDetailsMutationWithVersion(client as Client),
+  );
 };
 
 export const useGPInviteEmployee = () => {

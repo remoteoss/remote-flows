@@ -161,19 +161,12 @@ export {
   selectJobTitleEligibilityCheck,
 } from './api/onboardingCompletion';
 export {
-  createGPEmploymentMutation,
-  /** @public */
   createGPEmploymentMutationWithVersion,
-  createGPEmploymentResponseMutation,
-  /** @public */
   createGPEmploymentResponseMutationWithVersion,
-  gpFormSchemaOptions,
-  /** @public */
   gpFormSchemaOptionsWithVersion,
   gpLegalEntitiesOptions,
   gpOnboardingStepsOptions,
   inviteGPEmployeeMutation,
-  /** @public */
   resolveGPAdminJsonSchemaVersion,
   selectDefaultGPLegalEntityId,
   selectGPCountryOptions,
@@ -183,14 +176,8 @@ export {
   selectIsGPOnboardingComplete,
   toGPStepError,
   toGPSubmitError,
-  updateGPAdministrativeDetailsMutation,
-  /** @public */
   updateGPAdministrativeDetailsMutationWithVersion,
-  updateGPBasicInformationMutation,
-  /** @public */
   updateGPBasicInformationMutationWithVersion,
-  updateGPContractDetailsMutation,
-  /** @public */
   updateGPContractDetailsMutationWithVersion,
 } from './api/gpAdminOnboarding';
 export type {

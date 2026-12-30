@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react';
 import type { FieldValues } from 'react-hook-form';
+import { resolveGPAdminJsonSchemaVersion } from '@remoteoss/remote-flows-core';
 import {
   useGPOnboardingSteps,
   useGPLegalEntities,
@@ -173,6 +174,23 @@ export const usePayrollAdminOnboardingSession = ({
     contract_details: 'global_payroll_contract_details',
     administrative_details: 'global_payroll_administrative_details',
   };
+  const schemaType = schemaTypeByStep[currentStep];
+  const jsonSchemaVersion = schemaType
+    ? resolveGPAdminJsonSchemaVersion(options, internalCountryCode, schemaType)
+    : undefined;
+  const schemaRequest = useMemo(
+    () => ({
+      schemaType,
+      internalCountryCode,
+      internalEmploymentId,
+      jsonSchemaVersion,
+    }),
+    [schemaType, internalCountryCode, internalEmploymentId, jsonSchemaVersion],
+  );
+  const activeSchemaRequest = useRef({ request: schemaRequest, options });
+  useLayoutEffect(() => {
+    activeSchemaRequest.current = { request: schemaRequest, options };
+  }, [schemaRequest, options]);
 
   // Country-picker schema for the select_country step, before a country is chosen.
   const {
@@ -243,16 +261,18 @@ export const usePayrollAdminOnboardingSession = ({
     handleValidation: handleGPValidation,
     onValuesChange: onGPValuesChange,
     parseFormValues: parseGPFormValues,
-  } = useGPFormSchema(
-    internalCountryCode,
-    schemaTypeByStep[currentStep],
-    savedApiValues,
-    {
-      companyId,
-      employmentId:
-        currentStep !== 'select_country' ? internalEmploymentId : undefined,
-    },
-  );
+  } = useGPFormSchema(internalCountryCode, schemaType, savedApiValues, {
+    companyId,
+    jsonSchemaVersion,
+    employmentId:
+      currentStep !== 'select_country' ? internalEmploymentId : undefined,
+  });
+  const loadedSchemaVersion = useRef<typeof jsonSchemaVersion>(undefined);
+  useLayoutEffect(() => {
+    if (gpForm) {
+      loadedSchemaVersion.current = jsonSchemaVersion;
+    }
+  }, [gpForm, jsonSchemaVersion]);
 
   // On the select_country step: show the country-picker schema until a country
   // is chosen, then switch to the basic-information schema.
@@ -433,9 +453,26 @@ export const usePayrollAdminOnboardingSession = ({
 
   const onSubmit = useCallback(
     async (values: FieldValues) => {
+      if (!isCurrentSession()) {
+        return;
+      }
+      const activeOptions = activeSchemaRequest.current.options;
+      if (
+        schemaType &&
+        !gpForm &&
+        (activeOptions?.jsonSchemaVersion ||
+          activeOptions?.jsonSchemaVersionByCountry ||
+          (loadedSchemaVersion.current !== undefined &&
+            loadedSchemaVersion.current !== 'latest'))
+      ) {
+        throw new Error('Wait for the form to load before submitting.');
+      }
       const parsedValues = await parseFormValues(values);
       if (!isCurrentSession()) {
         return;
+      }
+      if (activeSchemaRequest.current.request !== schemaRequest) {
+        throw new Error('The form changed before it could be submitted.');
       }
 
       switch (currentStep) {
@@ -449,6 +486,20 @@ export const usePayrollAdminOnboardingSession = ({
           if (!countryCode) {
             throw new Error(
               'Country code is required to create an employment.',
+            );
+          }
+          const basicInformationVersion = resolveGPAdminJsonSchemaVersion(
+            activeSchemaRequest.current.options,
+            countryCode,
+            'global_payroll_basic_information',
+          );
+          if (
+            basicInformationVersion !== jsonSchemaVersion ||
+            (basicInformationVersion !== 'latest' &&
+              countryCode !== internalCountryCode)
+          ) {
+            throw new Error(
+              'Load the form for the selected country before submitting.',
             );
           }
           // Keep internalCountryCode in sync with the country being submitted so
@@ -465,6 +516,7 @@ export const usePayrollAdminOnboardingSession = ({
             const data = await updateBasicInformationAsync({
               employmentId: internalEmploymentId,
               basicInformation: parsedValues,
+              jsonSchemaVersion: basicInformationVersion,
             });
             await refetchSteps();
             return data;
@@ -480,6 +532,7 @@ export const usePayrollAdminOnboardingSession = ({
             countryCode,
             legalEntityId,
             basicInformation: parsedValues,
+            jsonSchemaVersion: basicInformationVersion,
           });
           const empId = (data as { data?: { employment?: { id?: string } } })
             ?.data?.employment?.id;
@@ -503,6 +556,7 @@ export const usePayrollAdminOnboardingSession = ({
           const data = await updateContractDetailsAsync({
             employmentId: internalEmploymentId,
             contractDetails: parsedValues,
+            jsonSchemaVersion,
           });
           await refreshSavedEmployment(internalEmploymentId);
           await refetchSteps();
@@ -518,6 +572,7 @@ export const usePayrollAdminOnboardingSession = ({
           const data = await updateAdminDetailsAsync({
             employmentId: internalEmploymentId,
             administrativeDetails: parsedValues,
+            jsonSchemaVersion,
           });
           await refreshSavedEmployment(internalEmploymentId);
           await refetchSteps();
@@ -531,10 +586,14 @@ export const usePayrollAdminOnboardingSession = ({
     [
       isCurrentSession,
       currentStep,
+      gpForm,
       internalCountryCode,
       internalEmploymentId,
+      jsonSchemaVersion,
       legalEntityId,
       parseFormValues,
+      schemaRequest,
+      schemaType,
       createEmploymentAsync,
       updateBasicInformationAsync,
       updateContractDetailsAsync,

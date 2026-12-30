@@ -17,8 +17,10 @@ import {
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
 import {
+  defaultScheduler,
   focusManager,
   injectQuery,
+  keepPreviousData,
   notifyManager,
   provideTanStackQuery,
   type Query,
@@ -27,7 +29,7 @@ import {
 import { http, HttpResponse } from 'msw';
 import {
   buildGPAdminSteps,
-  gpFormSchemaOptions,
+  gpFormSchemaOptionsWithVersion,
   gpLegalEntitiesOptions,
   RequestError,
 } from '@remoteoss/remote-flows-core';
@@ -45,6 +47,7 @@ import { injectPayrollAdminOnboarding } from './inject-payroll-admin-onboarding'
 import type {
   PayrollAdminCommandSuccess,
   PayrollAdminInitialValues,
+  PayrollAdminOnboardingConfig,
 } from './types';
 import { PayrollAdminOnboardingFlowComponent } from './payroll-admin-onboarding-flow';
 
@@ -1336,11 +1339,12 @@ describe('Global Payroll submit', () => {
     TestBed.tick();
     await queryClient.refetchQueries({
       queryKey: queryKey(
-        gpFormSchemaOptions(
+        gpFormSchemaOptionsWithVersion(
           TestBed.inject(REMOTE_CLIENT),
           'PRI',
           'global_payroll_administrative_details',
           'employment-1',
+          'latest',
         ).queryKey,
       ),
       exact: true,
@@ -2340,8 +2344,13 @@ describe('Global Payroll legal entity', () => {
     const fetchedKeys = fetchedQueries.map((query) => query.queryKey);
     expect(fetchedKeys).not.toContainEqual(
       queryKey(
-        gpFormSchemaOptions(client, 'PRI', 'global_payroll_basic_information')
-          .queryKey,
+        gpFormSchemaOptionsWithVersion(
+          client,
+          'PRI',
+          'global_payroll_basic_information',
+          undefined,
+          'latest',
+        ).queryKey,
       ),
     );
     expect(fetchedKeys).not.toContainEqual(
@@ -2355,12 +2364,14 @@ describe('Global Payroll legal entity', () => {
 describe('Global Payroll back navigation', () => {
   it('restores the typed name on select_country when going back from contract_details', async () => {
     acceptEmployment();
-    const basicSchemaRequests: string[] = [];
+    const basicSchemaRequests: (string | null)[] = [];
     server.use(
       http.get(
         'https://gateway.test/v1/countries/:countryCode/global_payroll_basic_information',
         ({ request }) => {
-          basicSchemaRequests.push(request.url);
+          basicSchemaRequests.push(
+            new URL(request.url).searchParams.get('json_schema_version'),
+          );
           return HttpResponse.json({ data: basicInformationSchema });
         },
       ),
@@ -2377,9 +2388,7 @@ describe('Global Payroll back navigation', () => {
     await ready(bag);
 
     expect(nameControl(bag).value).toBe('Ada Lovelace');
-    expect(basicSchemaRequests).toEqual([
-      'https://gateway.test/v1/countries/PRI/global_payroll_basic_information',
-    ]);
+    expect(basicSchemaRequests).toEqual(['latest']);
     expect(
       queryClient.getQueryState(
         queryKey([
@@ -2387,6 +2396,7 @@ describe('Global Payroll back navigation', () => {
           'PRI',
           'global_payroll_basic_information',
           undefined,
+          'latest',
         ]),
       ),
     ).toMatchObject({ status: 'success', fetchStatus: 'idle' });
@@ -2746,8 +2756,13 @@ describe('Global Payroll back navigation', () => {
     const client = TestBed.inject(REMOTE_CLIENT);
     await queryClient.refetchQueries({
       queryKey: queryKey(
-        gpFormSchemaOptions(client, 'PRI', 'global_payroll_basic_information')
-          .queryKey,
+        gpFormSchemaOptionsWithVersion(
+          client,
+          'PRI',
+          'global_payroll_basic_information',
+          undefined,
+          'latest',
+        ).queryKey,
       ),
     });
     TestBed.tick();
@@ -3218,6 +3233,7 @@ describe('Global Payroll country picker', () => {
             'PRT',
             'global_payroll_contract_details',
             'employment-existing',
+            'latest',
           ]),
         })
         ?.isActive(),
@@ -3669,6 +3685,7 @@ describe('Global Payroll flow component inputs', () => {
       legalEntityId: signalInputForJit(false),
       employmentId: signalInputForJit(false),
       initialValues: signalInputForJit(false),
+      options: signalInputForJit(false),
       success: [{ type: Output }],
       error: [{ type: Output }],
     });
@@ -3740,12 +3757,155 @@ describe('Global Payroll flow component inputs', () => {
         countryCode="PRI"
         legalEntityId="entity-1"
         [employmentId]="employmentId()"
+        [options]="options()"
       />
     `,
   })
   class ResumedHostComponent {
     readonly employmentId = signal<string | undefined>('employment-existing');
+    readonly options =
+      signal<PayrollAdminOnboardingConfig['options']>(undefined);
   }
+
+  it('loads and submits the schema when the host default selector clones results', async () => {
+    const defaults = queryClient.getDefaultOptions();
+    queryClient.setDefaultOptions({
+      ...defaults,
+      queries: {
+        ...defaults.queries,
+        select: (result) =>
+          result && typeof result === 'object' ? { ...result } : result,
+      },
+    });
+    server.use(
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        () => HttpResponse.json({ data: {} }),
+      ),
+    );
+    const fixture = TestBed.createComponent(ResumedHostComponent);
+    fixture.detectChanges();
+    const { bag } = fixture.debugElement.children[0]
+      .componentInstance as PayrollAdminOnboardingFlowComponent;
+    await ready(bag);
+
+    expect(bag.fields().map((field) => field.key)).toEqual(['name']);
+    fillName(bag);
+    await expect(bag.submit()).resolves.toMatchObject({ status: 'succeeded' });
+  });
+
+  it.each(['placeholder', 'late'])('waits for schema (%s)', async (result) => {
+    const defaults = queryClient.getDefaultOptions();
+    queryClient.setDefaultOptions({
+      ...defaults,
+      queries: { ...defaults.queries, placeholderData: keepPreviousData },
+    });
+    const pending: { respond?: () => void } = {};
+    const savedVersions: (string | null)[] = [];
+    server.use(
+      http.get(
+        'https://gateway.test/v1/countries/PRI/global_payroll_contract_details',
+        async ({ request }) => {
+          const version = new URL(request.url).searchParams.get(
+            'json_schema_version',
+          );
+          if (version !== '3') {
+            return HttpResponse.json({
+              data: {
+                ...basicInformationSchema,
+                properties: {
+                  name: { type: 'string', title: 'Name', default: 'Ada' },
+                },
+              },
+            });
+          }
+          await new Promise<void>((resolve) => {
+            pending.respond = resolve;
+          });
+          return HttpResponse.json({
+            data: {
+              ...basicInformationSchema,
+              properties: { role: { type: 'string', title: 'Role' } },
+              required: ['role'],
+            },
+          });
+        },
+      ),
+      http.put(
+        'https://gateway.test/v2/employments/:employmentId/contract-details',
+        ({ request }) => {
+          savedVersions.push(
+            new URL(request.url).searchParams.get(
+              'contract_details_json_schema_version',
+            ),
+          );
+          return HttpResponse.json({ data: {} });
+        },
+      ),
+    );
+    const fixture = TestBed.createComponent(ResumedHostComponent);
+    fixture.componentInstance.options.set({
+      jsonSchemaVersion: { global_payroll_contract_details: 2 },
+    });
+    fixture.detectChanges();
+    const { bag } = fixture.debugElement.children[0]
+      .componentInstance as PayrollAdminOnboardingFlowComponent;
+    await ready(bag);
+    fillName(bag);
+
+    const oldNotifications: (() => void)[] = [];
+    if (result === 'late') {
+      const oldOptions = gpFormSchemaOptionsWithVersion(
+        TestBed.inject(REMOTE_CLIENT),
+        'PRI',
+        'global_payroll_contract_details',
+        'employment-existing',
+        2,
+      );
+      const oldKey = queryKey(oldOptions.queryKey);
+      const oldState = queryClient.getQueryState(oldKey);
+      expect(oldState?.status).toBe('success');
+      notifyManager.setScheduler((notify) => oldNotifications.push(notify));
+      try {
+        queryClient.setQueryData(oldKey, oldState?.data, {
+          updatedAt: (oldState?.dataUpdatedAt ?? 0) + 1,
+        });
+      } finally {
+        notifyManager.setScheduler(defaultScheduler);
+      }
+      expect(oldNotifications).toHaveLength(1);
+    }
+
+    fixture.componentInstance.options.set({
+      jsonSchemaVersion: { global_payroll_contract_details: 3 },
+    });
+    fixture.detectChanges();
+    try {
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(pending.respond).toBeDefined();
+      });
+      oldNotifications.forEach((notify) => notify());
+      TestBed.tick();
+      await expect(bag.submit()).resolves.toMatchObject({
+        status: 'skipped',
+        reason: 'form-unavailable',
+      });
+      expect(bag.isLoading()).toBe(true);
+      expect(bag.fields()).toEqual([]);
+      expect(savedVersions).toEqual([]);
+    } finally {
+      pending.respond?.();
+    }
+
+    await ready(bag);
+    expect(bag.fields().map((field) => field.key)).toEqual(['role']);
+    fieldControl(bag, 'role').setValue('Engineer');
+    await expect(bag.submit()).resolves.toMatchObject({
+      status: 'succeeded',
+    });
+    expect(savedVersions).toEqual(['3']);
+  });
 
   it('settles contract and invitation refreshes with the host view detached', async () => {
     let statusRequests = 0;

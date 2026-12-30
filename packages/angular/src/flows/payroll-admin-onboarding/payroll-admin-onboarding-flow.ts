@@ -23,6 +23,7 @@ export class PayrollAdminOnboardingFlowComponent {
   readonly employmentId = input<PayrollAdminOnboardingConfig['employmentId']>();
   readonly initialValues =
     input<PayrollAdminOnboardingConfig['initialValues']>();
+  readonly options = input<PayrollAdminOnboardingConfig['options']>();
   readonly success = output<PayrollAdminCommandSuccess>();
   readonly error = output<PayrollAdminCommandFailure>();
 
@@ -33,6 +34,7 @@ export class PayrollAdminOnboardingFlowComponent {
     legalEntityId: this.legalEntityId,
     employmentId: this.employmentId,
     initialValues: this.initialValues,
+    options: this.options,
     onSuccess: (result) => this.success.emit(result),
     onError: (result) => this.error.emit(result),
   });

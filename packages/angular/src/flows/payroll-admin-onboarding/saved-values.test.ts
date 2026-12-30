@@ -12,7 +12,11 @@ import {
   QueryClient,
 } from '@tanstack/angular-query-experimental';
 import { http, HttpResponse } from 'msw';
-import { employmentOptions, RequestError } from '@remoteoss/remote-flows-core';
+import {
+  employmentOptions,
+  gpFormSchemaOptionsWithVersion,
+  RequestError,
+} from '@remoteoss/remote-flows-core';
 import { server } from '@/src/tests/server';
 import { provideRemoteFlows, REMOTE_CLIENT } from '../../provide-remote-flows';
 import { injectRemoteQueries } from '../../remote-query';
@@ -491,6 +495,7 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
       }),
     });
     const bag = createGPFlow();
+    const client = TestBed.inject(REMOTE_CLIENT);
 
     expect(bag.isLoading()).toBe(true);
     try {
@@ -498,12 +503,15 @@ describe('PayrollAdminOnboardingFlow saved values', () => {
         TestBed.tick();
         expect(
           queryClient.getQueryState(
-            queryKey([
-              'gp-form-schema',
-              'CAN',
-              'global_payroll_contract_details',
-              EMPLOYMENT_ID,
-            ]),
+            queryKey(
+              gpFormSchemaOptionsWithVersion(
+                client,
+                'CAN',
+                'global_payroll_contract_details',
+                EMPLOYMENT_ID,
+                'latest',
+              ).queryKey,
+            ),
           )?.status,
         ).toBe('success');
       });

@@ -1,4 +1,8 @@
 import type { Signal } from '@angular/core';
+import type {
+  GPAdminJsonSchemaVersion,
+  GPAdminJsonSchemaVersionByCountry,
+} from '@remoteoss/remote-flows-core';
 import type { FieldView } from '../../forms/field-contract';
 import type { NormalizedFieldError, SubmitError } from '../errors';
 
@@ -20,6 +24,10 @@ export interface PayrollAdminOnboardingConfig {
   legalEntityId?: string;
   employmentId?: string;
   initialValues?: PayrollAdminInitialValues;
+  options?: {
+    jsonSchemaVersion?: GPAdminJsonSchemaVersion;
+    jsonSchemaVersionByCountry?: GPAdminJsonSchemaVersionByCountry;
+  };
 }
 
 export interface GPStepError {
