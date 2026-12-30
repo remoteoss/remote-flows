@@ -1,4 +1,11 @@
-import { computed, inject, linkedSignal, Signal } from '@angular/core';
+import {
+  computed,
+  DestroyRef,
+  inject,
+  linkedSignal,
+  type Signal,
+  signal,
+} from '@angular/core';
 import {
   buildCreateInvoiceScheduleSchema,
   buildCreateInvoiceSchedulePayload,
@@ -18,8 +25,8 @@ import {
 import { FIELD_COMPONENTS } from '../../forms/field-contract';
 import { createFormStore } from '../../forms/form-store';
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
-import { injectRemoteQueries } from '../../remote-query';
-import type { SubmitError } from '../errors';
+import { injectRemoteQueries, settleQueryKey } from '../../remote-query';
+import { createAsyncCommand } from '../async-command';
 import type {
   InvoiceScheduleBag,
   InvoiceScheduleConfig,
@@ -36,12 +43,92 @@ type InvoiceScheduleOptions = {
 const CREATE_FAILED_MESSAGE = 'Failed to create invoice schedule';
 const PREVIEW_FAILED_MESSAGE = 'Failed to preview invoice';
 
+type CommandResult<Success> =
+  | Success
+  | Exclude<InvoiceScheduleSubmitResult, { status: 'created' }>;
+
+function createInvoiceCommand<Success>(
+  isCurrentSession: () => boolean,
+  submitForm: () => ReturnType<ReturnType<typeof createFormStore>['submit']>,
+) {
+  const command = createAsyncCommand(isCurrentSession);
+  const outcome = signal<{
+    result: CommandResult<Success>;
+    failure?: { error: unknown };
+  } | null>(null);
+
+  return {
+    isPending: command.isPending,
+    result: computed(() => outcome()?.result ?? null),
+    error: computed(() => {
+      const failure = outcome()?.failure;
+      return failure ? toSubmitError(failure.error) : null;
+    }),
+    async run(
+      execute: (
+        values: Record<string, unknown>,
+        isActive: () => boolean,
+      ) => Promise<CommandResult<Success>>,
+    ): Promise<CommandResult<Success>> {
+      if (!isCurrentSession()) {
+        return { status: 'skipped' };
+      }
+      const { isActive, finish } = command.start();
+      outcome.set(null);
+      try {
+        const { hasErrors, values } = await submitForm();
+        if (!isActive()) {
+          return { status: 'skipped' };
+        }
+        const result = hasErrors
+          ? ({ status: 'invalid' } as const)
+          : await execute(values, isActive);
+        if (!isActive()) {
+          return { status: 'skipped' };
+        }
+        outcome.set({ result });
+        return result;
+      } catch (error) {
+        if (!isActive()) {
+          return { status: 'skipped' };
+        }
+        const result = { status: 'failed', error: toStepError(error) } as const;
+        outcome.set({ result, failure: { error } });
+        return result;
+      } finally {
+        finish();
+      }
+    },
+  };
+}
+
 export function injectInvoiceSchedule({
   employmentId,
   defaultValues,
 }: InvoiceScheduleOptions): InvoiceScheduleBag {
   const client = inject(REMOTE_CLIENT);
   const { query, mutation } = injectRemoteQueries();
+  const destroyRef = inject(DestroyRef);
+  const destroyed = signal(false);
+  destroyRef.onDestroy(() => destroyed.set(true));
+
+  const session = linkedSignal({
+    source: employmentId,
+    computation: (id) => {
+      const isCurrent = (): boolean => !destroyed() && session() === current;
+      const submitForm = () => store.submit();
+      const current = {
+        id,
+        submit: createInvoiceCommand<
+          Extract<InvoiceScheduleSubmitResult, { status: 'created' }>
+        >(isCurrent, submitForm),
+        preview: createInvoiceCommand<
+          Extract<InvoiceSchedulePreviewResult, { status: 'previewed' }>
+        >(isCurrent, submitForm),
+      };
+      return current;
+    },
+  });
 
   const employment = query(() => ({
     ...strictEmploymentOptions(client, employmentId()),
@@ -78,12 +165,15 @@ export function injectInvoiceSchedule({
     };
   });
 
-  const isContractorOfRecord = computed(() =>
-    isContractorOfRecordEmployment(employment.data()),
+  const hasSettledEmployment = settleQueryKey(employmentId);
+  const isContractorOfRecord = computed(
+    () =>
+      hasSettledEmployment() &&
+      isContractorOfRecordEmployment(employment.data()),
   );
 
   const schema = computed(() => {
-    const codes = currencies.data();
+    const codes = hasSettledEmployment() ? currencies.data() : undefined;
     if (!codes) {
       return undefined;
     }
@@ -108,33 +198,10 @@ export function injectInvoiceSchedule({
     },
   });
 
-  const result = linkedSignal({
-    source: employmentId,
-    computation: (): InvoiceScheduleSubmitResult | null => null,
-  });
-  const submitFailure = linkedSignal({
-    source: employmentId,
-    computation: (): { error: unknown } | null => null,
-  });
-  const previewResult = linkedSignal({
-    source: employmentId,
-    computation: (): InvoiceSchedulePreviewResult | null => null,
-  });
-  const previewFailure = linkedSignal({
-    source: employmentId,
-    computation: (): { error: unknown } | null => null,
-  });
-  const activeSubmit = linkedSignal({
-    source: employmentId,
-    computation: (): symbol | null => null,
-  });
-  const activePreview = linkedSignal({
-    source: employmentId,
-    computation: (): symbol | null => null,
-  });
-
-  const isSubmitting = computed(() => activeSubmit() !== null);
-  const isPreviewing = computed(() => activePreview() !== null);
+  const result = computed(() => session().submit.result());
+  const previewResult = computed(() => session().preview.result());
+  const isSubmitting = computed(() => session().submit.isPending());
+  const isPreviewing = computed(() => session().preview.isPending());
 
   const createdScheduleId = computed(() => {
     const current = result();
@@ -143,28 +210,21 @@ export function injectInvoiceSchedule({
       : null;
   });
 
-  const submitError = computed<SubmitError | null>(() => {
-    const current = submitFailure();
-    return current ? toSubmitError(current.error) : null;
-  });
-
   const preview = computed(() => {
     const current = previewResult();
     return current?.status === 'previewed' ? current.preview : null;
   });
 
-  const previewError = computed<SubmitError | null>(() => {
-    const current = previewFailure();
-    return current ? toSubmitError(current.error) : null;
-  });
-
-  const error = computed(
-    () => employment.error() ?? currencies.error() ?? null,
+  const error = computed(() =>
+    hasSettledEmployment()
+      ? (employment.error() ?? currencies.error() ?? null)
+      : null,
   );
 
   const isLoading = computed(
     () =>
       !employmentId() ||
+      !hasSettledEmployment() ||
       employment.isPending() ||
       (currencies.isPending() && !schema()),
   );
@@ -175,94 +235,38 @@ export function injectInvoiceSchedule({
     if (error() || !schema() || isSubmitting()) {
       return { status: 'skipped' };
     }
-    const id = employmentId();
-    const request = Symbol();
-    activeSubmit.set(request);
-    result.set(null);
-    submitFailure.set(null);
-    let outcome: InvoiceScheduleSubmitResult;
-    try {
-      const { hasErrors, values } = await store.submit();
-      if (activeSubmit() !== request) {
+    const { id, submit } = session();
+    return submit.run(async (values, isActive) => {
+      const payload = buildCreateInvoiceSchedulePayload(id, values);
+      await beforeSubmit?.(payload);
+      if (!isActive()) {
         return { status: 'skipped' };
       }
-      if (hasErrors) {
-        outcome = { status: 'invalid' };
-      } else {
-        const payload = buildCreateInvoiceSchedulePayload(id, values);
-        await beforeSubmit?.(payload);
-        if (activeSubmit() !== request) {
-          return { status: 'skipped' };
-        }
-        const response = await createSchedule.mutateAsync({ payload });
-        if (activeSubmit() !== request) {
-          return { status: 'skipped' };
-        }
-        const { hasFailures } = selectCreatedInvoiceSchedule(response.data);
-        if (hasFailures || !response.data) {
-          throw new Error(CREATE_FAILED_MESSAGE);
-        }
-        outcome = { status: 'created', response: response.data };
+      const response = await createSchedule.mutateAsync({ payload });
+      const { hasFailures } = selectCreatedInvoiceSchedule(response.data);
+      if (hasFailures || !response.data) {
+        throw new Error(CREATE_FAILED_MESSAGE);
       }
-    } catch (thrown) {
-      if (activeSubmit() !== request) {
-        return { status: 'skipped' };
-      }
-      submitFailure.set({ error: thrown });
-      outcome = { status: 'failed', error: toStepError(thrown) };
-    } finally {
-      if (activeSubmit() === request) {
-        activeSubmit.set(null);
-      }
-    }
-    result.set(outcome);
-    return outcome;
+      return { status: 'created', response: response.data };
+    });
   }
 
   async function previewInvoice(): Promise<InvoiceSchedulePreviewResult> {
     if (error() || !schema() || isPreviewing() || isSubmitting()) {
       return { status: 'skipped' };
     }
-    const id = employmentId();
-    const request = Symbol();
-    activePreview.set(request);
-    previewResult.set(null);
-    previewFailure.set(null);
-    let outcome: InvoiceSchedulePreviewResult;
-    try {
-      const { hasErrors, values } = await store.submit();
-      if (activePreview() !== request) {
-        return { status: 'skipped' };
+    const { id, preview } = session();
+    return preview.run(async (values) => {
+      const response = await previewSchedule.mutateAsync({
+        employmentId: id,
+        values,
+      });
+      const document = selectContractorInvoicePreview(response.data);
+      if (!document) {
+        throw new Error(PREVIEW_FAILED_MESSAGE);
       }
-      if (hasErrors) {
-        outcome = { status: 'invalid' };
-      } else {
-        const response = await previewSchedule.mutateAsync({
-          employmentId: id,
-          values,
-        });
-        if (activePreview() !== request) {
-          return { status: 'skipped' };
-        }
-        const document = selectContractorInvoicePreview(response.data);
-        if (!document) {
-          throw new Error(PREVIEW_FAILED_MESSAGE);
-        }
-        outcome = { status: 'previewed', preview: document };
-      }
-    } catch (thrown) {
-      if (activePreview() !== request) {
-        return { status: 'skipped' };
-      }
-      previewFailure.set({ error: thrown });
-      outcome = { status: 'failed', error: toStepError(thrown) };
-    } finally {
-      if (activePreview() === request) {
-        activePreview.set(null);
-      }
-    }
-    previewResult.set(outcome);
-    return outcome;
+      return { status: 'previewed', preview: document };
+    });
   }
 
   return {
@@ -271,14 +275,14 @@ export function injectInvoiceSchedule({
     isLoading,
     error,
     isSubmitting,
-    result: result.asReadonly(),
+    result,
     createdScheduleId,
-    submitError,
+    submitError: computed(() => session().submit.error()),
     onSubmit,
     isPreviewing,
-    previewResult: previewResult.asReadonly(),
+    previewResult,
     preview,
-    previewError,
+    previewError: computed(() => session().preview.error()),
     previewInvoice,
   };
 }

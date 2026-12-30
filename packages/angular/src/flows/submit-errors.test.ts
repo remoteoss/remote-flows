@@ -1609,7 +1609,7 @@ describe('invoice schedule submit errors', () => {
     controlOf(row, 'items.0.amount').setValue(100);
     fixture.detectChanges();
     const element: HTMLElement = fixture.nativeElement;
-    return { element, bag, host: fixture.componentInstance };
+    return { element, bag, host: fixture.componentInstance, fixture };
   }
 
   it('emits submitFailed without sending a request when beforeSubmit throws', async () => {
@@ -1800,6 +1800,34 @@ describe('invoice schedule submit errors', () => {
       expect(bag.submitError()).toBeNull();
     },
   );
+
+  it('discards a pending invoice preview when the flow is destroyed', async () => {
+    const started = deferred();
+    const finish = deferred();
+    server.use(
+      http.post(previewUrl, async () => {
+        started.resolve();
+        await finish.promise;
+        return HttpResponse.json(
+          { message: 'Preview rejected' },
+          { status: 422 },
+        );
+      }),
+    );
+    const { bag, fixture } = await renderInvoiceSchedule();
+    const previewing = bag.previewInvoice();
+    try {
+      await started.promise;
+      expect(bag.isPreviewing()).toBe(true);
+      fixture.destroy();
+    } finally {
+      finish.resolve();
+    }
+
+    expect(await previewing).toEqual({ status: 'skipped' });
+    expect(bag.previewResult()).toBeNull();
+    expect(bag.previewError()).toBeNull();
+  });
 
   it('exposes a SubmitError with the API message', async () => {
     const bag = await createInvoiceScheduleFlow();

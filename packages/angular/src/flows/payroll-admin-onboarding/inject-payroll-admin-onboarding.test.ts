@@ -19,6 +19,7 @@ import {
 import {
   focusManager,
   injectQuery,
+  notifyManager,
   provideTanStackQuery,
   type Query,
   QueryClient,
@@ -1929,6 +1930,126 @@ describe('Global Payroll submit', () => {
       }
     },
   );
+
+  it.each(['company', 'employment', 'destroy'] as const)(
+    'releases an invitation waiting for a superseding status refresh on %s',
+    async (change) => {
+      let statusRequests = 0;
+      let respondToReplacement: (() => void) | undefined;
+      let notifyFirstRefresh: (() => void) | undefined;
+      server.use(
+        http.get(
+          'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+          async ({ params }) => {
+            if (
+              params.employmentId === 'employment-1' &&
+              ++statusRequests === 3
+            ) {
+              await new Promise<void>((resolve) => {
+                respondToReplacement = resolve;
+              });
+            }
+            return HttpResponse.json({ data: { steps: [] } });
+          },
+        ),
+        http.post(
+          'https://gateway.test/v1/employments/:employmentId/invite',
+          () => HttpResponse.json({ status: 'invited' }),
+        ),
+      );
+      const companyId = signal('company-1');
+      const employmentId = signal('employment-1');
+      const injector = createEnvironmentInjector(
+        [],
+        TestBed.inject(EnvironmentInjector),
+      );
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+      const bag = runInInjectionContext(injector, () =>
+        injectPayrollAdminOnboarding({
+          companyId,
+          employmentId,
+          countryCode: signal('PRI'),
+          legalEntityId: signal('entity-1'),
+          onSuccess,
+          onError,
+        }),
+      );
+      let inviting: ReturnType<typeof bag.sendInvite> | undefined;
+      let replacement:
+        | ReturnType<typeof bag.refreshOnboardingStatus>
+        | undefined;
+      try {
+        await ready(bag);
+        bag.goToStep('invite');
+        vi.spyOn(notifyManager, 'schedule').mockImplementationOnce((notify) => {
+          notifyFirstRefresh = notify;
+        });
+        inviting = bag.sendInvite();
+        const finished = vi.fn();
+        void inviting.then(finished);
+        await vi.waitFor(() => expect(notifyFirstRefresh).toBeDefined());
+        expect(statusRequests).toBe(2);
+        replacement = bag.refreshOnboardingStatus();
+        await vi.waitFor(() => expect(respondToReplacement).toBeDefined());
+        expect(finished).not.toHaveBeenCalled();
+
+        switch (change) {
+          case 'company':
+            companyId.set('company-2');
+            break;
+          case 'employment':
+            employmentId.set('employment-2');
+            break;
+          case 'destroy':
+            injector.destroy();
+            break;
+        }
+
+        await vi.waitFor(() => {
+          expect(finished).toHaveBeenCalledExactlyOnceWith({
+            ...inviteContext,
+            status: 'skipped',
+            reason: 'employment-changed',
+          });
+        });
+        expect(onSuccess).not.toHaveBeenCalled();
+        expect(onError).not.toHaveBeenCalled();
+      } finally {
+        notifyFirstRefresh?.();
+        respondToReplacement?.();
+        if (!injector.destroyed) {
+          injector.destroy();
+        }
+        await Promise.all([inviting, replacement]);
+      }
+    },
+  );
+
+  it('skips a queued status refetch after switching companies', async () => {
+    const status = vi.fn(() => HttpResponse.json({ data: { steps: [] } }));
+    server.use(
+      http.get(
+        'https://gateway.test/v1/employments/:employmentId/onboarding-steps',
+        status,
+      ),
+    );
+    const companyId = signal('company-1');
+    const bag = createGPFlow({
+      companyId,
+      employmentId: signal('employment-1'),
+    });
+    await ready(bag);
+    expect(status).toHaveBeenCalledOnce();
+
+    const refreshing = bag.refreshOnboardingStatus();
+    companyId.set('company-2');
+    await refreshing;
+    await ready(bag);
+
+    expect(bag.employmentId()).toBeNull();
+    expect(status).toHaveBeenCalledOnce();
+  });
 
   it('does not refresh status before an employment exists', async () => {
     let statusRequests = 0;
