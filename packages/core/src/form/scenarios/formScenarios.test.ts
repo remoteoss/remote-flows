@@ -25,6 +25,9 @@ describe.each(FORM_SCENARIO_ENGINES)(
         }
 
         let values = form.initialValues(initialValues ?? {});
+        if (expected.initialFormValues) {
+          expect(values).toEqual(expected.initialFormValues);
+        }
         let validation: FormValidation | null = await engine.validate(values);
         for (const change of changes) {
           values = { ...values, [change.field]: change.value };
@@ -32,6 +35,13 @@ describe.each(FORM_SCENARIO_ENGINES)(
         }
 
         const fields = flattenFieldsets(form.nodes);
+        for (const [name, presentation] of Object.entries(
+          expected.fieldPresentation ?? {},
+        )) {
+          expect(
+            fields.find((field) => field.name === name)?.meta(values),
+          ).toMatchObject(presentation);
+        }
         expect(
           fields
             .filter(

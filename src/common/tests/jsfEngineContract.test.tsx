@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { FieldValues } from 'react-hook-form';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { getInitialValues } from '@remoteoss/remote-flows-core';
 import {
   chooseInGroup,
   Schema,
@@ -29,6 +30,8 @@ const STRATEGIES: { strategy: HeadlessFormStrategy }[] = [
   { strategy: 'rebuild' },
   { strategy: 'buildOnce' },
 ];
+
+const EMPTY_VALUES: FieldValues = {};
 
 const OPTIONS: {
   options: string;
@@ -62,11 +65,16 @@ function Harness({
   initialValues?: FieldValues;
   onCapture?: (submitted: FieldValues) => void;
 }) {
-  const [values, setValues] = useState<FieldValues>({});
+  const [values, setValues] = useState<FieldValues>();
   const inlineOptions = options && structuredClone(options);
   const headless = useHeadlessForm(
     strategy === 'rebuild'
-      ? { schema, options: inlineOptions, strategy, values }
+      ? {
+          schema,
+          options: inlineOptions,
+          strategy,
+          values: values ?? EMPTY_VALUES,
+        }
       : {
           schema,
           options: inlineOptions,
@@ -74,9 +82,13 @@ function Harness({
           initialValues: initialValues && structuredClone(initialValues),
         },
   );
+  const defaultValues =
+    strategy === 'buildOnce' && headless.form
+      ? getInitialValues(headless.form.fields, initialValues ?? EMPTY_VALUES)
+      : EMPTY_VALUES;
   const form = useJSONSchemaForm({
     handleValidation: headless.handleValidation,
-    defaultValues: {},
+    defaultValues,
     checkFieldUpdates: async (nextValues) => {
       setValues(nextValues);
       await headless.onValuesChange(nextValues);
@@ -93,7 +105,7 @@ function Harness({
         <JSONSchemaFormFields
           fields={headless.form.fields}
           fieldsets={headless.form.meta['x-jsf-fieldsets']}
-          fieldValues={values}
+          fieldValues={values ?? form.formState.defaultValues}
         />
         <button type='button' onClick={() => form.trigger()}>
           Validate
@@ -301,6 +313,28 @@ describe.each(ENGINES)('shared form scenarios on $engine', ({ meta }) => {
         />,
         { wrapper: TestProviders },
       );
+
+      for (const [name, value] of Object.entries(
+        expected.initialFormValues ?? {},
+      )) {
+        expect(screen.getByLabelText(properties[name].title)).toHaveValue(
+          String(value),
+        );
+      }
+      for (const [name, presentation] of Object.entries(
+        expected.fieldPresentation ?? {},
+      )) {
+        const input = document.querySelector<HTMLInputElement>(
+          `[data-field="${name}"] input`,
+        );
+        expect(input).not.toBeNull();
+        expect(input).toHaveProperty('type', presentation.type);
+        if (presentation.description) {
+          expect(
+            screen.getByText(presentation.description),
+          ).toBeInTheDocument();
+        }
+      }
 
       for (const change of changes) {
         const field = properties[change.field];

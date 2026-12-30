@@ -56,13 +56,21 @@ function flattenFieldsets(fields: readonly FieldView[]): FieldView[] {
 }
 
 function controlOf(store: FormStore, name: string) {
-  const field = flattenFieldsets(store.fields()).find(
-    (field) => field.key === name,
-  );
+  const field = fieldOf(store, name);
   if (field?.kind !== 'leaf') {
     throw new Error(`The field ${name} is not shown`);
   }
   return field.control;
+}
+
+function fieldOf(store: FormStore, name: string) {
+  const field = flattenFieldsets(store.fields()).find(
+    (field) => field.key === name,
+  );
+  if (!field) {
+    throw new Error(`The field ${name} is not shown`);
+  }
+  return field;
 }
 
 function fieldsWithErrors(store: FormStore, validation: object | null) {
@@ -108,6 +116,21 @@ describe.each(FORM_SCENARIO_ENGINES)(
         );
         TestBed.tick();
         let validation = await store.validate();
+
+        for (const [name, value] of Object.entries(
+          expected.initialFormValues ?? {},
+        )) {
+          expect(controlOf(store, name).value).toEqual(value);
+        }
+        for (const [name, presentation] of Object.entries(
+          expected.fieldPresentation ?? {},
+        )) {
+          const field = fieldOf(store, name);
+          expect(field.meta.type).toBe(presentation.type);
+          if (presentation.description !== undefined) {
+            expect(field.meta.description).toBe(presentation.description);
+          }
+        }
 
         for (const change of changes) {
           controlOf(store, change.field).setValue(change.value);
