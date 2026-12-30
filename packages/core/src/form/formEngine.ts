@@ -220,22 +220,8 @@ export function createFormEngine(options?: FormEngineOptions): FormEngine {
   const controller = createHeadlessFormController({ convertFiles });
   const syncOptions: HeadlessFormOptions | undefined =
     Object.keys(headlessOptions).length > 0 ? headlessOptions : undefined;
-  const fieldsForValues = (activeSchema: Schema, values: Values): JsfFields => {
-    const candidateForm = buildHeadlessForm(
-      activeSchema,
-      'buildOnce',
-      values,
-      syncOptions,
-    );
-    candidateForm.handleValidation(
-      withFieldsetObjects(values, candidateForm.fields),
-    );
-    return candidateForm.fields as unknown as JsfFields;
-  };
-  const validationValues = (activeSchema: Schema, values: Values) =>
-    convertFiles
-      ? normalizeFileSelections(values, fieldsForValues(activeSchema, values))
-      : values;
+  const validationValues = (values: Values, fields: JsfFields) =>
+    convertFiles ? normalizeFileSelections(values, fields) : values;
   const parseWith = (fields: JsfFields) => async (values: Values) => {
     const parsed = await parseJSFToValidate(values, fields, {
       convertFiles: convertFiles ?? passthroughFiles,
@@ -256,7 +242,10 @@ export function createFormEngine(options?: FormEngineOptions): FormEngine {
       const parsedSnapshot = await parseValuesForValidation(
         seedForm,
         'buildOnce',
-        validationValues(activeSchema, snapshotValues),
+        validationValues(
+          snapshotValues,
+          seedForm.fields as unknown as JsfFields,
+        ),
         passthroughFiles,
       );
       const snapshotForm = equal(parsedSnapshot, snapshotValues)
@@ -308,7 +297,7 @@ export function createFormEngine(options?: FormEngineOptions): FormEngine {
       }
       const snapshotValues = cloneValues(values);
       const outcome = await controller.validate(
-        validationValues(activeSchema, snapshotValues),
+        validationValues(snapshotValues, form.fields as unknown as JsfFields),
       );
       if (!outcome) {
         return null;
@@ -376,7 +365,10 @@ export function createFormEngine(options?: FormEngineOptions): FormEngine {
         const parsedValues = await parseValuesForValidation(
           seedForm,
           'buildOnce',
-          validationValues(activeSchema, currentValues),
+          validationValues(
+            currentValues,
+            seedForm.fields as unknown as JsfFields,
+          ),
           passthroughFiles,
         );
         const isolatedForm = equal(parsedValues, currentValues)
@@ -409,7 +401,10 @@ export function createFormEngine(options?: FormEngineOptions): FormEngine {
         ) {
           const snapshotValues = cloneValues(currentValues);
           const outcome = await controller.validate(
-            validationValues(activeSchema, snapshotValues),
+            validationValues(
+              snapshotValues,
+              activeForm.fields as unknown as JsfFields,
+            ),
           );
           const isStillCurrent =
             Boolean(outcome?.isCurrent) &&
