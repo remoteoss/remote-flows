@@ -119,6 +119,14 @@ Path-scoped rules live in `.agents/rules/`. Claude Code loads each one when you 
 | [partner-facing-ui](.agents/rules/partner-facing-ui.md)                                                                                                | `src/flows/**`, `example/src/**`                                                                                                                                                  |
 | [package-exports](.agents/rules/package-exports.md)                                                                                                    | `package.json`, `tsdown.config.ts`, `.sizelimit.json`, `src/index.tsx`, `src/internals.ts`, `src/default-components.ts`, `src/styles.ts`                                          |
 
+## SDK contract and edge cases
+
+Before adding a guard, fallback, or compatibility shim, identify the supported call sequence, external input or failure, or existing partner behavior it protects. Use the public types, docs, examples, and existing behavior to check what's supported, including the headless API. For example, an empty `fields` array while a flow is loading is a valid state.
+
+Within the SDK, rely on invariants already established by the caller or an earlier check. If a partner skips a documented prerequisite (for example, rendering a flow's submit button outside its render prop), don't invent recovery behavior. Add a clear diagnostic if the existing failure is hard to understand.
+
+Keep handling invalid user input, network and API failures, and security or data-loss risks at the boundary that owns them. A public TypeScript type alone doesn't validate data received at runtime.
+
 ## Conventions worth knowing
 
 - **Import order** (convention only — neither `oxlint` nor `oxfmt` enforce or auto-sort this): `react` first, then other external packages, then `@remoteoss/*` packages, then absolute (`@/`) imports, then relative (`./`, `../`) imports. Alphabetize within each group.

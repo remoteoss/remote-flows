@@ -59,10 +59,14 @@ Read each changed file in full, not just the diff hunks — via `Read` when the 
 
 **Edge cases**
 
+Apply [SDK contract and edge cases](../../../AGENTS.md#sdk-contract-and-edge-cases) to the checks below and to any missing guard identified above. Before asking for a guard or blocking on an edge case, show how it can happen in a supported integration or at an external boundary, and what breaks. Point to a concrete call sequence or the relevant contract.
+
 - Empty states, loading states, error states not handled
 - Arrays that could be empty, values that could be undefined
 - Concurrent user actions, browser back/forward, page refresh during flows
 - Accessibility concerns in UI changes (missing labels, keyboard navigation)
+
+Flag guards or fallbacks that mask an integration error or silently turn unsupported usage into behavior partners could rely on. A skipped documented prerequisite isn't a blocker on its own.
 
 **Security**
 
