@@ -11,7 +11,12 @@ import {
   ɵsetClassMetadata as setClassMetadata,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { FormGroup } from '@angular/forms';
+import {
+  FormControl,
+  FormGroup,
+  PristineChangeEvent,
+  ReactiveFormsModule,
+} from '@angular/forms';
 import {
   BrowserTestingModule,
   platformBrowserTesting,
@@ -3194,7 +3199,114 @@ it('groups a multi-country control visually without adding a path or changing wh
     hasErrors: false,
     values: { countries: ['France'] },
   });
-  control.setValue([]);
+  control.patchValue([], { emitEvent: false });
+  expect(control.pristine).toBe(true);
+  expect(await store.parse()).toEqual({ countries: [] });
+  expect(await store.submit()).toEqual({
+    hasErrors: false,
+    values: { countries: [] },
+  });
+  control.reset();
+  expect(await store.parse()).toEqual({});
+
+  control.reset([]);
+  expect(await store.submit()).toEqual({
+    hasErrors: false,
+    values: { countries: [] },
+  });
+  control.parent?.reset({}, { emitEvent: false });
+  expect(await store.parse()).toEqual({});
+  control.parent?.reset(
+    { countries: { value: [], disabled: false } },
+    { emitEvent: false },
+  );
+  expect(await store.parse()).toEqual({ countries: [] });
+});
+
+it.each(['pristine change', 'value change'] as const)(
+  'submits a silent picker clear written on %s during reset',
+  async (resetEvent) => {
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema: signal({
+          type: 'object',
+          properties: {
+            countries: {
+              title: 'Countries',
+              type: 'array',
+              items: { type: 'string', enum: ['France'] },
+              'x-jsf-presentation': {
+                inputType: 'countries',
+                options: [{ label: 'France', value: 'France' }],
+              },
+            },
+          },
+        }),
+      }),
+    );
+    const control = leafControl(store.fields()[0]);
+    control.setValue(['France']);
+    control.markAsDirty();
+    const clearPicker = () =>
+      control.setValue(control.defaultValue, { emitEvent: false });
+    const subscription =
+      resetEvent === 'pristine change'
+        ? control.events.subscribe((event) => {
+            if (event instanceof PristineChangeEvent && event.pristine) {
+              clearPicker();
+            }
+          })
+        : control.valueChanges.subscribe(clearPicker);
+    control.reset();
+    subscription.unsubscribe();
+
+    expect(await store.submit()).toEqual({
+      hasErrors: false,
+      values: { countries: [] },
+    });
+  },
+);
+
+it('submits an empty selection after a multiple-select value accessor clears it', async () => {
+  const store = TestBed.runInInjectionContext(() =>
+    createFormStore({
+      schema: signal({
+        type: 'object',
+        properties: {
+          countries: {
+            title: 'Countries',
+            type: 'array',
+            items: { type: 'string', enum: ['France'] },
+            'x-jsf-presentation': {
+              inputType: 'countries',
+              options: [{ label: 'France', value: 'France' }],
+            },
+          },
+        },
+      }),
+    }),
+  );
+  const control = leafControl(store.fields()[0]);
+
+  @Component({
+    imports: [ReactiveFormsModule],
+    template: `<select multiple [formControl]="control">
+      <option value="France">France</option>
+    </select>`,
+  })
+  class PickerHost {
+    readonly control: FormControl<unknown> = control;
+  }
+
+  const fixture = TestBed.createComponent(PickerHost);
+  fixture.detectChanges();
+  const select = (fixture.nativeElement as HTMLElement).querySelector(
+    'select',
+  )!;
+  expect(await store.parse()).toEqual({});
+  await userEvent.selectOptions(select, 'France');
+  await userEvent.deselectOptions(select, 'France');
+  control.markAsPristine();
   expect(await store.submit()).toEqual({
     hasErrors: false,
     values: { countries: [] },
@@ -3235,7 +3347,9 @@ it('keeps a nullable locked country picker array-valued after validation and res
   expect(control.value).toEqual([]);
 });
 
-it('keeps new rows and explicit picker clears after a schema refresh without submitting untouched pickers', async () => {
+it('keeps a nested picker clear across schema refresh, draft rebuild and row reorder while omitting untouched pickers', async () => {
+  const key = signal(0);
+  let draft = {};
   const schema = signal({
     type: 'object',
     'x-rmt-meta': { jsfVersion: '1' },
@@ -3248,18 +3362,25 @@ it('keeps new rows and explicit picker clears after a schema refresh without sub
         items: {
           type: 'object',
           properties: {
-            colors: {
-              title: 'Colors',
-              type: 'array',
-              uniqueItems: true,
-              items: {
-                type: 'string',
-                oneOf: [
-                  { const: 'red', title: 'Red' },
-                  { const: 'blue', title: 'Blue' },
-                ],
+            details: {
+              title: 'Details',
+              type: 'object',
+              'x-jsf-presentation': { inputType: 'fieldset' },
+              properties: {
+                colors: {
+                  title: 'Colors',
+                  type: 'array',
+                  uniqueItems: true,
+                  items: {
+                    type: 'string',
+                    oneOf: [
+                      { const: 'red', title: 'Red' },
+                      { const: 'blue', title: 'Blue' },
+                    ],
+                  },
+                  'x-jsf-presentation': { inputType: 'select', multiple: true },
+                },
               },
-              'x-jsf-presentation': { inputType: 'select', multiple: true },
             },
             name: { title: 'Name', type: 'string', default: '' },
           },
@@ -3268,7 +3389,7 @@ it('keeps new rows and explicit picker clears after a schema refresh without sub
     },
   });
   const store = TestBed.runInInjectionContext(() =>
-    createFormStore({ schema }),
+    createFormStore({ schema, key, draftValues: () => draft }),
   );
   TestBed.tick();
   const items = () => {
@@ -3283,7 +3404,9 @@ it('keeps new rows and explicit picker clears after a schema refresh without sub
 
   const picker = () =>
     leafControl(
-      items().rows[1].fields.find((field) => field.meta.name === 'colors'),
+      fieldsetField(
+        items().rows[1].fields.find((field) => field.meta.name === 'details'),
+      ).children[0],
     );
   expect(picker().value).toEqual([]);
   schema.update((current) => ({ ...current }));
@@ -3297,6 +3420,28 @@ it('keeps new rows and explicit picker clears after a schema refresh without sub
   schema.update((current) => ({ ...current }));
   expect(await store.submit()).toEqual({
     hasErrors: false,
-    values: { items: [{}, { colors: [] }] },
+    values: { items: [{}, { details: { colors: [] } }] },
+  });
+
+  draft = store.rawValues();
+  key.set(1);
+  expect(await store.submit()).toEqual({
+    hasErrors: false,
+    values: { items: [{}, { details: { colors: [] } }] },
+  });
+  items().add();
+  items().rows[0].remove();
+  expect(await store.submit()).toEqual({
+    hasErrors: false,
+    values: { items: [{ details: { colors: [] } }, {}] },
+  });
+
+  const array = arrayField(store.fields()[0]).control;
+  const moved = array.at(1);
+  array.removeAt(1);
+  array.insert(0, moved);
+  expect(await store.submit()).toEqual({
+    hasErrors: false,
+    values: { items: [{}, { details: { colors: [] } }] },
   });
 });

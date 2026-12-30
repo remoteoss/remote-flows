@@ -49,6 +49,7 @@ export type {
 export { createHeadlessFormController } from './form/headlessFormController';
 export {
   omitUnsetSavedValues,
+  syncInitialControlValues,
   syncInitialDisplayValues,
 } from './form/initialDisplayValues';
 export { getIn } from './form/path';
@@ -285,6 +286,7 @@ export {
   blankRowControlValues,
   initialFormControlValues,
   initialPickerControlValue,
+  pickerControlValue,
   toFormEngineValues,
 } from './form/controlValues';
 export { snapshotFormValue } from './form/formValueSnapshot';
