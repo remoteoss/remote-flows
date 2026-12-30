@@ -1,5 +1,7 @@
 import {
+  computed,
   DestroyRef,
+  effect,
   inject,
   InjectionToken,
   Injector,
@@ -30,6 +32,22 @@ export const REMOTE_QUERY = new InjectionToken<{
   client: QueryClient;
   prefix: QueryKey;
 }>('REMOTE_QUERY');
+
+export function settleQueryKey<Key>(
+  requestedKey: Signal<Key | null>,
+  isWaiting?: Signal<boolean>,
+): Signal<boolean> {
+  const settledKey = signal<Key | null>(null);
+  effect(() => {
+    const key = requestedKey();
+    settledKey.set(key !== null && !isWaiting?.() ? key : null);
+  });
+
+  return computed(() => {
+    const key = requestedKey();
+    return key !== null && settledKey() === key && !isWaiting?.();
+  });
+}
 
 export function injectRemoteQueries() {
   const { client: queryClient, prefix } = inject(REMOTE_QUERY);

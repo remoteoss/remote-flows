@@ -2,6 +2,7 @@ import {
   computed,
   DestroyRef,
   effect,
+  EnvironmentInjector,
   inject,
   linkedSignal,
   signal,
@@ -44,7 +45,8 @@ import {
 import { FIELD_COMPONENTS } from '../../forms/field-contract';
 import { createFormStore } from '../../forms/form-store';
 import { REMOTE_CLIENT } from '../../provide-remote-flows';
-import { injectRemoteQueries } from '../../remote-query';
+import { injectRemoteQueries, settleQueryKey } from '../../remote-query';
+import { createAsyncCommand } from '../async-command';
 import type { SubmitError } from '../errors';
 import type {
   PayrollAdminCommandFailure,
@@ -57,20 +59,16 @@ import type {
   PayrollAdminStep,
 } from './types';
 
-type WriteTarget = {
-  employmentId: string | null;
-  legalEntityId: string | undefined;
-  command: CommandToken;
+type SubmitFailure = {
+  error: unknown;
+  form?: GPAdminForm;
+  isShownOnField?: (fieldError: NormalizedFieldError) => boolean;
 };
 
-type CommandToken = {
-  sessionKey: number;
-  kind: 'write' | 'refresh';
-};
-
-type SessionCommands = {
-  write?: CommandToken;
-  refresh?: { command: CommandToken; settled: Promise<void> };
+type StatusRefresh = {
+  latest?: symbol;
+  settled: Promise<void>;
+  settle: (result?: Promise<void>) => void;
 };
 
 type PayrollAdminOnboardingOptions = {
@@ -116,6 +114,7 @@ export function injectPayrollAdminOnboarding({
   const client = inject(REMOTE_CLIENT);
   const { query, mutation, queryClient, queryKey } = injectRemoteQueries();
   const destroyRef = inject(DestroyRef);
+  const environmentInjector = inject(EnvironmentInjector);
   const destroyed = signal(false);
   destroyRef.onDestroy(() => destroyed.set(true));
 
@@ -124,20 +123,82 @@ export function injectPayrollAdminOnboarding({
       providedCountryCode?.() ||
       countryFromValues(initialValues?.()?.basic_information),
   );
-  const createdEmployment = signal<{ id: string; sessionKey: number } | null>(
-    null,
-  );
-  const employmentSession = linkedSignal<
-    { companyId: string; employmentId: string | null },
-    { key: number; resumedId: string | null }
-  >({
+
+  function createSession(key: number, resumedId: string | null) {
+    const employmentId = signal(resumedId);
+    const pickedCountry = linkedSignal({
+      source: () => ({
+        explicitCountry: providedCountryCode?.(),
+        countryCode: inputCountryCode(),
+      }),
+      computation: (next, previous): string | undefined => {
+        const clearedExplicitCountry =
+          previous?.source.explicitCountry && !next.explicitCountry;
+        return previous &&
+          (clearedExplicitCountry || !next.countryCode) &&
+          untracked(employmentId)
+          ? previous.value
+          : next.countryCode;
+      },
+    });
+    const savingCountry = signal<string | undefined>(undefined);
+    const countryCode = computed(() => savingCountry() ?? pickedCountry());
+    const stepContext = computed(() => ({
+      countryCode: countryCode(),
+      employmentId: employmentId(),
+      initialEmploymentId: resumedId,
+    }));
+    const state = linkedSignal({
+      source: () => ({
+        context: stepContext(),
+        inputCountryCode: inputCountryCode(),
+      }),
+      computation: (
+        next,
+        previous,
+      ): ReturnType<typeof createGPAdminStepState> =>
+        previous
+          ? reduceGPAdminStep(
+              previous.value,
+              { type: 'sync', inputCountryCode: next.inputCountryCode },
+              next.context,
+            )
+          : createGPAdminStepState(next.context),
+    });
+    const step = computed(() => state().navigation.currentStep.name);
+    const failure = linkedSignal({
+      source: () => [step(), countryCode(), employmentId()],
+      computation: (): SubmitFailure | null => null,
+    });
+    const isCurrent = (): boolean => !destroyed() && session().key === key;
+    const write = createAsyncCommand(isCurrent);
+    const status: { refresh?: StatusRefresh } = {};
+
+    return {
+      key,
+      resumedId,
+      employmentId,
+      pickedCountry,
+      savingCountry,
+      countryCode,
+      stepContext,
+      state,
+      step,
+      failure,
+      write,
+      isCurrent,
+      status,
+    };
+  }
+
+  const session = linkedSignal({
     source: () => ({
       companyId: companyId(),
       employmentId: initialEmploymentId?.() || null,
     }),
-    computation: (next, previous) => {
+    computation: (next, previous): ReturnType<typeof createSession> => {
       if (!previous) {
-        return { key: 0, resumedId: next.employmentId };
+        return createSession(0, next.employmentId);
       }
       const companyChanged = next.companyId !== previous.source.companyId;
       const employmentChanged =
@@ -145,78 +206,24 @@ export function injectPayrollAdminOnboarding({
       if (!companyChanged && !employmentChanged) {
         return previous.value;
       }
-      const created = untracked(createdEmployment);
       if (
         !companyChanged &&
         previous.value.resumedId === null &&
-        created &&
-        created.id === next.employmentId &&
-        created.sessionKey === previous.value.key
+        next.employmentId &&
+        untracked(previous.value.employmentId) === next.employmentId
       ) {
         return previous.value;
       }
-      return {
-        key: previous.value.key + 1,
-        resumedId: employmentChanged ? next.employmentId : null,
-      };
+      return createSession(
+        previous.value.key + 1,
+        employmentChanged ? next.employmentId : null,
+      );
     },
   });
-  const sessionKey = computed(() => employmentSession().key);
-  const resumedEmploymentId = computed(() => employmentSession().resumedId);
-  const employmentId = linkedSignal(() => {
-    sessionKey();
-    return resumedEmploymentId();
-  });
-  const pickedCountry = linkedSignal({
-    source: () => ({
-      sessionKey: sessionKey(),
-      explicitCountry: providedCountryCode?.(),
-      countryCode: inputCountryCode(),
-    }),
-    computation: (next, previous): string | undefined => {
-      const clearedExplicitCountry =
-        previous?.source.explicitCountry && !next.explicitCountry;
-      if (
-        (clearedExplicitCountry || !next.countryCode) &&
-        previous?.source.sessionKey === next.sessionKey &&
-        untracked(employmentId)
-      ) {
-        return previous.value;
-      }
-      return next.countryCode;
-    },
-  });
-  const savingCountry = linkedSignal({
-    source: sessionKey,
-    computation: (): string | undefined => undefined,
-  });
-  const countryCode = computed(() => savingCountry() ?? pickedCountry());
-
-  const stepContext = computed(() => ({
-    countryCode: countryCode(),
-    employmentId: employmentId(),
-    initialEmploymentId: resumedEmploymentId(),
-  }));
-  const state = linkedSignal({
-    source: () => ({
-      sessionKey: sessionKey(),
-      context: stepContext(),
-      inputCountryCode: inputCountryCode(),
-    }),
-    computation: (next, previous): ReturnType<typeof createGPAdminStepState> =>
-      previous && previous.source.sessionKey === next.sessionKey
-        ? reduceGPAdminStep(
-            previous.value,
-            { type: 'sync', inputCountryCode: next.inputCountryCode },
-            next.context,
-          )
-        : createGPAdminStepState(next.context),
-  });
-  const step = computed(() => state().navigation.currentStep.name);
-  const commands = linkedSignal<number, SessionCommands>({
-    source: sessionKey,
-    computation: () => ({}),
-  });
+  const resumedEmploymentId = computed(() => session().resumedId);
+  const employmentId = computed(() => session().employmentId());
+  const countryCode = computed(() => session().countryCode());
+  const step = computed(() => session().step());
   const acceptedInvitations = signal<ReadonlySet<string>>(new Set());
   const invitations = createGPInvitationTracker((ids) =>
     acceptedInvitations.set(ids),
@@ -248,25 +255,13 @@ export function injectPayrollAdminOnboarding({
       (employmentQuery.isFetching() && employmentQuery.data() === undefined),
   );
 
-  const settledEmploymentId = signal<string | null>(null);
-  effect(() => {
-    const id = resumedEmploymentId();
-    if (id && isFetchingUnsavedEmployment()) {
-      settledEmploymentId.set(null);
-    } else {
-      settledEmploymentId.set(id);
-    }
-  });
-
   const isSavedValuesStep = computed(
     () => step() === 'contract_details' || step() === 'administrative_details',
   );
 
-  const hasSettledEmployment = computed(
-    () =>
-      resumedEmploymentId() !== null &&
-      settledEmploymentId() === resumedEmploymentId() &&
-      !isFetchingUnsavedEmployment(),
+  const hasSettledEmployment = settleQueryKey(
+    resumedEmploymentId,
+    isFetchingUnsavedEmployment,
   );
   const isLoadingSavedValues = computed(
     () =>
@@ -340,13 +335,11 @@ export function injectPayrollAdminOnboarding({
         : undefined;
     },
   });
-  const settledLegalEntitiesCompany = signal<string | null>(null);
-  effect(() => {
-    providedLegalEntityId();
-    settledLegalEntitiesCompany.set(companyId());
-  });
-  const hasSettledLegalEntities = computed(
-    () => settledLegalEntitiesCompany() === companyId(),
+  const hasSettledLegalEntities = settleQueryKey(
+    computed(() => {
+      providedLegalEntityId();
+      return companyId();
+    }),
   );
   const legalEntities = computed(() => {
     const result = legalEntitiesQuery.data();
@@ -363,7 +356,7 @@ export function injectPayrollAdminOnboarding({
 
   const currentForm = computed(() => GP_ADMIN_FORM_BY_STEP[step()]);
   const schemaRequest = computed(() =>
-    getGPAdminSchemaRequest(step(), stepContext()),
+    getGPAdminSchemaRequest(step(), session().stepContext()),
   );
   const isSelectCountryPhase = computed(
     () => schemaRequest()?.kind === 'countries',
@@ -408,16 +401,7 @@ export function injectPayrollAdminOnboarding({
     };
   });
 
-  const settledSchemaKey = signal<string | null>(null);
-  effect(() => {
-    settledSchemaKey.set(requestedSchemaKey());
-  });
-
-  const hasSettledSchema = computed(
-    () =>
-      requestedSchemaKey() !== null &&
-      settledSchemaKey() === requestedSchemaKey(),
-  );
+  const hasSettledSchema = settleQueryKey(requestedSchemaKey);
 
   const schema = computed(() =>
     hasSettledSchema() ? schemaQuery.data() : undefined,
@@ -432,7 +416,7 @@ export function injectPayrollAdminOnboarding({
         : schema(),
   );
   const formKey = computed(
-    () => `${sessionKey()}:${step()}:${countryCode()}:${employmentId() ?? ''}`,
+    () => `${session().key}:${step()}:${countryCode()}:${employmentId() ?? ''}`,
   );
 
   const store = createFormStore({
@@ -441,11 +425,12 @@ export function injectPayrollAdminOnboarding({
     key: formKey,
     defaultValues: savedValuesForStep,
     partnerValues: () => initialValuesForStep(initialValues?.(), step()),
-    draftValues: () => getGPAdminDraft(state(), countryCode()),
+    draftValues: () => getGPAdminDraft(session().state(), countryCode()),
     onValuesChange: syncFormCountry,
   });
 
   function syncFormCountry(values: Record<string, unknown>) {
+    const { savingCountry, state, stepContext, pickedCountry } = session();
     if (step() !== 'select_country') {
       return;
     }
@@ -474,37 +459,15 @@ export function injectPayrollAdminOnboarding({
     }
   }
 
-  const failure = linkedSignal<
-    {
-      sessionKey: number;
-      step: PayrollAdminStep;
-      countryCode: string | undefined;
-      employmentId: string | null;
-    },
-    {
-      error: unknown;
-      form?: GPAdminForm;
-      isShownOnField?: (fieldError: NormalizedFieldError) => boolean;
-    } | null
-  >({
-    source: () => ({
-      sessionKey: sessionKey(),
-      step: step(),
-      countryCode: countryCode(),
-      employmentId: employmentId(),
-    }),
-    computation: () => null,
-  });
-
   const submitError = computed<SubmitError | null>(() => {
-    const current = failure();
+    const current = session().failure();
     return current
       ? toGPSubmitError(current.error, current.form, current.isShownOnField)
       : null;
   });
 
   function clearSubmitError() {
-    failure.set(null);
+    session().failure.set(null);
     store.clearServerErrors();
   }
 
@@ -520,7 +483,7 @@ export function injectPayrollAdminOnboarding({
   );
   const invite = mutation(() => inviteGPEmployeeMutation(client));
 
-  const isSubmitting = computed(() => !destroyed() && !!commands().write);
+  const isSubmitting = computed(() => session().write.isPending());
 
   const loadError = computed(() =>
     isSelectCountryPhase()
@@ -539,39 +502,14 @@ export function injectPayrollAdminOnboarding({
       (Boolean(currentForm()) && !formSchema() && !loadError()),
   );
 
-  function isCurrentSession(command: CommandToken) {
-    return !destroyed() && command.sessionKey === sessionKey();
-  }
-
-  function isCurrentCommand(command: CommandToken) {
-    return (
-      isCurrentSession(command) &&
-      command ===
-        (command.kind === 'write'
-          ? commands().write
-          : commands().refresh?.command)
-    );
-  }
-
-  function startWrite(): CommandToken {
-    const command = { sessionKey: sessionKey(), kind: 'write' } as const;
-    commands.update((current) => ({ ...current, write: command }));
-    return command;
-  }
-
-  function finishWrite(command: CommandToken) {
-    if (isCurrentCommand(command)) {
-      commands.update((current) => ({ ...current, write: undefined }));
-    }
-  }
-
   async function saveStep(
     submittedStep: PayrollAdminStep,
     values: Record<string, unknown>,
-    target: WriteTarget,
+    id: string | null,
+    legalEntityId: string | undefined,
     country: string | undefined,
+    onCreated: (id: string) => void,
   ): Promise<PayrollAdminOnboardingResult> {
-    const { employmentId: id, legalEntityId } = target;
     switch (submittedStep) {
       case 'select_country': {
         if (!country) {
@@ -594,13 +532,7 @@ export function injectPayrollAdminOnboarding({
           legalEntityId,
           basicInformation: values,
         });
-        if (isCurrentCommand(target.command)) {
-          createdEmployment.set({
-            id: created.employmentId,
-            sessionKey: target.command.sessionKey,
-          });
-          employmentId.set(created.employmentId);
-        }
+        onCreated(created.employmentId);
         return created.data;
       }
       case 'contract_details': {
@@ -633,6 +565,9 @@ export function injectPayrollAdminOnboarding({
   }
 
   async function submit(): Promise<PayrollAdminCommandResult> {
+    const current = session();
+    const { state, stepContext, failure, savingCountry, pickedCountry } =
+      current;
     const submittedStep = step();
     const submittedEmploymentId = employmentId();
     const context = {
@@ -640,8 +575,13 @@ export function injectPayrollAdminOnboarding({
       step: submittedStep,
       employmentId: submittedEmploymentId,
     } as const;
-    if (destroyed()) {
-      return { ...context, status: 'skipped', reason: 'employment-changed' };
+    const stale = {
+      ...context,
+      status: 'skipped',
+      reason: 'employment-changed',
+    } as const;
+    if (!current.isCurrent()) {
+      return stale;
     }
     if (isSubmitting()) {
       return { ...context, status: 'skipped', reason: 'busy' };
@@ -654,12 +594,8 @@ export function injectPayrollAdminOnboarding({
     if (!activeFormSchema || !submittedForm || savedValuesError()) {
       return { ...context, status: 'skipped', reason: 'form-unavailable' };
     }
-    const target: WriteTarget = {
-      employmentId: submittedEmploymentId,
-      legalEntityId: resolvedLegalEntityId(),
-      command: startWrite(),
-    };
-    const submittedResumedEmploymentId = resumedEmploymentId();
+    const submittedLegalEntityId = resolvedLegalEntityId();
+    const { isActive, finish } = current.write.start();
     const submittedCountry = countryCode();
     const submittedInputCountry = inputCountryCode();
     const submittedSchema = schema();
@@ -680,12 +616,8 @@ export function injectPayrollAdminOnboarding({
         }
         const submission = await store.submit({ trackServerErrors: true });
         const { hasErrors, values } = submission;
-        if (!isCurrentCommand(target.command)) {
-          return {
-            ...context,
-            status: 'skipped',
-            reason: 'employment-changed',
-          };
+        if (!isActive()) {
+          return stale;
         }
         if (
           submittedCountry !== countryCode() ||
@@ -710,34 +642,32 @@ export function injectPayrollAdminOnboarding({
         response = await saveStep(
           submittedStep,
           values,
-          target,
+          submittedEmploymentId,
+          submittedLegalEntityId,
           submittedCountry,
+          (id) => {
+            if (isActive()) {
+              current.employmentId.set(id);
+            }
+          },
         );
-        if (!isCurrentCommand(target.command)) {
-          return {
-            ...context,
-            status: 'skipped',
-            reason: 'employment-changed',
-          };
+        if (!isActive()) {
+          return stale;
         }
         if (
-          target.employmentId &&
-          submittedResumedEmploymentId &&
+          submittedEmploymentId &&
+          current.resumedId &&
           (submittedStep === 'contract_details' ||
             submittedStep === 'administrative_details')
         ) {
-          await refetchSavedEmployment(target.command, target.employmentId);
+          await refetchSavedEmployment(isActive, submittedEmploymentId);
         }
-        if (isCurrentCommand(target.command) && target.employmentId) {
+        if (isActive() && submittedEmploymentId) {
           await refreshOnboardingStatus();
         }
       } catch (error) {
-        if (!isCurrentCommand(target.command)) {
-          return {
-            ...context,
-            status: 'skipped',
-            reason: 'employment-changed',
-          };
+        if (!isActive()) {
+          return stale;
         }
         const errorSchema =
           savingCountry() && submittedInputCountry !== inputCountryCode()
@@ -758,8 +688,8 @@ export function injectPayrollAdminOnboarding({
         onError?.(result);
         return result;
       }
-      if (!isCurrentCommand(target.command)) {
-        return { ...context, status: 'skipped', reason: 'employment-changed' };
+      if (!isActive()) {
+        return stale;
       }
       const result: PayrollAdminCommandSuccess = {
         ...context,
@@ -767,7 +697,7 @@ export function injectPayrollAdminOnboarding({
         response,
       };
       onSuccess?.(result);
-      if (isCurrentCommand(target.command)) {
+      if (isActive()) {
         state.update((current) =>
           reduceGPAdminStep(
             current,
@@ -778,68 +708,106 @@ export function injectPayrollAdminOnboarding({
       }
       return result;
     } finally {
-      if (isCurrentCommand(target.command)) {
+      if (isActive()) {
         const country = savingCountry();
         if (country) {
           pickedCountry.set(country);
           savingCountry.set(undefined);
         }
       }
-      finishWrite(target.command);
+      finish();
     }
   }
 
-  async function refetchSavedEmployment(command: CommandToken, id: string) {
+  async function refetchSavedEmployment(isActive: () => boolean, id: string) {
     const filters = {
       queryKey: queryKey(strictEmploymentOptions(client, id).queryKey),
       exact: true,
     };
     await queryClient.cancelQueries(filters);
-    if (isCurrentCommand(command)) {
+    if (isActive()) {
       await queryClient.invalidateQueries(filters);
     }
   }
 
+  function createStatusRefresh(
+    current: ReturnType<typeof createSession>,
+  ): StatusRefresh {
+    let resolve!: StatusRefresh['settle'];
+    const settled = new Promise<void>((done) => {
+      resolve = done;
+    });
+    const watcher = untracked(() =>
+      effect(
+        () => {
+          if (!current.isCurrent()) {
+            settle();
+          }
+        },
+        { injector: environmentInjector, manualCleanup: true },
+      ),
+    );
+    const unregister = destroyRef.onDestroy(() => settle());
+
+    function settle(result?: Promise<void>) {
+      current.status.refresh = undefined;
+      watcher.destroy();
+      if (!destroyRef.destroyed) {
+        unregister();
+      }
+      resolve(result);
+    }
+
+    return { settled, settle };
+  }
+
   async function refreshOnboardingStatus() {
-    if (destroyed()) {
+    const current = session();
+    const id = current.employmentId();
+    if (!current.isCurrent() || !id) {
       return;
     }
-    const id = employmentId();
-    if (!id) {
-      return;
-    }
-    const command = { sessionKey: sessionKey(), kind: 'refresh' } as const;
-    const stepsOptions = gpOnboardingStepsOptions(client, id);
-    const settled = (async () => {
-      await queryClient.cancelQueries({
-        queryKey: queryKey(stepsOptions.queryKey),
-        exact: true,
-      });
-      if (isCurrentCommand(command)) {
+    const { status } = current;
+    const refresh = (status.refresh ??= createStatusRefresh(current));
+    const token = Symbol();
+    refresh.latest = token;
+    const filters = {
+      queryKey: queryKey(gpOnboardingStepsOptions(client, id).queryKey),
+      exact: true,
+    };
+
+    const request = (async () => {
+      await queryClient.cancelQueries(filters);
+      if (current.isCurrent() && refresh.latest === token) {
         await onboardingSteps.refetch();
         await new Promise<void>((resolve) => notifyManager.schedule(resolve));
       }
     })();
-    let refresh: SessionCommands['refresh'] = { command, settled };
-    commands.update((current) => ({ ...current, refresh }));
-    while (refresh && isCurrentSession(command)) {
-      await refresh.settled;
-      if (!isCurrentSession(command) || refresh === commands().refresh) {
-        return;
+    function settleLatest() {
+      if (status.refresh === refresh && refresh.latest === token) {
+        refresh.settle(current.isCurrent() ? request : undefined);
       }
-      refresh = commands().refresh;
     }
+    void request.then(settleLatest, settleLatest);
+    return refresh.settled;
   }
 
   async function sendInvite(): Promise<PayrollAdminCommandResult> {
+    const current = session();
+    const { failure } = current;
     const id = employmentId();
     const context = {
       action: 'sendInvite',
       step: step(),
       employmentId: id,
     } as const;
-    if (destroyed()) {
-      return { ...context, status: 'skipped', reason: 'employment-changed' };
+    const stale = {
+      ...context,
+      status: 'skipped',
+      reason: 'employment-changed',
+    } as const;
+    if (!current.isCurrent()) {
+      return stale;
     }
     if (!id) {
       return { ...context, status: 'skipped', reason: 'missing-employment' };
@@ -851,7 +819,7 @@ export function injectPayrollAdminOnboarding({
     if (invitation.status !== 'started') {
       return { ...context, status: 'skipped', reason: invitation.status };
     }
-    const command = startWrite();
+    const { isActive, finish } = current.write.start();
     try {
       failure.set(null);
       let response: PayrollAdminOnboardingResult;
@@ -860,12 +828,8 @@ export function injectPayrollAdminOnboarding({
         response = result.data as PayrollAdminOnboardingResult;
       } catch (error) {
         invitation.finish(false);
-        if (!isCurrentCommand(command)) {
-          return {
-            ...context,
-            status: 'skipped',
-            reason: 'employment-changed',
-          };
+        if (!isActive()) {
+          return stale;
         }
         failure.set({ error });
         const result: PayrollAdminCommandFailure = {
@@ -877,10 +841,7 @@ export function injectPayrollAdminOnboarding({
         return result;
       }
       invitation.finish(true);
-      if (
-        isCurrentCommand(command) ||
-        (!destroyed() && employmentId() === id)
-      ) {
+      if (isActive() || (!destroyed() && employmentId() === id)) {
         await refreshOnboardingStatus();
       } else {
         await queryClient.invalidateQueries({
@@ -889,8 +850,8 @@ export function injectPayrollAdminOnboarding({
           refetchType: 'none',
         });
       }
-      if (!isCurrentCommand(command)) {
-        return { ...context, status: 'skipped', reason: 'employment-changed' };
+      if (!isActive()) {
+        return stale;
       }
       const result: PayrollAdminCommandSuccess = {
         ...context,
@@ -900,11 +861,12 @@ export function injectPayrollAdminOnboarding({
       onSuccess?.(result);
       return result;
     } finally {
-      finishWrite(command);
+      finish();
     }
   }
 
   function next() {
+    const { state, stepContext } = session();
     state.update((current) =>
       reduceGPAdminStep(
         current,
@@ -921,6 +883,7 @@ export function injectPayrollAdminOnboarding({
     if (isSubmitting()) {
       return;
     }
+    const { state, stepContext } = session();
     const current = state();
     const previous = reduceGPAdminStep(
       current,
@@ -935,6 +898,7 @@ export function injectPayrollAdminOnboarding({
   }
 
   function goToStep(target: PayrollAdminStep) {
+    const { state, stepContext } = session();
     state.update((current) =>
       reduceGPAdminStep(
         current,
@@ -951,7 +915,7 @@ export function injectPayrollAdminOnboarding({
   return {
     step,
     countryCode,
-    employmentId: employmentId.asReadonly(),
+    employmentId,
     legalEntityId: resolvedLegalEntityId,
     legalEntities,
     isErrorLegalEntities,
