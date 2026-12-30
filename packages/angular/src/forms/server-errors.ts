@@ -5,21 +5,23 @@ import {
   ValidationErrors,
 } from '@angular/forms';
 import {
+  arePlainValuesEqual,
+  clonePlainValues,
   getIn,
-  snapshotFormValue,
   type NormalizedFieldError,
-  type Path,
   type SettledForm,
 } from '@remoteoss/remote-flows-core';
 import type { Subscription } from 'rxjs';
 import { SERVER_ERROR } from './control-state';
 
-type ControlTarget = {
-  control: AbstractControl;
-  path: Path;
-  hasSamePosition: () => boolean;
-  hasSameChildren: () => boolean;
-};
+type ControlTargets = Map<
+  string,
+  {
+    control: AbstractControl;
+    childCount: number;
+    submitted?: { value: unknown };
+  }
+>;
 
 function childControls(
   control: AbstractControl,
@@ -32,34 +34,49 @@ function childControls(
   return control instanceof FormGroup ? Object.entries(control.controls) : [];
 }
 
+function childPath(parent: string, key: string | number) {
+  return parent ? `${parent}.${key}` : String(key);
+}
+
 function captureControls(
   control: AbstractControl,
-  path: Path,
-  targets: ControlTarget[],
-  hasSamePosition: () => boolean = () => true,
-): ControlTarget {
-  const children = childControls(control).map(([key, child]) => ({
-    key,
-    target: captureControls(
-      child,
-      [...path, key],
-      targets,
-      () => control.get([key]) === child && hasSamePosition(),
-    ),
-  }));
-  const target: ControlTarget = {
-    control,
-    path,
-    hasSamePosition,
-    hasSameChildren: () =>
-      childControls(control).length === children.length &&
-      children.every(
-        ({ key, target }) =>
-          control.get([key]) === target.control && target.hasSameChildren(),
-      ),
-  };
-  targets.push(target);
-  return target;
+  path: string,
+  targets: ControlTargets,
+) {
+  const children = childControls(control);
+  targets.set(path, { control, childCount: children.length });
+  for (const [key, child] of children) {
+    captureControls(child, childPath(path, key), targets);
+  }
+}
+
+function sameSubtree(
+  control: AbstractControl,
+  path: string,
+  targets: ControlTargets,
+): boolean {
+  const children = childControls(control);
+  const target = targets.get(path);
+  return (
+    target?.control === control &&
+    target.childCount === children.length &&
+    children.every(([key, child]) =>
+      sameSubtree(child, childPath(path, key), targets),
+    )
+  );
+}
+
+function captureSubmittedValues(
+  targets: ControlTargets,
+  { fields, values }: SettledForm,
+) {
+  for (const [field, target] of targets) {
+    if (fields[field]?.visible) {
+      target.submitted = {
+        value: clonePlainValues(getIn(values, field.split('.'))),
+      };
+    }
+  }
 }
 
 export function setControlError(
@@ -101,16 +118,57 @@ export function createServerErrors(
     [...shown.keys()].forEach(clearControl);
   }
 
+  function preserveDuringSync(sync: () => void) {
+    const previous = [...shown.keys()].map(
+      (control) => [control, control.errors?.[SERVER_ERROR]] as const,
+    );
+    sync();
+    for (const [control, message] of previous) {
+      if (control.disabled) {
+        clearControl(control);
+      } else if (
+        shown.has(control) &&
+        typeof message === 'string' &&
+        !control.errors?.[SERVER_ERROR]
+      ) {
+        setControlError(control, SERVER_ERROR, message);
+      }
+    }
+  }
+
   function apply(
     fieldErrors: readonly NormalizedFieldError[],
-    matchesTarget: (field: string, control: AbstractControl) => boolean,
+    targets: ControlTargets,
+    readCurrentValues: () => Record<string, unknown>,
   ) {
     clear();
     const applied = new Map<string, AbstractControl>();
     const eligible = eligibleFieldControls();
+    let currentValues: Record<string, unknown> | undefined;
     for (const fieldError of fieldErrors) {
       const control = controlOf(fieldError, eligible);
-      if (!control || !matchesTarget(fieldError.field, control)) {
+      const { field } = fieldError;
+      const target = targets.get(field);
+      if (
+        !control ||
+        target?.control !== control ||
+        !target.submitted ||
+        !sameSubtree(control, field, targets)
+      ) {
+        continue;
+      }
+      const path = field.split('.');
+      const sameAncestors = path.slice(1).every((_, index) => {
+        const parent = path.slice(0, index + 1).join('.');
+        return group.get(parent) === targets.get(parent)?.control;
+      });
+      if (
+        !sameAncestors ||
+        !arePlainValuesEqual(
+          target.submitted.value,
+          getIn((currentValues ??= readCurrentValues()), path),
+        )
+      ) {
         continue;
       }
       applied.set(fieldError.field, control);
@@ -137,45 +195,17 @@ export function createServerErrors(
   }
 
   function captureTargets() {
-    const targets: ControlTarget[] = [];
-    captureControls(group, [], targets);
-    return ({ fields, values }: SettledForm) => {
-      const submitted = new Map<
-        string,
-        ControlTarget & { matchesValue: (value: unknown) => boolean }
-      >();
-      for (const target of targets) {
-        const key = target.path.join('.');
-        if (fields[key]?.visible) {
-          submitted.set(key, {
-            ...target,
-            matchesValue: snapshotFormValue(getIn(values, target.path)),
-          });
-        }
-      }
-      return (
-        fieldErrors: readonly NormalizedFieldError[],
-        readCurrentValues: () => Record<string, unknown>,
-      ) => {
-        let currentValues: Record<string, unknown> | undefined;
-        return apply(fieldErrors, (field, control) => {
-          const target = submitted.get(field);
-          return (
-            target?.control === control &&
-            target.hasSamePosition() &&
-            target.hasSameChildren() &&
-            target.matchesValue(
-              getIn((currentValues ??= readCurrentValues()), target.path),
-            )
-          );
-        });
-      };
-    };
+    const targets: ControlTargets = new Map();
+    captureControls(group, '', targets);
+    return targets;
   }
 
   return {
+    apply,
+    captureSubmittedValues,
     captureTargets,
     clear,
     clearControl,
+    preserveDuringSync,
   };
 }
