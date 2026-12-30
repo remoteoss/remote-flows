@@ -417,64 +417,79 @@ describe('Global Payroll submit errors', () => {
     expect(bag.submitError()?.message).toBe('note: is invalid');
   });
 
-  it('lists errors for a removed row and a reindexed row even when their values match', async () => {
-    const bag = createGPFlow();
-    await reachAdministrativeDetails(bag, {
-      type: 'object',
-      'x-rmt-meta': { jsfVersion: '1' },
-      properties: {
-        items: {
-          type: 'array',
-          'x-jsf-presentation': { inputType: 'group-array' },
+  it.each(['remove', 'reorder'] as const)(
+    'lists errors for the array and affected rows after a %s with identical row values',
+    async (change) => {
+      const bag = createGPFlow();
+      await reachAdministrativeDetails(bag, {
+        type: 'object',
+        'x-rmt-meta': { jsfVersion: '1' },
+        properties: {
           items: {
-            type: 'object',
-            properties: { label: { type: 'string' } },
+            type: 'array',
+            'x-jsf-presentation': { inputType: 'group-array' },
+            items: {
+              type: 'object',
+              properties: { label: { type: 'string' } },
+            },
           },
         },
-      },
-    });
-    const items = () => {
-      const field = bag.fields().find((view) => view.key === 'items');
-      if (field?.kind !== 'array') {
-        throw new Error('The items are not shown');
+      });
+      const items = () => {
+        const field = bag.fields().find((view) => view.key === 'items');
+        if (field?.kind !== 'array') {
+          throw new Error('The items are not shown');
+        }
+        return field;
+      };
+      items().array.add();
+      items().array.add();
+      const [first, second] = items().array.rows;
+      const firstLabel = controlOf(
+        { fields: () => first.fields },
+        'items.0.label',
+      );
+      const secondLabel = controlOf(
+        { fields: () => second.fields },
+        'items.1.label',
+      );
+      firstLabel.setValue('Same name');
+      secondLabel.setValue('Same name');
+
+      const pending = deferAdministrativeDetailsSave({
+        'administrative_details.items': ['does not match'],
+        'administrative_details.items.0.label': ['is invalid'],
+        'administrative_details.items.1.label': ['is already used'],
+      });
+      const submitting = bag.submit();
+      await vi.waitFor(() => expect(pending.respond).toBeDefined());
+      if (change === 'remove') {
+        first.remove();
+      } else {
+        const { control } = items();
+        const firstRow = control.at(0);
+        control.removeAt(0);
+        control.insert(1, firstRow);
       }
-      return field.array;
-    };
-    items().add();
-    items().add();
-    const [first, second] = items().rows;
-    const firstLabel = controlOf(
-      { fields: () => first.fields },
-      'items.0.label',
-    );
-    const secondLabel = controlOf(
-      { fields: () => second.fields },
-      'items.1.label',
-    );
-    firstLabel.setValue('Same name');
-    secondLabel.setValue('Same name');
+      pending.respond?.();
+      await expect(submitting).resolves.toMatchObject({ status: 'failed' });
 
-    const pending = deferAdministrativeDetailsSave({
-      'administrative_details.items.0.label': ['is invalid'],
-      'administrative_details.items.1.label': ['is already used'],
-    });
-    const submitting = bag.submit();
-    await vi.waitFor(() => expect(pending.respond).toBeDefined());
-    first.remove();
-    pending.respond?.();
-    await expect(submitting).resolves.toMatchObject({ status: 'failed' });
-
-    expect(pending.body).toEqual({
-      administrative_details: {
-        items: [{ label: 'Same name' }, { label: 'Same name' }],
-      },
-    });
-    expect(items().rows.map((row) => row.id)).toEqual([second.id]);
-    expect(secondLabel.errors).toBeNull();
-    expect(bag.submitError()?.message).toBe(
-      'items.0.label: is invalid; items.1.label: is already used',
-    );
-  });
+      expect(pending.body).toEqual({
+        administrative_details: {
+          items: [{ label: 'Same name' }, { label: 'Same name' }],
+        },
+      });
+      expect(items().array.rows.map((row) => row.id)).toEqual(
+        change === 'remove' ? [second.id] : [second.id, first.id],
+      );
+      expect(items().control.errors).toBeNull();
+      expect(firstLabel.errors).toBeNull();
+      expect(secondLabel.errors).toBeNull();
+      expect(bag.submitError()?.message).toBe(
+        'items: does not match; items.0.label: is invalid; items.1.label: is already used',
+      );
+    },
+  );
 
   it('clears the message and the field errors when the country changes', async () => {
     rejectEmployment({ basic_information: { name: ['is invalid'] } });

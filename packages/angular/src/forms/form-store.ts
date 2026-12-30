@@ -33,11 +33,7 @@ import {
   type SettledFieldState,
   type SettledForm,
 } from '@remoteoss/remote-flows-core';
-import {
-  ENGINE_ERROR,
-  publishControlSnapshot,
-  SERVER_ERROR,
-} from './control-state';
+import { ENGINE_ERROR, publishControlSnapshot } from './control-state';
 import {
   ArrayView,
   createRowId,
@@ -253,43 +249,6 @@ function engineValues({ group, unsetPickers }: FormSession): Values {
   return values;
 }
 
-function preservingAncestorServerErrors(
-  control: AbstractControl,
-  clearServerError: (control: AbstractControl) => void,
-  action: () => void,
-) {
-  const saved: Array<[AbstractControl, string]> = [];
-  let parent = control.parent;
-  while (parent) {
-    const serverError = parent.errors?.[SERVER_ERROR];
-    if (typeof serverError === 'string') {
-      saved.push([parent, serverError]);
-    }
-    parent = parent.parent;
-  }
-  action();
-  for (const [ancestor, message] of saved) {
-    if (ancestor.enabled) {
-      setControlError(ancestor, SERVER_ERROR, message);
-    } else {
-      clearServerError(ancestor);
-    }
-  }
-}
-
-function updateAncestorsSilently(
-  control: AbstractControl,
-  clearServerError: (control: AbstractControl) => void,
-) {
-  preservingAncestorServerErrors(control, clearServerError, () => {
-    let parent = control.parent;
-    while (parent) {
-      parent.updateValueAndValidity({ onlySelf: true, emitEvent: false });
-      parent = parent.parent;
-    }
-  });
-}
-
 function applyForcedValues(
   group: FormGroup,
   settled: SettledForm,
@@ -309,106 +268,61 @@ function applyForcedValues(
     } else {
       control.setValue(picker?.selected ?? value, { onlySelf: true });
     }
-    updateAncestorsSilently(control, clearServerError);
+    control.parent?.updateValueAndValidity({ emitEvent: false });
   }
 }
 
-function syncControlDisabled(
-  control: AbstractControl,
-  locked: boolean,
-  clearServerError: (control: AbstractControl) => void,
-) {
-  if (locked !== control.enabled) {
-    return;
-  }
-  clearServerError(control);
-  preservingAncestorServerErrors(control, clearServerError, () => {
-    if (locked) {
-      control.disable({ emitEvent: false });
-    } else {
-      control.enable({ emitEvent: false });
-    }
-  });
-}
+const SILENT_SELF = { onlySelf: true, emitEvent: false };
 
-function collectDirtyArrays(control: AbstractControl, arrays: FormArray[]) {
-  if (control instanceof FormArray) {
-    if (control.dirty) {
-      arrays.push(control);
-    }
-    for (const row of control.controls) {
-      collectDirtyArrays(row, arrays);
-    }
-  } else if (control instanceof FormGroup) {
-    for (const child of Object.values(control.controls)) {
-      collectDirtyArrays(child, arrays);
-    }
+function syncControlDisabled(control: AbstractControl, locked: boolean) {
+  if (locked === control.disabled) {
+    return false;
   }
+  if (locked) {
+    control.disable(SILENT_SELF);
+  } else {
+    control.enable(SILENT_SELF);
+  }
+  return true;
 }
 
 function syncDisabled(
-  nodes: FieldNode[],
-  group: FormGroup,
+  control: AbstractControl,
   settledFields: Record<string, SettledFieldState>,
-  clearServerError: (control: AbstractControl) => void,
-  base = '',
-  arrayLocked?: boolean,
-) {
-  if (arrayLocked !== undefined && Object.keys(group.controls).length === 0) {
-    syncControlDisabled(group, arrayLocked, clearServerError);
-  }
-  for (const node of nodes) {
-    if (node.kind === 'fieldset-flat') {
-      syncDisabled(
-        node.children,
-        group,
-        settledFields,
-        clearServerError,
-        base,
-        arrayLocked,
-      );
-      continue;
+  path = '',
+  inArray = false,
+): boolean {
+  const field = settledFields[path];
+  let changed = false;
+  if (control instanceof FormArray && field) {
+    if (field.locked || control.length === 0) {
+      return syncControlDisabled(control, field.locked);
     }
-    const key = base ? `${base}.${node.name}` : node.name;
-    const control = group.controls[node.name];
-    if (!control) {
-      continue;
-    }
-    const locked = arrayLocked || (settledFields[key]?.locked ?? false);
-    if (node.kind === 'fieldset' && control instanceof FormGroup) {
-      syncDisabled(
-        node.children,
-        control,
-        settledFields,
-        clearServerError,
-        key,
-        arrayLocked,
-      );
-    } else if (
-      node.kind === 'array' &&
-      node.array &&
-      control instanceof FormArray
-    ) {
-      const { itemFields } = node.array;
-      if (control.length === 0) {
-        syncControlDisabled(control, locked, clearServerError);
+    for (const [index, row] of control.controls.entries()) {
+      if (row instanceof FormGroup) {
+        changed =
+          syncDisabled(row, settledFields, `${path}.${index}`, true) || changed;
       }
-      for (const [index, row] of control.controls.entries()) {
-        if (row instanceof FormGroup) {
-          syncDisabled(
-            itemFields,
-            row,
-            settledFields,
-            clearServerError,
-            `${key}.${index}`,
-            locked,
-          );
-        }
-      }
-    } else if (node.kind === 'control') {
-      syncControlDisabled(control, locked, clearServerError);
     }
+  } else if (control instanceof FormGroup) {
+    const children = Object.entries(control.controls);
+    if (inArray && children.length === 0) {
+      return syncControlDisabled(control, false);
+    }
+    for (const [name, child] of children) {
+      const childPath = path ? `${path}.${name}` : name;
+      if (settledFields[childPath]) {
+        changed =
+          syncDisabled(child, settledFields, childPath, inArray) || changed;
+      }
+    }
+  } else if (control instanceof FormControl && field) {
+    return syncControlDisabled(control, field.locked);
   }
+  if (changed) {
+    control.updateValueAndValidity(SILENT_SELF);
+  }
+  return changed;
 }
 
 function applyErrors(control: AbstractControl, errors: Values) {
@@ -740,22 +654,14 @@ export function createFormStore({
     ) {
       return settled;
     }
-    const dirtyArrays: FormArray[] = [];
-    collectDirtyArrays(current.group, dirtyArrays);
-    syncDisabled(
-      current.nodes,
-      current.group,
-      settled.fields,
-      current.serverErrors.clearControl,
-    );
-    for (const array of dirtyArrays) {
-      array.markAsDirty({ emitEvent: false });
-    }
-    applyForcedValues(
-      current.group,
-      settled,
-      current.serverErrors.clearControl,
-    );
+    current.serverErrors.preserveDuringSync(() => {
+      syncDisabled(current.group, settled.fields);
+      applyForcedValues(
+        current.group,
+        settled,
+        current.serverErrors.clearControl,
+      );
+    });
     applyErrors(current.group, settled.errors);
     current.settledFields = {
       fields: settled.fields,
@@ -818,7 +724,7 @@ export function createFormStore({
       return { hasErrors: false, values: {} };
     }
     current.group.markAllAsTouched();
-    const captureTargets = trackServerErrors
+    const targets = trackServerErrors
       ? current.serverErrors.captureTargets()
       : undefined;
     try {
@@ -830,17 +736,20 @@ export function createFormStore({
       ) {
         return invalid;
       }
-      const apply = captureTargets?.(settled);
-      const showServerErrors: ShowServerErrors | undefined =
-        apply &&
-        ((fieldErrors) => {
+      let showServerErrors: ShowServerErrors | undefined;
+      if (targets) {
+        current.serverErrors.captureSubmittedValues(targets, settled);
+        showServerErrors = (fieldErrors) => {
           if (current !== getSession()) {
             return;
           }
-          const isShown = apply(fieldErrors, () => engineValues(current));
+          const isShown = current.serverErrors.apply(fieldErrors, targets, () =>
+            engineValues(current),
+          );
           return (fieldError) =>
             current === getSession() && isShown(fieldError);
-        });
+        };
+      }
       const values = await settled.parse(settled.values);
       return destroyRef.destroyed
         ? invalid

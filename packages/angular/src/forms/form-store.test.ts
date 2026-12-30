@@ -2505,6 +2505,104 @@ describe('createFormStore', () => {
     expect(itemsView()?.control?.errors?.[SERVER_ERROR]).toBe('Too few items');
   });
 
+  it('preserves the outer array error and interaction state when a nested array locks and unlocks', async () => {
+    const schema = signal({
+      type: 'object',
+      'x-rmt-meta': { jsfVersion: '1' },
+      properties: {
+        lock_details: yesNo('Lock details?'),
+        items: {
+          type: 'array',
+          'x-jsf-presentation': { inputType: 'group-array' },
+          items: {
+            type: 'object',
+            properties: {
+              label: { type: 'string' },
+              details: {
+                type: 'array',
+                'x-jsf-presentation': { inputType: 'group-array' },
+                items: {
+                  type: 'object',
+                  properties: {
+                    name: { type: 'string' },
+                    code: { type: 'string', readOnly: true },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      if: { properties: { lock_details: { const: 'yes' } } },
+      then: {
+        properties: {
+          items: { items: { properties: { details: { readOnly: true } } } },
+        },
+      },
+    });
+    const store = TestBed.runInInjectionContext(() =>
+      createFormStore({
+        schema,
+        defaultValues: {
+          lock_details: 'no',
+          items: [{ label: 'Bonus', details: [{ name: 'Choice', code: 'A' }] }],
+        },
+      }),
+    );
+    const errors = ['items', 'items.0.details', 'items.0.details.0.name'].map(
+      (field) => ({
+        field,
+        messages: ['Check this value'],
+        userFriendlyLabel: field,
+      }),
+    );
+    const submission = await store.submit({ trackServerErrors: true });
+    const isShown = submission.showServerErrors?.(errors);
+    expect(errors.map((error) => isShown?.(error))).toEqual([true, true, true]);
+
+    const items = arrayField(
+      store.fields().find((view) => view.key === 'items'),
+    );
+    const details = arrayField(
+      items.array.rows[0].fields.find((view) => view.key === 'items.0.details'),
+    );
+    const name = details.control.get('0.name');
+    const code = details.control.get('0.code');
+    const lock = leafControl(
+      store.fields().find((view) => view.key === 'lock_details'),
+    );
+    details.control.markAsDirty();
+    lock.setValue('yes');
+    await store.validate();
+
+    expect(details.control.disabled).toBe(true);
+    expect(name?.disabled).toBe(true);
+    expect(items.control.value).toEqual([{ label: 'Bonus' }]);
+    expect(errors.map((error) => isShown?.(error))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(items.control.errors?.[SERVER_ERROR]).toBe('Check this value');
+    expect(details.control.errors?.[SERVER_ERROR]).toBeUndefined();
+
+    lock.setValue('no');
+    await store.validate();
+
+    expect(details.control.enabled).toBe(true);
+    expect(name?.enabled).toBe(true);
+    expect(code?.disabled).toBe(true);
+    expect(items.control.value).toEqual([
+      { label: 'Bonus', details: [{ name: 'Choice' }] },
+    ]);
+    expect(details.control.dirty).toBe(true);
+    expect(details.control.touched).toBe(true);
+    expect(name?.touched).toBe(true);
+    expect(items.control.errors?.[SERVER_ERROR]).toBe('Check this value');
+    expect(details.control.errors?.[SERVER_ERROR]).toBeUndefined();
+    expect(name?.errors?.[SERVER_ERROR]).toBeUndefined();
+  });
+
   it('groups flat fieldset fields visually while keeping FormGroup controls and submitted values flat', async () => {
     const flatFieldsetSchema = {
       type: 'object',
