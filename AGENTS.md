@@ -123,6 +123,8 @@ Path-scoped rules live in `.agents/rules/`. Claude Code loads each one when you 
 
 Before adding a guard, fallback, or compatibility shim, identify the supported call sequence, external input or failure, or existing partner behavior it protects. Use the public types, docs, examples, and existing behavior to check what's supported, including the headless API. For example, an empty `fields` array while a flow is loading is a valid state.
 
+To verify runtime reachability, check all in-scope adapters. Trace from a real entry point or caller through the user actions, state transitions, and any async or cache behavior that make the state possible at the point in question. A helper accepting the input or a test constructing it doesn't show on its own that the state can occur at runtime.
+
 Within the SDK, rely on invariants already established by the caller or an earlier check. If a partner skips a documented prerequisite (for example, rendering a flow's submit button outside its render prop), don't invent recovery behavior. Add a clear diagnostic if the existing failure is hard to understand.
 
 Keep handling invalid user input, network and API failures, and security or data-loss risks at the boundary that owns them. A public TypeScript type alone doesn't validate data received at runtime.

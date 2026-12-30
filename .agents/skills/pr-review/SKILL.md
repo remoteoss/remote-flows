@@ -61,6 +61,8 @@ Read each changed file in full, not just the diff hunks — via `Read` when the 
 
 Apply [SDK contract and edge cases](../../../AGENTS.md#sdk-contract-and-edge-cases) to the checks below and to any missing guard identified above. Before asking for a guard or blocking on an edge case, show how it can happen in a supported integration or at an external boundary, and what breaks. Point to a concrete call sequence or the relevant contract.
 
+Include the runtime trace in the finding, or name the explicit contract or accepted future behavior that requires handling the case even if it isn't wired today. Without either, treat the case as theoretical and non-blocking; don't ask for speculative guards. If intent is unclear, report the exact preconditions and ask whether the case should be supported.
+
 - Empty states, loading states, error states not handled
 - Arrays that could be empty, values that could be undefined
 - Concurrent user actions, browser back/forward, page refresh during flows
