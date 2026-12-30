@@ -1,3 +1,5 @@
+import type { FieldMeta } from '../fieldTree';
+import { EMPLOYEE_ONBOARDING_SCENARIOS } from './employeeOnboardingScenarios';
 import {
   flatFieldsetExpectedPayload,
   flatFieldsetInitialValues,
@@ -11,6 +13,11 @@ export type FormScenario = {
   /** What the person types or picks, in order. */
   changes: { field: string; value: unknown }[];
   expected: {
+    initialFormValues?: Record<string, unknown>;
+    fieldPresentation?: Record<
+      string,
+      Partial<Pick<FieldMeta, 'type' | 'description'>>
+    >;
     /** Names of the fields shown after the changes, in order. */
     visibleFields: string[];
     /** Names of the fields with a validation error after the changes. */
@@ -224,4 +231,5 @@ export const FORM_SCENARIOS: FormScenario[] = [
       parsed: { has_signing_bonus: 'no' },
     },
   },
+  ...EMPLOYEE_ONBOARDING_SCENARIOS,
 ];

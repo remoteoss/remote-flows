@@ -218,6 +218,17 @@ export { toGPEmployeeSubmitError } from './domains/gp-employee-onboarding/submit
 export type { GPEmployeeForm } from './domains/gp-employee-onboarding/submitErrors';
 export { createGPEmployeeJsfModify } from './domains/gp-employee-onboarding/jsfModify';
 export {
+  flattenGPEmployeeBankAccount,
+  mergeGPEmployeeStepFormValues,
+  selectGPEmployeeBankAccount,
+  selectGPEmployeeFederalTaxes,
+  selectGPEmployeeHomeAddress,
+  selectGPEmployeePersonalDetails,
+  selectGPEmployeeStateTaxes,
+  toGPEmployeeTaxFormValues,
+} from './domains/gp-employee-onboarding/savedValues';
+export type { GPEmployeeValuesByStep } from './domains/gp-employee-onboarding/savedValues';
+export {
   GP_EMPLOYEE_STEP_METADATA,
   GP_EMPLOYEE_STEPS,
 } from './domains/gp-employee-onboarding/steps';
