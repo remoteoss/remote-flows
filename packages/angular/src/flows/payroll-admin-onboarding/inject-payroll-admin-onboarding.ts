@@ -13,14 +13,15 @@ import { notifyManager } from '@tanstack/angular-query-experimental';
 import {
   buildGPSelectCountrySchema,
   countriesOptions,
-  createGPEmploymentMutation,
+  createGPEmploymentMutationWithVersion,
   createGPAdminStepState,
   createGPInvitationTracker,
   GP_ADMIN_FORM_BY_STEP,
   type GPAdminForm,
+  type GPAdminSchemaVersion,
   getGPAdminDraft,
   getGPAdminSchemaRequest,
-  gpFormSchemaOptions,
+  gpFormSchemaOptionsWithVersion,
   gpLegalEntitiesOptions,
   gpOnboardingStepsOptions,
   inviteGPEmployeeMutation,
@@ -28,6 +29,7 @@ import {
   omitUnsetSavedValues,
   reduceGPAdminStep,
   RequestError,
+  resolveGPAdminJsonSchemaVersion,
   selectDefaultGPLegalEntityId,
   selectEmployment,
   selectGPCountryOptions,
@@ -38,9 +40,9 @@ import {
   strictEmploymentOptions,
   toGPStepError,
   toGPSubmitError,
-  updateGPAdministrativeDetailsMutation,
-  updateGPBasicInformationMutation,
-  updateGPContractDetailsMutation,
+  updateGPAdministrativeDetailsMutationWithVersion,
+  updateGPBasicInformationMutationWithVersion,
+  updateGPContractDetailsMutationWithVersion,
 } from '@remoteoss/remote-flows-core';
 import { FIELD_COMPONENTS } from '../../forms/field-contract';
 import { createFormStore } from '../../forms/form-store';
@@ -77,6 +79,7 @@ type PayrollAdminOnboardingOptions = {
   legalEntityId: Signal<PayrollAdminOnboardingConfig['legalEntityId']>;
   employmentId?: Signal<PayrollAdminOnboardingConfig['employmentId']>;
   initialValues?: Signal<PayrollAdminOnboardingConfig['initialValues']>;
+  options?: Signal<PayrollAdminOnboardingConfig['options']>;
   onSuccess?: (result: PayrollAdminCommandSuccess) => void;
   onError?: (result: PayrollAdminCommandFailure) => void;
 };
@@ -108,6 +111,7 @@ export function injectPayrollAdminOnboarding({
   legalEntityId,
   employmentId: initialEmploymentId,
   initialValues,
+  options,
   onSuccess,
   onError,
 }: PayrollAdminOnboardingOptions): PayrollAdminOnboardingBag {
@@ -374,11 +378,16 @@ export function injectPayrollAdminOnboarding({
   const schemaOptions = computed(() => {
     const request = schemaRequest();
     return request?.kind === 'form'
-      ? gpFormSchemaOptions(
+      ? gpFormSchemaOptionsWithVersion(
           client,
           request.countryCode,
           request.form,
           request.employmentId,
+          resolveGPAdminJsonSchemaVersion(
+            options?.(),
+            request.countryCode,
+            request.form,
+          ),
         )
       : null;
   });
@@ -392,20 +401,35 @@ export function injectPayrollAdminOnboarding({
     const options = schemaOptions();
     return {
       ...(options ??
-        gpFormSchemaOptions(client, '', 'global_payroll_basic_information')),
+        gpFormSchemaOptionsWithVersion(
+          client,
+          '',
+          'global_payroll_basic_information',
+        )),
       enabled: options !== null,
+      select: undefined,
       ...(step() === 'select_country' && employmentId()
         ? { staleTime: Infinity }
         : {}),
-      select: selectGPFormSchema,
     };
   });
 
   const hasSettledSchema = settleQueryKey(requestedSchemaKey);
 
-  const schema = computed(() =>
-    hasSettledSchema() ? schemaQuery.data() : undefined,
-  );
+  const schema = computed(() => {
+    const options = schemaOptions();
+    const response = schemaQuery.data();
+    if (
+      !options ||
+      !hasSettledSchema() ||
+      schemaQuery.isPlaceholderData() ||
+      !response ||
+      response !== queryClient.getQueryData(queryKey(options.queryKey))
+    ) {
+      return undefined;
+    }
+    return selectGPFormSchema(response);
+  });
 
   const formSchema = computed(() =>
     isSelectCountryPhase()
@@ -471,15 +495,17 @@ export function injectPayrollAdminOnboarding({
     store.clearServerErrors();
   }
 
-  const createEmployment = mutation(() => createGPEmploymentMutation(client));
+  const createEmployment = mutation(() =>
+    createGPEmploymentMutationWithVersion(client),
+  );
   const updateBasicInformation = mutation(() =>
-    updateGPBasicInformationMutation(client),
+    updateGPBasicInformationMutationWithVersion(client),
   );
   const updateContractDetails = mutation(() =>
-    updateGPContractDetailsMutation(client),
+    updateGPContractDetailsMutationWithVersion(client),
   );
   const updateAdministrativeDetails = mutation(() =>
-    updateGPAdministrativeDetailsMutation(client),
+    updateGPAdministrativeDetailsMutationWithVersion(client),
   );
   const invite = mutation(() => inviteGPEmployeeMutation(client));
 
@@ -508,6 +534,7 @@ export function injectPayrollAdminOnboarding({
     id: string | null,
     legalEntityId: string | undefined,
     country: string | undefined,
+    jsonSchemaVersion: GPAdminSchemaVersion,
     onCreated: (id: string) => void,
   ): Promise<PayrollAdminOnboardingResult> {
     switch (submittedStep) {
@@ -519,6 +546,7 @@ export function injectPayrollAdminOnboarding({
           const response = await updateBasicInformation.mutateAsync({
             employmentId: id,
             basicInformation: values,
+            jsonSchemaVersion,
           });
           return response.data;
         }
@@ -531,6 +559,7 @@ export function injectPayrollAdminOnboarding({
           countryCode: country,
           legalEntityId,
           basicInformation: values,
+          jsonSchemaVersion,
         });
         onCreated(created.employmentId);
         return created.data;
@@ -544,6 +573,7 @@ export function injectPayrollAdminOnboarding({
         const response = await updateContractDetails.mutateAsync({
           employmentId: id,
           contractDetails: values,
+          jsonSchemaVersion,
         });
         return response.data;
       }
@@ -556,6 +586,7 @@ export function injectPayrollAdminOnboarding({
         const response = await updateAdministrativeDetails.mutateAsync({
           employmentId: id,
           administrativeDetails: values,
+          jsonSchemaVersion,
         });
         return response.data;
       }
@@ -597,6 +628,11 @@ export function injectPayrollAdminOnboarding({
     const submittedLegalEntityId = resolvedLegalEntityId();
     const { isActive, finish } = current.write.start();
     const submittedCountry = countryCode();
+    const submittedVersion = resolveGPAdminJsonSchemaVersion(
+      options?.(),
+      submittedCountry,
+      submittedForm,
+    );
     const submittedInputCountry = inputCountryCode();
     const submittedSchema = schema();
     const submittedValues = store.rawValues();
@@ -645,6 +681,7 @@ export function injectPayrollAdminOnboarding({
           submittedEmploymentId,
           submittedLegalEntityId,
           submittedCountry,
+          submittedVersion,
           (id) => {
             if (isActive()) {
               current.employmentId.set(id);

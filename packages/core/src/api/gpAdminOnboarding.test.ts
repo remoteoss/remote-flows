@@ -4,9 +4,7 @@ import { RequestError } from '../errors';
 import { countriesOptions } from './countries';
 import { employmentOptions, strictEmploymentOptions } from './employment';
 import {
-  createGPEmploymentMutation,
   createGPEmploymentMutationWithVersion,
-  createGPEmploymentResponseMutation,
   createGPEmploymentResponseMutationWithVersion,
   type GPAdminJsonSchemaVersion,
   gpFormSchemaOptions,
@@ -23,7 +21,6 @@ import {
   toGPStepError,
   toGPSubmitError,
   updateGPAdministrativeDetailsMutationWithVersion,
-  updateGPBasicInformationMutation,
   updateGPBasicInformationMutationWithVersion,
   updateGPContractDetailsMutationWithVersion,
 } from './gpAdminOnboarding';
@@ -94,7 +91,7 @@ it('keeps sibling field paths distinct when adapting an HTTP 422 for the form', 
     },
   };
   const { client } = fakeClient(422, body);
-  const error = await createGPEmploymentMutation(client)
+  const error = await createGPEmploymentMutationWithVersion(client)
     .mutationFn({
       countryCode: 'CAN',
       legalEntityId: 'le-1',
@@ -448,7 +445,7 @@ describe('gpFormSchemaOptions', () => {
   );
 });
 
-describe('createGPEmploymentResponseMutation', () => {
+describe('createGPEmploymentResponseMutationWithVersion', () => {
   const args = {
     countryCode: 'PRI',
     legalEntityId: 'pri',
@@ -461,7 +458,9 @@ describe('createGPEmploymentResponseMutation', () => {
     });
 
     const response =
-      await createGPEmploymentResponseMutation(client).mutationFn(args);
+      await createGPEmploymentResponseMutationWithVersion(client).mutationFn(
+        args,
+      );
 
     expect(response.data).toEqual({ data: { employment: { id: 'emp-1' } } });
     expect(requests[0].method).toBe('POST');
@@ -482,7 +481,7 @@ describe('createGPEmploymentResponseMutation', () => {
     };
     const { client } = fakeClient(422, body);
 
-    const error = await createGPEmploymentResponseMutation(client)
+    const error = await createGPEmploymentResponseMutationWithVersion(client)
       .mutationFn(args)
       .catch((thrown: unknown) => thrown);
 
@@ -496,7 +495,7 @@ describe('createGPEmploymentResponseMutation', () => {
   });
 });
 
-describe('createGPEmploymentMutation', () => {
+describe('createGPEmploymentMutationWithVersion', () => {
   const args = {
     countryCode: 'PRI',
     legalEntityId: 'pri',
@@ -509,7 +508,7 @@ describe('createGPEmploymentMutation', () => {
     });
 
     await expect(
-      createGPEmploymentMutation(client).mutationFn(args),
+      createGPEmploymentMutationWithVersion(client).mutationFn(args),
     ).resolves.toEqual({
       employmentId: 'emp-1',
       data: { data: { employment: { id: 'emp-1' } } },
@@ -528,7 +527,7 @@ describe('createGPEmploymentMutation', () => {
       data: { employment: { id: 'emp-1' } },
     });
 
-    await createGPEmploymentMutation(client).mutationFn({
+    await createGPEmploymentMutationWithVersion(client).mutationFn({
       ...args,
       externalId: 'ext-1',
     });
@@ -547,7 +546,7 @@ describe('createGPEmploymentMutation', () => {
       data: { employment: { id: 'emp-1' } },
     });
 
-    await createGPEmploymentMutation(client).mutationFn(args);
+    await createGPEmploymentMutationWithVersion(client).mutationFn(args);
 
     expect(requests[0].body).not.toHaveProperty('external_id');
   });
@@ -559,7 +558,7 @@ describe('createGPEmploymentMutation', () => {
     };
     const { client } = fakeClient(422, body);
 
-    const error = await createGPEmploymentMutation(client)
+    const error = await createGPEmploymentMutationWithVersion(client)
       .mutationFn(args)
       .catch((thrown: unknown) => thrown);
 
@@ -573,7 +572,7 @@ describe('createGPEmploymentMutation', () => {
   });
 });
 
-describe('updateGPBasicInformationMutation', () => {
+describe('updateGPBasicInformationMutationWithVersion', () => {
   const args = { employmentId: 'emp-1', basicInformation: { name: 'Ana' } };
 
   it('updates the basic information of the existing employment', async () => {
@@ -582,7 +581,9 @@ describe('updateGPBasicInformationMutation', () => {
     });
 
     const response =
-      await updateGPBasicInformationMutation(client).mutationFn(args);
+      await updateGPBasicInformationMutationWithVersion(client).mutationFn(
+        args,
+      );
 
     expect(response.data).toEqual({ data: { employment: { id: 'emp-1' } } });
     expect(requests[0].method).toBe('PUT');
@@ -600,7 +601,7 @@ describe('updateGPBasicInformationMutation', () => {
     };
     const { client } = fakeClient(422, body);
 
-    const error = await updateGPBasicInformationMutation(client)
+    const error = await updateGPBasicInformationMutationWithVersion(client)
       .mutationFn(args)
       .catch((thrown: unknown) => thrown);
 
@@ -711,7 +712,7 @@ describe('a response that is not JSON', () => {
   ])(
     'gives a status message and a generic form message for a %i',
     async (status, text, contentType) => {
-      const error = await createGPEmploymentMutation(
+      const error = await createGPEmploymentMutationWithVersion(
         textClient(status, text, contentType),
       )
         .mutationFn({
@@ -1008,7 +1009,7 @@ describe('toGPStepError', () => {
     const body = { error: { message: roleDescriptionError } };
     const { client } = fakeClient(422, body);
 
-    const error = await createGPEmploymentMutation(client)
+    const error = await createGPEmploymentMutationWithVersion(client)
       .mutationFn({
         countryCode: 'PRI',
         legalEntityId: 'pri',

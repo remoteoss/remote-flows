@@ -70,6 +70,21 @@ Changing `employmentId` resets the flow to the new employment's starting step an
 
 Changing `companyId` starts a fresh session. Set a new `employmentId` and `legalEntityId` with the company change if needed; unchanged IDs from the previous company aren't reused. Reflecting a newly created `employmentId` back to the flow for the same company doesn't reset the session.
 
+## Global Payroll JSON Schema versions
+
+Bind `[options]` on `rf-payroll-admin-onboarding-flow` to pin JSON Schema versions. The input is typed as `PayrollAdminOnboardingConfig['options']`:
+
+```ts
+const options: PayrollAdminOnboardingConfig['options'] = {
+  jsonSchemaVersion: { global_payroll_contract_details: 2 },
+  jsonSchemaVersionByCountry: {
+    FRA: { global_payroll_contract_details: 3 },
+  },
+};
+```
+
+Use `global_payroll_basic_information`, `global_payroll_contract_details` or `global_payroll_administrative_details` as the form key and a version number or `'latest'` as the value. For each form, the active country's override takes precedence over the global setting. If neither is set, the flow uses `'latest'`. The same version is used to load the form and submit it.
+
 ## Global Payroll steps
 
 `next()` and `goToStep()` leave the current step unchanged if the target is hidden or requires a country or employment ID that is missing. Submit basic information to create the employment before opening contract or administrative details. You can still jump directly to `invite`, but sending the invitation requires an employment. `back()` skips unavailable steps.

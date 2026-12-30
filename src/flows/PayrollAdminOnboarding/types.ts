@@ -1,4 +1,8 @@
-import { FlowOptions, GPStepCallbacks } from '@/src/flows/types';
+import type {
+  GPAdminJsonSchemaVersion,
+  GPAdminJsonSchemaVersionByCountry,
+} from '@remoteoss/remote-flows-core';
+import type { GPStepCallbacks } from '@/src/flows/types';
 import { usePayrollAdminOnboarding } from '@/src/flows/PayrollAdminOnboarding/hooks';
 
 export type { GPStepCallbacks as GPAdminStepCallbacks };
@@ -45,6 +49,9 @@ export type PayrollAdminOnboardingFlowProps = {
   employmentId?: string;
   /** Optional. Pre-populate form fields. Server data overrides these. */
   initialValues?: Record<string, unknown>;
-  options?: Omit<FlowOptions, 'jsfModify' | 'jsonSchemaVersion'>;
+  options?: {
+    jsonSchemaVersion?: GPAdminJsonSchemaVersion;
+    jsonSchemaVersionByCountry?: GPAdminJsonSchemaVersionByCountry;
+  };
   render: (props: PayrollAdminOnboardingRenderProps) => React.ReactNode;
 };
