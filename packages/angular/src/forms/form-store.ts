@@ -22,11 +22,9 @@ import {
   createFormEngine,
   flatFieldsetKey,
   getIn,
-  initialFormControlValues,
-  initialPickerControlValue,
+  pickerControlValue,
   snapshotFormValue,
-  syncInitialDisplayValues,
-  toFormEngineValues,
+  syncInitialControlValues,
   type FieldNode,
   type FieldMeta as CoreFieldMeta,
   type HeadlessFormOptions,
@@ -49,6 +47,7 @@ import {
   RowId,
 } from './field-contract';
 import { resolveFieldComponent } from './field-outlet';
+import { FormValueControl } from './form-value-control';
 import { createServerErrors, setControlError } from './server-errors';
 
 type Values = Record<string, unknown>;
@@ -101,95 +100,46 @@ const asObject = (value: unknown): Values =>
 const asArray = (value: unknown): Values[] =>
   Array.isArray(value) ? value.map(asObject) : [];
 
-const ownValue = (values: Values, name: string) =>
-  Object.prototype.hasOwnProperty.call(values, name) ? values[name] : undefined;
-
-function suppliedValues(
-  nodes: readonly FieldNode[],
-  saved: Values,
-  partner: Values,
-  draft: Values,
-): Values {
-  const result: Values = {};
-  for (const node of nodes) {
-    if (node.kind === 'statement') {
-      continue;
-    }
-    if (node.kind === 'fieldset-flat') {
-      Object.assign(
-        result,
-        suppliedValues(node.children, saved, partner, draft),
-      );
-      continue;
-    }
-    const name = node.name;
-    const savedValue = ownValue(saved, name);
-    const partnerValue = ownValue(partner, name);
-    const draftValue = ownValue(draft, name);
-    if (node.kind === 'fieldset') {
-      result[name] = suppliedValues(
-        node.children,
-        asObject(savedValue),
-        asObject(partnerValue),
-        asObject(draftValue),
-      );
-    } else if (node.kind === 'array' && node.array) {
-      if (Array.isArray(draftValue)) {
-        result[name] = draftValue;
-      } else if (
-        !Array.isArray(savedValue) &&
-        Array.isArray(partnerValue) &&
-        partnerValue.length > 0
-      ) {
-        result[name] = partnerValue;
-      } else if (Array.isArray(savedValue)) {
-        result[name] = savedValue;
-      }
-    } else if (draftValue !== undefined) {
-      result[name] = draftValue;
-    } else if (savedValue !== undefined) {
-      result[name] = savedValue;
-    } else if (partnerValue !== undefined) {
-      result[name] = partnerValue;
-    }
-  }
-  return result;
-}
-
 function addControls(
   nodes: FieldNode[],
   values: Values,
   controls: Record<string, AbstractControl>,
+  unsetPickers: Set<WeakRef<FormControl>>,
 ) {
   for (const node of nodes) {
     if (node.kind === 'statement') {
       continue;
     }
     if (node.kind === 'fieldset-flat') {
-      addControls(node.children, values, controls);
+      addControls(node.children, values, controls, unsetPickers);
     } else if (node.kind === 'fieldset') {
       controls[node.name] = buildGroup(
         node.children,
         asObject(values[node.name]),
+        unsetPickers,
       );
     } else if (node.kind === 'array' && node.array) {
       const { itemFields } = node.array;
       controls[node.name] = new FormArray(
-        asArray(values[node.name]).map((row) => buildGroup(itemFields, row)),
+        asArray(values[node.name]).map((row) =>
+          buildGroup(itemFields, row, unsetPickers),
+        ),
       );
     } else {
       const value = values[node.name];
-      const selected = initialPickerControlValue(node.meta(values), value);
-      controls[node.name] = selected
-        ? new FormControl<unknown>(selected, { nonNullable: true })
-        : new FormControl<unknown>(value ?? '');
+      const picker = pickerControlValue(node.meta(values), value);
+      controls[node.name] = new FormValueControl(value, picker, unsetPickers);
     }
   }
 }
 
-function buildGroup(nodes: FieldNode[], values: Values): FormGroup {
+function buildGroup(
+  nodes: FieldNode[],
+  values: Values,
+  unsetPickers: Set<WeakRef<FormControl>>,
+): FormGroup {
   const controls: Record<string, AbstractControl> = {};
-  addControls(nodes, values, controls);
+  addControls(nodes, values, controls, unsetPickers);
   return new FormGroup(controls);
 }
 
@@ -279,6 +229,30 @@ function controlAt(group: FormGroup, path: Path): AbstractControl | null {
   return current;
 }
 
+function engineValues({ group, unsetPickers }: FormSession): Values {
+  const values = group.getRawValue();
+  for (const reference of unsetPickers) {
+    const control = reference.deref();
+    if (!control) {
+      unsetPickers.delete(reference);
+      continue;
+    }
+    const path = pathOf(control);
+    if (
+      path.length === 0 ||
+      control.root !== group ||
+      controlAt(group, path) !== control
+    ) {
+      continue;
+    }
+    if (Array.isArray(control.value) && control.value.length === 0) {
+      const parent = asObject(getIn(values, path.slice(0, -1)));
+      parent[path[path.length - 1]] = '';
+    }
+  }
+  return values;
+}
+
 function preservingAncestorServerErrors(
   control: AbstractControl,
   clearServerError: (control: AbstractControl) => void,
@@ -328,9 +302,13 @@ function applyForcedValues(
     }
     const value = getIn(settled.values, path);
     const meta = settled.fields[path.join('.')]?.meta;
-    const selected = meta && initialPickerControlValue(meta, value);
+    const picker = meta && pickerControlValue(meta, value);
     clearServerError(control);
-    control.setValue(selected ?? value, { onlySelf: true });
+    if (control instanceof FormValueControl) {
+      control.setForcedValue(value, picker);
+    } else {
+      control.setValue(picker?.selected ?? value, { onlySelf: true });
+    }
     updateAncestorsSilently(control, clearServerError);
   }
 }
@@ -476,6 +454,7 @@ type FormSession = {
   engine: ReturnType<typeof createFormEngine>;
   nodes: FieldNode[];
   group: FormGroup;
+  unsetPickers: Set<WeakRef<FormControl>>;
   parse: (values: Values) => Promise<Values>;
   settledFields: Pick<SettledForm, 'fields' | 'flatFieldsets'> | null;
   revision: WritableSignal<number>;
@@ -535,21 +514,15 @@ export function createFormStore({
       typeof defaultValues === 'function' ? defaultValues() : defaultValues;
     const partner = partnerValues?.() ?? {};
     const draft = draftValues?.() ?? {};
-    const synced = syncInitialDisplayValues(engine, current, startingValues, {
+    const synced = syncInitialControlValues(engine, current, startingValues, {
       partner,
       draft,
     });
     if (!synced) {
       return null;
     }
-    const group = buildGroup(
-      synced.nodes,
-      initialFormControlValues(
-        synced.nodes,
-        synced.values,
-        suppliedValues(synced.nodes, startingValues, partner, draft),
-      ),
-    );
+    const unsetPickers = new Set<WeakRef<FormControl>>();
+    const group = buildGroup(synced.nodes, synced.values, unsetPickers);
     const revision = signal(0);
     const views = computed(() => {
       revision();
@@ -567,6 +540,7 @@ export function createFormStore({
       engine,
       nodes: synced.nodes,
       group,
+      unsetPickers,
       parse: synced.parse,
       settledFields: null,
       revision,
@@ -575,6 +549,7 @@ export function createFormStore({
       generation: 0,
       dispose: () => {
         subscription.unsubscribe();
+        unsetPickers.clear();
         serverErrors.clear();
       },
     };
@@ -711,6 +686,7 @@ export function createFormStore({
             const row = buildGroup(
               config.itemFields,
               blankRowControlValues(config),
+              current.unsetPickers,
             );
             control.push(row);
             control.markAsDirty();
@@ -755,14 +731,8 @@ export function createFormStore({
     destroyed() ? EMPTY_FIELDS : (getSession()?.fields() ?? EMPTY_FIELDS),
   );
 
-  async function settleValues(
-    current: FormSession,
-    generation: number,
-    submittedValues: Values,
-  ) {
-    const settled = await current.engine.settle(
-      toFormEngineValues(current.nodes, submittedValues),
-    );
+  async function settleValues(current: FormSession, generation: number) {
+    const settled = await current.engine.settle(engineValues(current));
     if (
       !settled?.isCurrent ||
       !isActive(current) ||
@@ -800,11 +770,7 @@ export function createFormStore({
     const isLatest = () =>
       isActive(current) && current.generation === generation;
     try {
-      const settled = await settleValues(
-        current,
-        generation,
-        current.group.getRawValue(),
-      );
+      const settled = await settleValues(current, generation);
       return settled?.isCurrent && isLatest() ? settled.errors : null;
     } catch (error) {
       if (isLatest()) {
@@ -856,11 +822,7 @@ export function createFormStore({
       ? current.serverErrors.captureTargets()
       : undefined;
     try {
-      const settled = await settleValues(
-        current,
-        ++current.generation,
-        current.group.getRawValue(),
-      );
+      const settled = await settleValues(current, ++current.generation);
       if (
         !settled ||
         destroyRef.destroyed ||
@@ -875,9 +837,7 @@ export function createFormStore({
           if (current !== getSession()) {
             return;
           }
-          const isShown = apply(fieldErrors, () =>
-            toFormEngineValues(current.nodes, current.group.getRawValue()),
-          );
+          const isShown = apply(fieldErrors, () => engineValues(current));
           return (fieldError) =>
             current === getSession() && isShown(fieldError);
         });
@@ -902,14 +862,13 @@ export function createFormStore({
     if (!current) {
       return {};
     }
-    const values = await current.parse(
-      toFormEngineValues(current.nodes, current.group.getRawValue()),
-    );
+    const values = await current.parse(engineValues(current));
     return destroyRef.destroyed ? {} : values;
   }
 
   function rawValues(): Values {
-    return getSession()?.group.getRawValue() ?? {};
+    const current = getSession();
+    return current ? engineValues(current) : {};
   }
 
   function clearServerErrors() {

@@ -1,5 +1,6 @@
 import equal from 'fast-deep-equal';
 import { convertToCents } from '../money';
+import { normalizeRowPickerBlanks } from './controlValues';
 import type { FieldNode } from './fieldTree';
 import type { FormEngine, SyncedForm } from './formEngine';
 
@@ -59,11 +60,19 @@ function mergeDisplayValues(
   saved: Values,
   partner: Values,
   draft: Values,
+  normalizePickerBlanks = false,
 ): Values {
   let merged: Values = { ...initial };
   for (const node of nodes) {
     if (node.kind === 'fieldset-flat') {
-      merged = mergeDisplayValues(node.children, merged, saved, partner, draft);
+      merged = mergeDisplayValues(
+        node.children,
+        merged,
+        saved,
+        partner,
+        draft,
+        normalizePickerBlanks,
+      );
       continue;
     }
     if (node.kind === 'statement') {
@@ -80,12 +89,20 @@ function mergeDisplayValues(
         asRecord(savedValue),
         asRecord(partnerValue),
         asRecord(draftValue),
+        normalizePickerBlanks,
       );
     } else if (node.kind === 'array' && node.array) {
       const { itemFields, blankRow, defaultRow } = node.array;
+      const normalize = (row: Values, supplied: unknown) =>
+        normalizePickerBlanks
+          ? normalizeRowPickerBlanks(itemFields, row, supplied)
+          : row;
       if (Array.isArray(draftValue)) {
         merged[name] = draftValue.map((row: unknown) =>
-          mergeDisplayValues(itemFields, blankRow(), {}, {}, asRecord(row)),
+          normalize(
+            mergeDisplayValues(itemFields, blankRow(), {}, {}, asRecord(row)),
+            row,
+          ),
         );
       } else if (
         !Array.isArray(savedValue) &&
@@ -93,8 +110,23 @@ function mergeDisplayValues(
         partnerValue.length > 0
       ) {
         merged[name] = partnerValue.map((row: unknown) =>
-          mergeDisplayValues(itemFields, defaultRow(), {}, asRecord(row), {}),
+          normalize(
+            mergeDisplayValues(itemFields, defaultRow(), {}, asRecord(row), {}),
+            row,
+          ),
         );
+      } else if (normalizePickerBlanks) {
+        const rows = merged[name];
+        if (Array.isArray(rows)) {
+          merged[name] = rows.map((row: unknown, index) =>
+            isRecord(row)
+              ? normalize(
+                  row,
+                  Array.isArray(savedValue) ? savedValue[index] : undefined,
+                )
+              : row,
+          );
+        }
       }
     } else if (draftValue !== undefined) {
       merged[name] = draftValue;
@@ -187,11 +219,12 @@ function mergeSchemaValues(
 
 const MAX_SYNC_PASSES = 5;
 
-export function syncInitialDisplayValues(
+function syncDisplayValues(
   engine: FormEngine,
   schema: Values | undefined,
   savedApiValues: Values,
   { partner = {}, draft = {} }: DisplaySources,
+  normalizePickerBlanks: boolean,
 ) {
   const hasPrefills =
     Object.keys(partner).length > 0 || Object.keys(draft).length > 0;
@@ -223,6 +256,31 @@ export function syncInitialDisplayValues(
   }
   return {
     ...form,
-    values: getInitialDisplayValues(form, savedApiValues, { partner, draft }),
+    values: mergeDisplayValues(
+      form.nodes,
+      form.initialValues(savedApiValues),
+      savedApiValues,
+      partner,
+      draft,
+      normalizePickerBlanks,
+    ),
   };
+}
+
+export function syncInitialDisplayValues(
+  engine: FormEngine,
+  schema: Values | undefined,
+  savedApiValues: Values,
+  sources: DisplaySources,
+) {
+  return syncDisplayValues(engine, schema, savedApiValues, sources, false);
+}
+
+export function syncInitialControlValues(
+  engine: FormEngine,
+  schema: Values | undefined,
+  savedApiValues: Values,
+  sources: DisplaySources,
+) {
+  return syncDisplayValues(engine, schema, savedApiValues, sources, true);
 }

@@ -14,46 +14,55 @@ function isMultiValuePicker({
   );
 }
 
+export function pickerControlValue(
+  meta: Pick<FieldMeta, 'type' | 'multiple'>,
+  value: unknown,
+): { selected: unknown[]; unset: boolean } | undefined {
+  if (!isMultiValuePicker(meta)) {
+    return undefined;
+  }
+  if (Array.isArray(value)) {
+    return { selected: value, unset: false };
+  }
+  if (value != null && value !== '') {
+    return { selected: [value], unset: false };
+  }
+  return { selected: [], unset: true };
+}
+
 const emptyPickerValues = new WeakSet<readonly unknown[]>();
 
 export function initialPickerControlValue(
   meta: Pick<FieldMeta, 'type' | 'multiple'>,
   value: unknown,
 ): unknown[] | undefined {
-  if (!isMultiValuePicker(meta)) {
-    return undefined;
+  const picker = pickerControlValue(meta, value);
+  if (picker?.unset) {
+    emptyPickerValues.add(picker.selected);
   }
-  if (Array.isArray(value)) {
-    return value;
-  }
-  if (value != null && value !== '') {
-    return [value];
-  }
-  const empty: unknown[] = [];
-  emptyPickerValues.add(empty);
-  return empty;
+  return picker?.selected;
 }
 
 function isValues(value: unknown): value is Values {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function normalizeRowPickerBlanks(
+function normalizePickerBlanks(
   nodes: readonly FieldNode[],
   values: Values,
-  supplied: unknown = {},
-  inRow = false,
+  supplied: unknown,
+  inRow: boolean,
 ): Values {
   let result = { ...values };
   for (const node of nodes) {
     if (node.kind === 'fieldset-flat') {
-      result = normalizeRowPickerBlanks(node.children, result, supplied, inRow);
+      result = normalizePickerBlanks(node.children, result, supplied, inRow);
       continue;
     }
     const value = values[node.name];
     const suppliedValue = getNestedValue(supplied, node.name);
     if (node.kind === 'fieldset' && isValues(value)) {
-      result[node.name] = normalizeRowPickerBlanks(
+      result[node.name] = normalizePickerBlanks(
         node.children,
         value,
         suppliedValue,
@@ -64,7 +73,7 @@ function normalizeRowPickerBlanks(
       const suppliedRows = Array.isArray(suppliedValue) ? suppliedValue : [];
       result[node.name] = value.map((row: unknown, index) =>
         isValues(row)
-          ? normalizeRowPickerBlanks(itemFields, row, suppliedRows[index], true)
+          ? normalizePickerBlanks(itemFields, row, suppliedRows[index], true)
           : row,
       );
     } else if (
@@ -86,14 +95,22 @@ export function initialFormControlValues(
   values: Values,
   supplied: Values,
 ): Values {
-  return normalizeRowPickerBlanks(nodes, values, supplied);
+  return normalizePickerBlanks(nodes, values, supplied, false);
+}
+
+export function normalizeRowPickerBlanks(
+  nodes: readonly FieldNode[],
+  values: Values,
+  supplied: unknown = {},
+): Values {
+  return normalizePickerBlanks(nodes, values, supplied, true);
 }
 
 export function blankRowControlValues({
   itemFields,
   blankRow,
 }: ArrayConfig): Values {
-  return normalizeRowPickerBlanks(itemFields, blankRow(), {}, true);
+  return normalizeRowPickerBlanks(itemFields, blankRow());
 }
 
 export function toFormEngineValues(
