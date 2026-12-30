@@ -230,6 +230,24 @@ export type {
   GPEmployeeTaxSchemaErrorKind,
   GPEmployeeTaxStep,
 } from './domains/gp-employee-onboarding/taxErrors';
+export { resolveGPEmployeeLocation } from './domains/gp-employee-onboarding/location';
+export type { GPEmployeeLocation } from './domains/gp-employee-onboarding/location';
+export type {
+  GPEmployeeOnboardingStatus,
+  GPEmployeeStepContext,
+} from './domains/gp-employee-onboarding/onboardingStatus';
+export {
+  buildGPEmployeeSteps,
+  createGPEmployeeStepState,
+  planGPEmployeePostSubmit,
+  reconcileGPEmployeeStepState,
+} from './domains/gp-employee-onboarding/stepNavigation';
+export {
+  clearGPEmployeeTaxSubmitFailure,
+  rememberGPEmployeeTaxSubmitFailure,
+  resolveGPEmployeeTaxAvailability,
+} from './domains/gp-employee-onboarding/taxAvailability';
+export type { GPEmployeeTaxSubmitFailures } from './domains/gp-employee-onboarding/taxAvailability';
 export {
   /** @public */
   classifyGPEmployeeTaxSchemaError,
