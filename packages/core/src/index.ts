@@ -188,6 +188,37 @@ export type {
   GPStepError,
 } from './api/gpAdminOnboarding';
 export type { GPOnboardingStep } from './api/gpAdminOnboarding';
+export {
+  /** @public */
+  gpEmployeeBankAccountOptions,
+  /** @public */
+  gpEmployeeEmploymentOptions,
+  /** @public */
+  gpEmployeeFederalTaxesOptions,
+  /** @public */
+  gpEmployeeFormSchemaOptions,
+  /** @public */
+  gpEmployeeHomeAddressOptions,
+  /** @public */
+  gpEmployeeOnboardingStepsOptions,
+  /** @public */
+  gpEmployeePersonalDetailsOptions,
+  /** @public */
+  gpEmployeeSavedValuesKey,
+  /** @public */
+  gpEmployeeStateTaxesOptions,
+  /** @public */
+  resolveGPEmployeeJsonSchemaVersion,
+  /** @public */
+  selectGPEmployeeFormSchema,
+  /** @public */
+  selectGPEmployeeLocation,
+} from './api/gpEmployeeOnboarding';
+export type {
+  GPEmployeeJsonSchemaVersion,
+  GPEmployeeJsonSchemaVersionByCountry,
+  GPEmployeeSchemaVersion,
+} from './api/gpEmployeeOnboarding';
 export type { GPAdminStepName } from './domains/gp-admin-onboarding/steps';
 export {
   buildGPAdminSteps,
